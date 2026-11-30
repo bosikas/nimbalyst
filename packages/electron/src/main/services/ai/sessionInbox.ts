@@ -19,9 +19,11 @@ export interface InboxTurn {
 export interface InboxCaller {
   checkpointId: string;
   waitMs?: number;
+  signal?: AbortSignal;
   toolUseId?: string;
   nativeTurnId?: string;
   nativeThreadId?: string;
+  vibeSessionId?: string;
 }
 interface InboxRow {
   id: string;
@@ -136,7 +138,7 @@ export class SessionInbox {
       );
   }
 
-  private async readPending(turn: InboxTurn, waitMs = 0) {
+  private async readPending(turn: InboxTurn, waitMs = 0, signal?: AbortSignal) {
     const read = () => this.db.query<InboxRow>(
       `SELECT id, prompt, document_context, attachments, created_at FROM queued_prompts
        WHERE session_id = $1 AND status = 'pending' ORDER BY created_at, id LIMIT $2`,
@@ -146,20 +148,25 @@ export class SessionInbox {
 
     // Subscribe before reading so an enqueue racing the empty response wakes the turn.
     const available = new Promise<void>((resolve) => { turn.wake = resolve; });
-    const timer = setTimeout(() => turn.wake?.(), waitMs);
+    const wake = () => turn.wake?.();
+    const timer = setTimeout(wake, waitMs);
+    signal?.addEventListener("abort", wake, { once: true });
     try {
       const pending = await read();
       if (pending.rows.length) return pending;
       await available;
+      signal?.throwIfAborted();
       this.assertActive(turn);
       return await read();
     } finally {
+      signal?.removeEventListener("abort", wake);
       clearTimeout(timer);
       turn.wake = undefined;
     }
   }
 
   private async receive(turn: InboxTurn, caller: InboxCaller): Promise<string> {
+    caller.signal?.throwIfAborted();
     this.assertActive(turn);
     // A checkpoint name is bound to a verified native invocation and this host
     // generation. Transport reconnects must not consume a second batch.
@@ -179,8 +186,9 @@ export class SessionInbox {
       throw new Error("Ambiguous inbox tool invocation; retry serially");
     if (identity.completed)
       throw new Error("Inbox tool invocation already completed");
+    caller.signal?.throwIfAborted();
     this.assertActive(turn);
-    const pending = await this.readPending(turn, caller.waitMs);
+    const pending = await this.readPending(turn, caller.waitMs, caller.signal);
     const messages: Array<{
       id: string;
       sourceSessionId: string;
@@ -311,6 +319,7 @@ export class SessionInbox {
       ],
       expectedRows: 1,
     });
+    caller.signal?.throwIfAborted();
     await this.db.runTransaction(statements);
     // The transaction determined whether the claim preceded an interactive
     // pause. Deliver that receipt even if a pause followed it; cancellation
@@ -347,6 +356,7 @@ export class SessionInbox {
     // Provider raw tool records may trail the HTTP request by the write queue's
     // short flush interval. Wait for this invocation only, with a fixed bound.
     for (let attempt = 0; attempt < 25; attempt++) {
+      caller.signal?.throwIfAborted();
       this.assertActive(turn);
       const input = await this.db.query<{ id: number }>(
         `SELECT id FROM ai_agent_messages WHERE session_id = $1 AND direction = 'input' AND id > $2 ORDER BY id DESC LIMIT 1`,
@@ -354,8 +364,8 @@ export class SessionInbox {
       );
       if (input.rows.length) {
         const inputId = Number(input.rows[0].id);
-        const raw = await this.db.query<{ content: string }>(
-          `SELECT content FROM ai_agent_messages WHERE session_id = $1 AND id > $2 AND source IN ('claude-code', 'openai-codex')
+        const raw = await this.db.query<{ content: string; source: string }>(
+          `SELECT content, source FROM ai_agent_messages WHERE session_id = $1 AND id > $2 AND source IN ('claude-code', 'openai-codex', 'mistral-vibe')
            ORDER BY id DESC LIMIT 100`,
           [turn.sessionId, inputId]
         );
@@ -369,6 +379,26 @@ export class SessionInbox {
             continue;
           }
           const params = value?.params;
+          if (row.source === "mistral-vibe") {
+            const update = params?.update;
+            if (
+              caller.vibeSessionId &&
+              value.method === "session/update" &&
+              params?.sessionId === caller.vibeSessionId &&
+              typeof update?.toolCallId === "string"
+            ) {
+              if (update.sessionUpdate === "tool_call" &&
+                  update.title === `mcp_nimbalyst_host.${TOOL}` &&
+                  this.matchesCheckpoint(update.rawInput, caller)) {
+                started.add(update.toolCallId);
+              }
+              if ((update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") &&
+                  (update.status === "completed" || update.status === "failed")) {
+                completed.add(update.toolCallId);
+              }
+            }
+            continue;
+          }
           const item = params?.item;
           if (
             caller.nativeTurnId &&

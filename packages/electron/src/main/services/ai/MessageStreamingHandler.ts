@@ -1369,7 +1369,7 @@ export class MessageStreamingHandler {
     const turnClaim = claimTurn(session.id);
     try {
       this.turnsInFlight.set(session.id, (this.turnsInFlight.get(session.id) ?? 0) + 1);
-      inboxTurn = ['claude-code', 'openai-codex'].includes(session.provider)
+      inboxTurn = ['claude-code', 'openai-codex', 'mistral-vibe'].includes(session.provider)
         ? await setup.stage('inbox', () => sessionInbox.begin(session.id, session.workspacePath ?? workspacePath)) : undefined;
       questionTurn = session.provider === 'openai-codex' ? codexQuestionTurns.begin(session.id) : undefined;
       await setup.stage('supersede-questions', () => supersedeOpenQuestions({ sessionId: session.id, provider: session.provider, context: documentContext }));

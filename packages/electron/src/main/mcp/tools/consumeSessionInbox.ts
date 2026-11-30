@@ -1,5 +1,6 @@
 import { AISessionsRepository } from "@nimbalyst/runtime/storage/repositories/AISessionsRepository";
 import { getSessionStateManager } from "@nimbalyst/runtime/ai/server/SessionStateManager";
+import { ProviderFactory } from "@nimbalyst/runtime/ai/server/ProviderFactory";
 import { sessionInbox } from "../../services/ai/sessionInboxService";
 import { MAX_INBOX_WAIT_MS } from "../../services/ai/sessionInbox";
 import { extractCodexTurnMetadataFromRequest } from "./codexToolCallResolver";
@@ -11,7 +12,8 @@ export async function handleConsumeSessionInbox(
       arguments?: Record<string, unknown>;
       _meta?: Record<string, unknown>;
     };
-  }
+  },
+  signal?: AbortSignal
 ): Promise<{ content: Array<{ type: "text"; text: string }> }> {
   const args = request.params.arguments ?? {};
   const waitMs = args.waitMs;
@@ -34,14 +36,22 @@ export async function handleConsumeSessionInbox(
     );
   const native = extractCodexTurnMetadataFromRequest(request);
   const toolUseId = request.params._meta?.["claudecode/toolUseId"];
-  if (!native?.turnId && typeof toolUseId !== "string")
+  // Vibe's MCP request carries no native tool ID. Use the live ACP session
+  // ID, which is available before its asynchronous database update completes.
+  const identity = session.provider === "mistral-vibe"
+    ? { vibeSessionId: ProviderFactory.getProvider("mistral-vibe", sessionId)?.getProviderSessionData?.(sessionId)?.providerSessionId }
+    : {
+        toolUseId: typeof toolUseId === "string" ? toolUseId : undefined,
+        nativeTurnId: native?.turnId,
+        nativeThreadId: native?.threadId,
+      };
+  if (!identity.vibeSessionId && !identity.nativeTurnId && !identity.toolUseId)
     throw new Error("This provider has no verifiable inbox tool invocation");
   const text = await sessionInbox.consume(sessionId, session.workspacePath, {
     checkpointId: args.checkpointId,
     waitMs,
-    toolUseId: typeof toolUseId === "string" ? toolUseId : undefined,
-    nativeTurnId: native?.turnId,
-    nativeThreadId: native?.threadId,
+    signal,
+    ...identity,
   });
   return { content: [{ type: "text", text }] };
 }

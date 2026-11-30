@@ -535,7 +535,7 @@ function createSharedMcpServer(
       switch (toolName) {
         case 'consume_session_inbox':
           if (extra.requestId === undefined) throw new Error('Inbox request identity is required');
-          return handleConsumeSessionInbox(sessionId, request);
+          return handleConsumeSessionInbox(sessionId, request, extra.signal);
         case "applyDiff":
           return handleApplyDiff(args, sessionId, workspacePath);
 

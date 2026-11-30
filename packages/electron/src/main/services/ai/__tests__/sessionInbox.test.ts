@@ -240,6 +240,69 @@ describe.each(["pglite", "sqlite"])("session inbox (%s)", (backend) => {
     await reading;
   });
 
+  it("wakes a Vibe checkpoint bound to the current ACP session and tool call", async () => {
+    const f = await fixture();
+    await db.query("UPDATE ai_sessions SET provider='mistral-vibe' WHERE id=$1", [f.sessionId]);
+    await db.query(
+      "INSERT INTO ai_agent_messages(session_id,source,direction,content) VALUES ($1,'mistral-vibe','input','wait for child')",
+      [f.sessionId]
+    );
+    const args = { checkpointId: "vibe-checkpoint", waitMs: 25_000 };
+    const caller = { ...args, vibeSessionId: "vibe-session" };
+    const recordUpdate = (update: object) => db.query(
+      "INSERT INTO ai_agent_messages(session_id,source,direction,content) VALUES ($1,'mistral-vibe','output',$2)",
+      [f.sessionId, JSON.stringify({ method: "session/update", params: { sessionId: caller.vibeSessionId, update } })]
+    );
+    const start = (toolCallId: string) => recordUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      status: "in_progress",
+      title: "mcp_nimbalyst_host.consume_session_inbox",
+      rawInput: args,
+    });
+
+    await start("vibe-failed-call");
+    await expect(f.inbox.consume(f.sessionId, "/workspace", {
+      ...caller,
+      vibeSessionId: "other-vibe-session",
+    })).rejects.toThrow("verify a current");
+    await recordUpdate({ sessionUpdate: "tool_call_update", toolCallId: "vibe-failed-call", status: "failed" });
+    await expect(f.inbox.consume(f.sessionId, "/workspace", caller)).rejects.toThrow("already completed");
+
+    await start("vibe-live-call");
+    const reading = f.inbox.consume(f.sessionId, "/workspace", caller);
+    await vi.waitFor(() => expect(f.turn.wake).toBeTypeOf("function"));
+    await f.enqueue("child-finished");
+    f.inbox.notifyChildCompletion(f.sessionId);
+
+    const receipt = await reading;
+    expect(JSON.parse(receipt).messages).toMatchObject([{ text: "child-finished" }]);
+    expect(await f.inbox.consume(f.sessionId, "/workspace", caller)).toBe(receipt);
+    await f.inbox.end(f.turn, true);
+  });
+
+  it("releases a cancelled MCP wait without claiming the next report", async () => {
+    const f = await fixture({}, undefined, 25_000);
+    const controller = new AbortController();
+    const reading = expect(f.inbox.consume(f.sessionId, "/workspace", {
+      checkpointId: "check-1",
+      toolUseId: "call-1",
+      waitMs: 25_000,
+      signal: controller.signal,
+    })).rejects.toThrow("client stopped waiting");
+    await vi.waitFor(() => expect(f.turn.wake).toBeTypeOf("function"));
+    controller.abort(new Error("client stopped waiting"));
+    await f.enqueue("child-finished");
+    f.inbox.notifyChildCompletion(f.sessionId);
+
+    await reading;
+    expect((await db.query(
+      "SELECT status FROM queued_prompts WHERE session_id=$1",
+      [f.sessionId]
+    )).rows).toEqual([{ status: "pending" }]);
+    await f.inbox.end(f.turn, true);
+  });
+
   it("returns an empty receipt when a bounded wait expires", async () => {
     const f = await fixture({}, undefined, 10);
     expect(JSON.parse(await f.consume()).messages).toEqual([]);
