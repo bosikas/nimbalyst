@@ -313,6 +313,16 @@ describe('MetaAgentService session ownership', () => {
     expect(notification).not.toContain('Interim progress');
   });
 
+  it('drives a child completion after enqueue even when the coordinator was running', async () => {
+    const { svc, aiService, workspace } = settleHarness('coordinator');
+    vi.mocked(svc.getSessionStatusRow).mockResolvedValue({ status: 'running' });
+
+    await svc.handleChildSessionEvent('child', 'session:completed');
+
+    expect(aiService.triggerQueuedPromptProcessingForSession).toHaveBeenCalledExactlyOnceWith('coordinator', workspace, 'meta-agent');
+    expect(aiService.queuePromptForSession).toHaveBeenCalledBefore(aiService.triggerQueuedPromptProcessingForSession);
+  });
+
   it('routes a quiet worker to an explicitly assigned coordinator', async () => {
     const { svc, aiService } = settleHarness('coordinator', { notifyParent: false, notifyCoordinator: true });
     await svc.handleChildSessionEvent('child', 'session:completed');
@@ -321,8 +331,9 @@ describe('MetaAgentService session ownership', () => {
     );
   });
 
-  it('wakes an idle coordinator for a final result and skips its automatic update', async () => {
+  it.each(['idle', 'running'])('drives a final result for a %s coordinator and skips its automatic update', async (status) => {
     const { svc, aiService, workspace } = settleHarness('coordinator');
+    vi.mocked(svc.getSessionStatusRow).mockResolvedValue({ status });
     await svc.sendPromptToSession('child', 'coordinator', workspace, 'Done', false, 'final');
     await svc.handleChildSessionEvent('child', 'session:completed');
     expect(aiService.queuePromptForSession).toHaveBeenCalledExactlyOnceWith(

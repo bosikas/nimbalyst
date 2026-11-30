@@ -14,9 +14,11 @@ export interface InboxTurn {
   pending: Promise<unknown>;
   retirement?: Promise<void>;
   completed?: boolean;
+  wake?: () => void;
 }
 export interface InboxCaller {
   checkpointId: string;
+  waitMs?: number;
   toolUseId?: string;
   nativeTurnId?: string;
   nativeThreadId?: string;
@@ -33,6 +35,7 @@ const parse = (value: any): any =>
 const TOOL = "consume_session_inbox";
 const MAX_ROWS = 16;
 const MAX_CHARS = 24_000;
+export const MAX_INBOX_WAIT_MS = 25_000;
 export const INBOX_UNCERTAIN =
   "Inbox reports were recorded during a turn that did not finish. Delivery is uncertain; they will not be replayed automatically.";
 
@@ -67,12 +70,17 @@ export class SessionInbox {
     return this.turns.get(sessionId);
   }
 
+  notifyChildCompletion(sessionId: string): void {
+    this.turns.get(sessionId)?.wake?.();
+  }
+
   async end(turn: InboxTurn | undefined, completed: boolean): Promise<void> {
     if (!turn) return;
     if (turn.active) {
       // Revoke synchronously, including while a transaction is still in flight.
       turn.active = false;
       turn.completed = completed;
+      turn.wake?.();
     }
     if (!turn.retirement) {
       turn.retirement = (async () => {
@@ -128,6 +136,29 @@ export class SessionInbox {
       );
   }
 
+  private async readPending(turn: InboxTurn, waitMs = 0) {
+    const read = () => this.db.query<InboxRow>(
+      `SELECT id, prompt, document_context, attachments, created_at FROM queued_prompts
+       WHERE session_id = $1 AND status = 'pending' ORDER BY created_at, id LIMIT $2`,
+      [turn.sessionId, MAX_ROWS + 1]
+    );
+    if (waitMs === 0) return read();
+
+    // Subscribe before reading so an enqueue racing the empty response wakes the turn.
+    const available = new Promise<void>((resolve) => { turn.wake = resolve; });
+    const timer = setTimeout(() => turn.wake?.(), waitMs);
+    try {
+      const pending = await read();
+      if (pending.rows.length) return pending;
+      await available;
+      this.assertActive(turn);
+      return await read();
+    } finally {
+      clearTimeout(timer);
+      turn.wake = undefined;
+    }
+  }
+
   private async receive(turn: InboxTurn, caller: InboxCaller): Promise<string> {
     this.assertActive(turn);
     // A checkpoint name is bound to a verified native invocation and this host
@@ -148,11 +179,8 @@ export class SessionInbox {
       throw new Error("Ambiguous inbox tool invocation; retry serially");
     if (identity.completed)
       throw new Error("Inbox tool invocation already completed");
-    const pending = await this.db.query<InboxRow>(
-      `SELECT id, prompt, document_context, attachments, created_at FROM queued_prompts
-       WHERE session_id = $1 AND status = 'pending' ORDER BY created_at, id LIMIT $2`,
-      [turn.sessionId, MAX_ROWS + 1]
-    );
+    this.assertActive(turn);
+    const pending = await this.readPending(turn, caller.waitMs);
     const messages: Array<{
       id: string;
       sourceSessionId: string;
@@ -181,7 +209,8 @@ export class SessionInbox {
         !["session-orchestration", "child-session-update"].includes(
           provenance.origin
         ) ||
-        !["report", "status"].includes(kind)
+        (!["report", "status"].includes(kind) &&
+          !(provenance.origin === "session-orchestration" && kind === "final"))
       ) {
         boundary = "instruction-or-untyped-message";
         break;
@@ -291,14 +320,15 @@ export class SessionInbox {
     return result;
   }
 
-  private matchesCheckpoint(value: unknown, checkpointId: string): boolean {
+  private matchesCheckpoint(value: unknown, caller: InboxCaller): boolean {
     try {
       const args = parse(value);
       return (
         args &&
         !Array.isArray(args) &&
-        Object.keys(args).length === 1 &&
-        args.checkpointId === checkpointId
+        Object.keys(args).length === (caller.waitMs === undefined ? 1 : 2) &&
+        args.checkpointId === caller.checkpointId &&
+        args.waitMs === caller.waitMs
       );
     } catch {
       return false;
@@ -351,7 +381,7 @@ export class SessionInbox {
           ) {
             if (
               value.method === "item/started" &&
-              this.matchesCheckpoint(item.arguments, caller.checkpointId)
+              this.matchesCheckpoint(item.arguments, caller)
             )
               started.add(item.id);
             if (value.method === "item/completed") completed.add(item.id);
@@ -371,7 +401,7 @@ export class SessionInbox {
                   `mcp__nimbalyst-host__${TOOL}`,
                   `mcp__nimbalyst__${TOOL}`,
                 ].includes(block.name) &&
-                this.matchesCheckpoint(block.input, caller.checkpointId)
+                this.matchesCheckpoint(block.input, caller)
               )
                 started.add(block.id);
               if (

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,7 +49,8 @@ describe.each(["pglite", "sqlite"])("session inbox (%s)", (backend) => {
   let counter = 0;
   async function fixture(
     overrides: Partial<InboxDatabase> = {},
-    isRunning = () => true
+    isRunning = () => true,
+    waitMs?: number
   ) {
     const sessionId = `inbox-${++counter}`;
     await db.query(
@@ -82,7 +83,7 @@ describe.each(["pglite", "sqlite"])("session inbox (%s)", (backend) => {
                 type: "tool_use",
                 id: "call-1",
                 name: "mcp__nimbalyst-host__consume_session_inbox",
-                input: { checkpointId: "check-1" },
+                input: { checkpointId: "check-1", waitMs },
               },
             ],
           },
@@ -115,6 +116,7 @@ describe.each(["pglite", "sqlite"])("session inbox (%s)", (backend) => {
         inbox.consume(sessionId, "/workspace", {
           checkpointId,
           toolUseId: "call-1",
+          waitMs,
         }),
     };
   }
@@ -215,6 +217,33 @@ describe.each(["pglite", "sqlite"])("session inbox (%s)", (backend) => {
       status: "failed",
       error_message: expect.stringContaining("uncertain"),
     });
+  });
+
+  it.each(["report", "final"])("wakes a waiting checkpoint when a child %s is queued", async (kind) => {
+    const f = await fixture({}, undefined, 25_000);
+    const reading = f.consume();
+    await vi.waitFor(() => expect(f.turn.wake).toBeTypeOf("function"));
+    await f.enqueue("finished", kind);
+    f.inbox.notifyChildCompletion(f.sessionId);
+
+    const receipt = await reading;
+    expect(JSON.parse(receipt).messages).toMatchObject([{ kind, text: "finished" }]);
+    expect(await f.consume()).toBe(receipt);
+    await f.inbox.end(f.turn, true);
+  });
+
+  it("wakes immediately when the waiting turn is retired", async () => {
+    const f = await fixture({}, undefined, 25_000);
+    const reading = expect(f.consume()).rejects.toThrow("retired turn");
+    await vi.waitFor(() => expect(f.turn.wake).toBeTypeOf("function"));
+    await f.inbox.end(f.turn, false);
+    await reading;
+  });
+
+  it("returns an empty receipt when a bounded wait expires", async () => {
+    const f = await fixture({}, undefined, 10);
+    expect(JSON.parse(await f.consume()).messages).toEqual([]);
+    await f.inbox.end(f.turn, true);
   });
 
   it("persists empty reads, rejects completed unreceived calls, and authenticates retries", async () => {

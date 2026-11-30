@@ -320,6 +320,13 @@ export class AIService {
       attachments,
       documentContext: queuedDocumentContext,
     });
+    const provenance = queuedDocumentContext?.promptProvenance;
+    if (provenance?.actor === 'agent' && provenance.originSessionId && (
+      (provenance.origin === 'child-session-update' && provenance.messageKind === 'report') ||
+      (provenance.origin === 'session-orchestration' && provenance.messageKind === 'final')
+    )) {
+      sessionInbox.notifyChildCompletion(sessionId);
+    }
     // A Claude Code turn that has answered but is draining a background task
     // takes this prompt on its live query now (drainFollowUp.ts). Covers
     // send_prompt, mentions and extension sessions, which queue through here.

@@ -1108,12 +1108,13 @@ export class MetaAgentService {
       // A deferred drive is not a failure: the interrupt may not have settled
       // yet, and the driver arms a session-idle wake to dispatch when it does.
       processingTriggered = outcome.kind === 'dispatched';
-    } else if (idleEnoughToDrive) {
-      await this.aiService.triggerQueuedPromptProcessingForSession(
+    } else if (idleEnoughToDrive || messageKind === 'final') {
+      const dispatched = await this.aiService.triggerQueuedPromptProcessingForSession(
         sessionId,
         workspaceForDrive,
         'meta-agent'
       );
+      processingTriggered ||= dispatched;
     }
 
     return JSON.stringify({
@@ -1353,9 +1354,6 @@ export class MetaAgentService {
         }
       }
 
-      const metaStatusRow = await this.getSessionStatusRow(metaSession.id, metaSession.workspacePath);
-      const metaStatus = (metaStatusRow?.status || 'idle') as SessionStatusValue;
-
       const result = await this.buildSessionResultData(sessionId, session.workspacePath, undefined, false);
 
       // NIM-6: real dedup gate. Drop notifications whose semantic content is
@@ -1408,7 +1406,9 @@ export class MetaAgentService {
       // spins the meta-agent wakeup loop with no backoff (an antigravity 429
       // child settles instantly into 'error' every cycle). Native children
       // settle 'session:completed', so this gate is a no-op for them.
-      if (eventType !== 'session:error' && (metaStatus === 'idle' || metaStatus === 'interrupted' || metaStatus === 'error')) {
+      // Check the recipient's live state after enqueue. If it's still busy, the
+      // queue driver subscribes to its terminal transition without interrupting it.
+      if (eventType !== 'session:error') {
         await this.aiService.triggerQueuedPromptProcessingForSession(metaSession.id, metaSession.workspacePath, 'meta-agent');
       }
     } catch (error) {

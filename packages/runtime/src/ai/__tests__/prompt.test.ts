@@ -238,7 +238,8 @@ describe('authorization, questions and deferred procedures', () => {
       expect(prompt, preset).not.toContain('fresh or existing worktree');
       expect(prompt, preset).toContain('Every child created with `mcp__nimbalyst-host__create_session` runs in your working directory and branch');
       expect(prompt, preset).toContain('Give parallel children disjoint file sets');
-      expect(prompt, preset).toContain('End your turn after spawning.');
+      expect(prompt, preset).toContain('End your turn when the only remaining action is to wait for your children.');
+      expect(prompt, preset).toContain('call once with waitMs: 25000');
     }
   });
 

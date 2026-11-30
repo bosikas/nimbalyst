@@ -15,6 +15,7 @@ import { HANDOFF_BRIEF_SCHEMA, type HandoffBrief } from '../services/sessionHand
  */
 
 import { resolveCallerWorkspaceId } from "../utils/workspaceIdentity";
+import { MAX_INBOX_WAIT_MS } from "../services/ai/sessionInbox";
 
 type CreateSessionArgs = {
   instructionFile?: string;
@@ -367,8 +368,15 @@ export const META_AGENT_TOOL_DEFS: Array<{
   },
   {
     name: "consume_session_inbox",
-    description: "Receive reports queued for you during your CURRENT active turn and record receipt so they do not replay as another turn. Takes no session ID. Call it only when a decision in this turn depends on a report you are waiting for; otherwise reports arrive with your next turn. A boundary means yield at a safe point for normal queue delivery. Never poll.",
-    inputSchema: { type: "object", properties: { checkpointId: { type: "string", description: "Unique name for this checkpoint (letters, digits, underscores or hyphens; max 100). Reuse only when retrying this same read; use a new name for a later checkpoint." } }, required: ["checkpointId"] },
+    description: "Receive reports queued for your current turn and record receipt so they do not replay. With waitMs, an empty inbox waits for a child completion. Use one wait when a decision in this turn needs that report. Yield the turn if the wait returns no reports or hits a boundary so the normal queue can deliver the message. Never poll.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        checkpointId: { type: "string", description: "Unique name for this checkpoint (letters, digits, underscores or hyphens; max 100). Reuse only when retrying this same read." },
+        waitMs: { type: "integer", minimum: 0, maximum: MAX_INBOX_WAIT_MS, description: "Optional maximum time to wait on an empty inbox for a child completion. Defaults to 0." },
+      },
+      required: ["checkpointId"],
+    },
   },
   {
     name: "list_queued_prompts",
