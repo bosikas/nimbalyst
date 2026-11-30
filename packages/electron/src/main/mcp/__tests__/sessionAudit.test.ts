@@ -33,9 +33,9 @@ describe('session audit', () => {
       },
     ], 5);
     expect(report.topErrors).toMatchObject([
-      { kind: 'rate_limit', occurrences: 1, blockedTurns: 1, example: { errorEventId: 7, outcome: 'blocked' } },
+      { kind: 'rate_limit', occurrences: 1, blockedTurns: 1, example: { errorMessageId: 7, outcome: 'blocked' } },
       { kind: 'missing_path', occurrences: 2, repeatsInTurn: 1, laterCompletedTurns: 1,
-        tokensOnAffectedTurns: 270, elapsedAfterFirstErrorMs: 800, example: { promptEventId: 1, errorEventId: 2 } },
+        tokensOnAffectedTurns: 270, elapsedAfterFirstErrorMs: 800, example: { promptMessageId: 1, errorMessageId: 2 } },
     ]);
     expect(report.biggestTurns).toMatchObject([{ sessionId: 'a', elapsedMs: 900, totalTokens: 270 }]);
     expect(report.slowestTurns.map(turn => turn.sessionId)).toEqual(['a', 'b']);

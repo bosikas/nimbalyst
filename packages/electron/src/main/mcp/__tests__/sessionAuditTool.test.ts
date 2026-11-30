@@ -22,9 +22,9 @@ beforeEach(() => {
       id TEXT PRIMARY KEY, workspace_id TEXT, provider TEXT, model TEXT, status TEXT,
       session_type TEXT, is_archived INTEGER, last_activity TEXT, updated_at TEXT
     );
-    CREATE TABLE ai_transcript_events (
-      id INTEGER PRIMARY KEY, session_id TEXT, sequence INTEGER,
-      event_type TEXT, created_at TEXT, subagent_id TEXT, payload TEXT
+    CREATE TABLE ai_agent_messages (
+      id INTEGER PRIMARY KEY, session_id TEXT, source TEXT, direction TEXT,
+      created_at TEXT, metadata TEXT, content TEXT, hidden INTEGER
     );
   `);
   db.exec(readFileSync(new URL('../../database/sqlite/schemas/0056_session_audit_turns.sql', import.meta.url), 'utf8'));
@@ -56,21 +56,19 @@ describe('audit_sessions data access', () => {
         usage: { inputTokens: 10, outputTokens: 10, cacheReadInputTokens: 80, cacheCreationInputTokens: 0 },
       });
     }
-    const addEvent = db.prepare('INSERT INTO ai_transcript_events VALUES (?, ?, ?, ?, ?, ?, ?)');
-    addEvent.run(1, 'mine', 1, 'user_message', new Date(now + 1).toISOString(), null,
-      JSON.stringify({ text: 'private user prompt' }));
-    addEvent.run(2, 'mine', 2, 'tool_call', new Date(now + 1_000).toISOString(), null,
-      JSON.stringify({ toolName: 'exec_command', status: 'error', result: 'ENOENT private workspace path' }));
-    addEvent.run(3, 'mine', 3, 'tool_call', new Date(now + 2_000).toISOString(), 'nested-provider-agent',
-      JSON.stringify({ toolName: 'exec_command', status: 'error', result: 'ENOSPC' }));
+    const addMessage = db.prepare('INSERT INTO ai_agent_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    addMessage.run(1, 'mine', 'openai-codex', 'input', new Date(now + 1).toISOString(), null, 'private user prompt', 0);
+    addMessage.run(2, 'mine', 'openai-codex', 'output', new Date(now + 1_000).toISOString(),
+      JSON.stringify({ transport: 'app-server' }),
+      JSON.stringify({ method: 'error', params: { message: 'ENOENT private workspace path' } }), 0);
 
     const output = await auditRecentSessions('/workspace');
     expect(output).not.toContain('private');
     expect(JSON.parse(output)).toMatchObject({
       sessionsScanned: 1,
       topErrors: [{ kind: 'missing_path', affectedSessions: 1, elapsedAfterFirstErrorMs: 4_000,
-        example: { errorEventId: 2, sessionLink: 'nimbalyst://session/mine' } }],
-      biggestTurns: [{ sessionId: 'mine', totalTokens: 100, promptEventId: 1 }],
+        example: { errorMessageId: 2, sessionLink: 'nimbalyst://session/mine' } }],
+      biggestTurns: [{ sessionId: 'mine', totalTokens: 100, promptMessageId: 1 }],
       slowestTurns: [{ sessionId: 'mine', elapsedMs: 5_000 }],
     });
   });
@@ -78,8 +76,8 @@ describe('audit_sessions data access', () => {
   it('reports the evidence cap even when the scanned tail has no matching events', async () => {
     insertSession('mine', '/workspace');
     const at = new Date(now).toISOString();
-    db.prepare(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 501)
-      INSERT INTO ai_transcript_events SELECT n, 'mine', n, 'assistant_message', ?, NULL, '{}' FROM seq`).run(at);
+    db.prepare(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 1001)
+      INSERT INTO ai_agent_messages SELECT n, 'mine', 'openai-codex', 'output', ?, NULL, '{}', 0 FROM seq`).run(at);
     expect(JSON.parse(await auditRecentSessions('/workspace'))).toMatchObject({
       sessionsWithTruncatedEvidence: 1, turnsScanned: 0,
     });

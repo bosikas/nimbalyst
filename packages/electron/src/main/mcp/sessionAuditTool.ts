@@ -1,9 +1,12 @@
 import { getDatabase } from '../database/initialize';
 import type { AuditTurnMetrics } from '../services/ai/sessionAuditMetrics';
-import { buildSessionAudit, readAuditUsage, type AuditEvent, type AuditSession } from './sessionAudit';
+import { buildSessionAudit, readAuditUsage, type AuditSession } from './sessionAudit';
+import { auditHistoryFromMessages, type AuditRawMessage } from './sessionAuditHistory';
 import { boundSessionOutput } from './sessionOutput';
 
-const EVENT_LIMIT = 500;
+const MESSAGE_LIMIT = 1_000;
+const MAX_MESSAGE_BYTES = 192_000;
+const MAX_SESSION_BYTES = 3_000_000;
 const TURN_LIMIT = 100;
 const DAY_MS = 86_400_000;
 
@@ -44,32 +47,22 @@ export async function auditRecentSessions(
   // Keep the worker queue available to sessions while the audit reads history.
   for (const session of sessions.slice(0, sessionLimit)) {
     const [transcript, host] = await Promise.all([
-      db.query<(AuditEvent | { id: null }) & { scanned_count: number }>(
+      db.query<AuditRawMessage>(
         `WITH recent AS (
-           SELECT id, sequence, event_type, created_at,
-                  CASE WHEN json_valid(payload) THEN payload ELSE '{}' END AS data
-           FROM ai_transcript_events
-           WHERE session_id = $1 AND created_at >= $2 AND subagent_id IS NULL
-           ORDER BY sequence DESC LIMIT $3
-         ), relevant AS (
-           SELECT * FROM recent
-           WHERE event_type IN ('user_message', 'turn_ended')
-             OR (event_type = 'system_message' AND json_extract(data, '$.systemType') IN ('error', 'permission_denied'))
-             OR (event_type = 'tool_call' AND (
-               json_extract(data, '$.status') = 'error' OR json_extract(data, '$.isError') = 1
-               OR json_extract(data, '$.exitCode') <> 0
-             ))
+           SELECT id, source, direction, created_at, metadata, content, hidden,
+                  length(CAST(content AS BLOB)) + COALESCE(length(CAST(metadata AS BLOB)), 0) AS bytes
+           FROM ai_agent_messages
+           WHERE session_id = $1 AND created_at >= $2
+           ORDER BY id DESC LIMIT $3
+         ), sized AS (
+           SELECT *, sum(CASE WHEN bytes <= $4 THEN bytes ELSE 0 END) OVER (ORDER BY id DESC) AS bytes_so_far
+           FROM recent
          )
-         SELECT id, event_type, created_at, (SELECT count(*) FROM recent) AS scanned_count,
-           CASE WHEN event_type = 'tool_call' THEN json_extract(data, '$.toolName') END AS tool_name,
-           CASE WHEN event_type = 'tool_call' THEN json_extract(data, '$.exitCode') END AS exit_code,
-           CASE WHEN event_type IN ('system_message', 'tool_call')
-             THEN substr(COALESCE(json_extract(data, '$.text'), json_extract(data, '$.result'), ''), 1, 1200)
-             END AS error_text,
-           CASE WHEN event_type = 'turn_ended' THEN json_extract(data, '$.cumulativeUsage') END AS usage_json
-         FROM (SELECT 1) LEFT JOIN relevant ON 1 = 1
-         ORDER BY sequence`,
-        [session.id, since, EVENT_LIMIT + 1],
+         SELECT id, source, direction, created_at, hidden,
+           CASE WHEN bytes <= $4 AND bytes_so_far <= $5 THEN content END AS content,
+           CASE WHEN bytes <= $4 AND bytes_so_far <= $5 THEN metadata END AS metadata
+         FROM sized ORDER BY id DESC`,
+        [session.id, since, MESSAGE_LIMIT + 1, MAX_MESSAGE_BYTES, MAX_SESSION_BYTES],
       ),
       db.query<AuditMetricRow>(
         `SELECT started_at_ms, finished_at_ms, provider, model, usage_json, error_kind
@@ -88,9 +81,11 @@ export async function auditRecentSessions(
       usage: readAuditUsage(row.usage_json),
       errorKind: row.error_kind ?? undefined,
     }));
+    const raw = transcript.rows.slice(0, MESSAGE_LIMIT).reverse();
     samples.push({
-      session, metrics, events: transcript.rows.filter(row => row.id !== null),
-      truncated: (transcript.rows[0]?.scanned_count ?? 0) > EVENT_LIMIT || host.rows.length > TURN_LIMIT,
+      session, metrics, events: await auditHistoryFromMessages(session.id, session.provider, raw),
+      truncated: transcript.rows.length > MESSAGE_LIMIT || raw.some(row => row.content === null)
+        || host.rows.length > TURN_LIMIT,
     });
   }
   const summary = buildSessionAudit(samples, limit);

@@ -8,24 +8,25 @@ export interface AuditSession {
 }
 
 export interface AuditEvent {
-  id: number;
+  id?: number;
   event_type: 'user_message' | 'turn_ended' | 'tool_call' | 'system_message';
   created_at: string;
   tool_name?: string | null;
   error_text?: string | null;
   exit_code?: number | null;
   usage_json?: string | null;
+  error_at_ms?: number | null;
 }
 
 interface Failure {
   kind: string;
   tool?: string;
-  at: number;
-  eventId?: number;
+  at?: number;
+  messageId?: number;
 }
 
 interface Turn extends AuditTurnMetrics {
-  promptEventId?: number;
+  promptMessageId?: number;
   failures: Failure[];
 }
 
@@ -56,12 +57,12 @@ function collectTurns(session: AuditSession, events: AuditEvent[], metrics: Audi
     const hostTurn = newestHostFirst.find(turn => turn.startedAt <= at && turn.finishedAt >= at);
     if (event.event_type === 'user_message') {
       if (hostTurn) {
-        hostTurn.promptEventId ??= event.id;
+        hostTurn.promptMessageId ??= event.id;
         transcriptTurn = undefined;
       } else {
         transcriptTurn = {
           sessionId: session.id, provider: session.provider, model: session.model ?? undefined,
-          startedAt: at, finishedAt: 0, promptEventId: event.id, failures: [],
+          startedAt: at, finishedAt: 0, promptMessageId: event.id, failures: [],
         };
         turns.push(transcriptTurn);
       }
@@ -93,7 +94,8 @@ function collectTurns(session: AuditSession, events: AuditEvent[], metrics: Audi
     if (kind === 'unclassified' && event.exit_code && Number.isInteger(event.exit_code)) {
       kind = `exit_${event.exit_code}`;
     }
-    turn.failures.push({ kind, tool, at, eventId: event.id });
+    const observedErrorTime = event.error_at_ms === null ? undefined : (event.error_at_ms ?? at);
+    turn.failures.push({ kind, tool, at: observedErrorTime, messageId: event.id });
   }
 
   const last = turns.reduce<Turn | undefined>((latest, turn) =>
@@ -114,7 +116,7 @@ function evidence(turn: Turn) {
     sessionId: turn.sessionId,
     sessionLink: `nimbalyst://session/${encodeURIComponent(turn.sessionId)}`,
     startedAt: new Date(turn.startedAt).toISOString(),
-    promptEventId: turn.promptEventId,
+    promptMessageId: turn.promptMessageId,
     provider: turn.provider,
     model: turn.model,
   };
@@ -138,8 +140,9 @@ export function buildSessionAudit(
   const groups = new Map<string, {
     kind: string; tool?: string; provider?: string; sessions: Set<string>; occurrences: number;
     blockedTurns: number; repeatsInTurn: number; laterCompletedTurns: number;
-    elapsedAfterFirstErrorMs: number; tokensOnAffectedTurns: number; turnsWithMeasuredTokens: number;
-    example: ReturnType<typeof evidence> & { errorEventId?: number; outcome: string };
+    elapsedAfterFirstErrorMs: number; turnsWithMeasuredTimeAfterError: number;
+    tokensOnAffectedTurns: number; turnsWithMeasuredTokens: number;
+    example: ReturnType<typeof evidence> & { errorMessageId?: number; outcome: string };
   }>();
   for (const turn of turns) {
     const seen = new Set<string>();
@@ -150,8 +153,9 @@ export function buildSessionAudit(
       const group = groups.get(key) ?? {
         kind: failure.kind, tool: failure.tool, provider: failure.tool ? undefined : turn.provider,
         sessions: new Set<string>(), occurrences: 0, blockedTurns: 0, repeatsInTurn: 0,
-        laterCompletedTurns: 0, elapsedAfterFirstErrorMs: 0, tokensOnAffectedTurns: 0, turnsWithMeasuredTokens: 0,
-        example: { ...evidence(turn), errorEventId: failure.eventId, outcome },
+        laterCompletedTurns: 0, elapsedAfterFirstErrorMs: 0, turnsWithMeasuredTimeAfterError: 0,
+        tokensOnAffectedTurns: 0, turnsWithMeasuredTokens: 0,
+        example: { ...evidence(turn), errorMessageId: failure.messageId, outcome },
       };
       groups.set(key, group);
       group.sessions.add(turn.sessionId);
@@ -164,12 +168,15 @@ export function buildSessionAudit(
       if (blocked) {
         group.blockedTurns++;
         if (group.example.outcome !== 'blocked') {
-          group.example = { ...evidence(turn), errorEventId: failure.eventId, outcome };
+          group.example = { ...evidence(turn), errorMessageId: failure.messageId, outcome };
         }
       }
       if (outcome === 'later_completed') {
         group.laterCompletedTurns++;
-        group.elapsedAfterFirstErrorMs += Math.max(0, turn.finishedAt - failure.at);
+        if (failure.at !== undefined && turn.finishedAt >= failure.at) {
+          group.elapsedAfterFirstErrorMs += turn.finishedAt - failure.at;
+          group.turnsWithMeasuredTimeAfterError++;
+        }
       }
       if (turn.usage) {
         group.tokensOnAffectedTurns += sumTokens(turn.usage);
