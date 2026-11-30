@@ -30,6 +30,40 @@ const options = {
 };
 
 describe('Mistral Vibe ACP', () => {
+  it.each([true, false])('delivers guidance accurately when native support is %s', async (native) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'vibe-native-guidance-'));
+    const log = path.join(dir, 'guidance-log');
+    const protocol = new MistralVibeACPProtocol({ command: process.execPath, args: [fixture], env: {
+      VIBE_GUIDANCE_LOG: log, VIBE_NATIVE_GUIDANCE: native ? '1' : '',
+    } });
+    try {
+      const first = { ...options, systemPrompt: 'First host instruction' };
+      const changed = { ...options, systemPrompt: 'Updated host instruction' };
+      const created = await protocol.createSession(first);
+      for (const turnOptions of [first, changed]) {
+        const session = await protocol.resumeSession(created.id, turnOptions);
+        expect(session.id).toBe(created.id);
+        for await (const _ of protocol.sendMessage(session, { content: '/report-config', sessionId: 'native-guidance-test' })) {
+          // Drain the turn before reusing the connection.
+        }
+      }
+      const calls = (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+      expect(calls.filter(([method]) => method === '_nimbalyst/startup_instructions').map(([, text]) => text))
+        .toEqual(native ? [first.systemPrompt, changed.systemPrompt] : [first.systemPrompt]);
+      expect(calls.filter(([method]) => method === 'session/prompt').map(([, blocks]) => blocks.map(({ type }: { type: string }) => type)))
+        .toEqual(native ? [['text'], ['text']] : [['resource', 'text'], ['resource', 'text']]);
+      expect(readVibePreparedContext('native-guidance-test')?.request).toMatchObject({
+        attachments: 0,
+        categories: expect.arrayContaining([expect.objectContaining({
+          reason: expect.stringContaining(native ? 'native Vibe system instructions' : 'ACP resource'),
+        })]),
+      });
+    } finally {
+      protocol.destroy();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('passes default instruction exclusion only to a compatible launcher', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'vibe-instructions-'));
     const entrypoint = path.join(dir, 'vibe-acp');

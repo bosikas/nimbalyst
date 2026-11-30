@@ -79,6 +79,7 @@ async function inheritWorktreeTrust(connection: ClientSideConnection, cwd: strin
 
 export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
   private skipDefaultInstructions = false;
+  private readonly guidanceByConnection = new WeakMap<ClientSideConnection, { text: string; native: boolean }>();
 
   setSkipDefaultInstructions(skip: boolean): void {
     this.skipDefaultInstructions = skip;
@@ -172,13 +173,45 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
 
   /** Query the CLI's workspace catalog without starting a model turn. */
   override async createSession(options: SessionOptions): Promise<ProtocolSession> {
-    await this.prepareWorktree(options);
-    return super.createSession(options);
+    return super.createSession(await this.prepareSessionOptions(options));
   }
 
   override async resumeSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
+    return super.resumeSession(sessionId, await this.prepareSessionOptions(options));
+  }
+
+  override async forkSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
+    return super.forkSession(sessionId, await this.prepareSessionOptions(options));
+  }
+
+  protected override systemPromptResource(options: SessionOptions): string | undefined {
+    return options.raw?.vibeNativeInstructions === true ? undefined : options.systemPrompt;
+  }
+
+  private async prepareSessionOptions(options: SessionOptions): Promise<SessionOptions> {
     await this.prepareWorktree(options);
-    return super.resumeSession(sessionId, options);
+    let connection = await this.getConnection();
+    let guidance = this.guidanceByConnection.get(connection);
+    const text = options.systemPrompt ?? guidance?.text ?? '';
+    if (guidance?.native && guidance.text !== text) {
+      // Vibe builds the native instructions on load. Reuse the saved session
+      // ID with a new ACP connection when the host guidance changes.
+      this.destroy();
+      connection = await this.getConnection();
+      guidance = undefined;
+    }
+    if (!guidance) {
+      let native = false;
+      try {
+        const result = await connection.extMethod('_nimbalyst/startup_instructions', { instructions: text });
+        native = result?.accepted === true;
+      } catch (error) {
+        if (!(error instanceof RequestError && error.code === -32601)) throw error;
+      }
+      guidance = { text, native };
+      this.guidanceByConnection.set(connection, guidance);
+    }
+    return { ...options, raw: { ...options.raw, vibeNativeInstructions: guidance.native } };
   }
 
   private async prepareWorktree(options: SessionOptions): Promise<void> {

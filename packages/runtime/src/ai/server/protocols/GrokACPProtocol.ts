@@ -134,7 +134,7 @@ interface AcpAgentBehavior {
   getUsage(response: PromptResponse): ProtocolEvent['usage'];
   formatError(error: unknown): string;
   configureSession?(connection: ACPClientConnection, sessionId: string, options: SessionOptions, config: SessionConfigOption[]): Promise<string | undefined>;
-  onPromptPrepared?(session: ProtocolSession, message: ProtocolMessage, systemPrompt: string | undefined, attachmentCount: number): void;
+  onPromptPrepared?(session: ProtocolSession, message: ProtocolMessage, systemPrompt: string | undefined, attachmentCount: number, nativeInstructions: boolean): void;
   resolveLaunch?(command: string, args: string[]): { command: string; args: string[] };
   authentication?(): { methodId: string; env: NodeJS.ProcessEnv };
   resumeWithoutReplay?: boolean;
@@ -436,9 +436,10 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     const promptTask = (async () => {
       try {
         const systemPrompt = raw.options.systemPrompt;
-        const prompt = await this.buildPromptBlocks(message, systemPrompt);
+        const systemResource = this.systemPromptResource(raw.options);
+        const prompt = await this.buildPromptBlocks(message, systemResource);
         if (signal.aborted) return;
-        this.agent.onPromptPrepared?.(session, message, systemPrompt, prompt.length - (systemPrompt ? 2 : 1));
+        this.agent.onPromptPrepared?.(session, message, systemPrompt, prompt.length - (systemResource ? 2 : 1), !!systemPrompt && !systemResource);
         const response = await connection.prompt({ sessionId: session.id, prompt });
 
         queue.push({
@@ -818,6 +819,10 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     const turn = [...this.activeTurns.values()].find(active => active.nimbalystSessionId === sessionId);
     if (!turn || turn.signal.aborted || turn.interruptionError || !this.connection) return undefined;
     return this.connection.extMethod(method, { ...params, sessionId: turn.sessionId });
+  }
+
+  protected systemPromptResource(options: SessionOptions): string | undefined {
+    return options.systemPrompt;
   }
 
   protected async buildPromptBlocks(message: ProtocolMessage, systemPrompt?: string): Promise<ContentBlock[]> {

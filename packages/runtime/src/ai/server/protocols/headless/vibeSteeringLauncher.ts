@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { basename, isAbsolute } from 'node:path';
 
-// Keep Vibe's normal ACP entry point and extend just its live session dispatch.
+// Keep Vibe's normal ACP entry point and extend its session setup and steering.
 // The Python source is bundled with the same runtime that launches the child.
 const steeringBridge = `
 import inspect
@@ -21,6 +21,38 @@ if sys.argv[1:] == ["--nimbalyst-skip-default-instructions"]:
     _runtime.get_agents_md_section = without_default_instruction_files
 
 try:
+    from vibe.acp import agent
+    from vibe.app_server import _runtime
+    from vibe.app_server._unified_harness_backend_adapter import UnifiedHarnessBackendAdapter
+    build_system_instructions = _runtime._build_unified_system_instructions
+    restore_session_state = UnifiedHarnessBackendAdapter.restore_session_state
+    native_guidance = (
+        "extra" in inspect.signature(build_system_instructions).parameters
+        and callable(restore_session_state)
+    )
+except (ImportError, AttributeError, TypeError, ValueError):
+    native_guidance = False
+
+startup_instructions = None
+if native_guidance:
+    def with_startup_instructions(*args, extra=None, **kwargs):
+        if startup_instructions:
+            extra = "\\n\\n".join(part for part in (extra, startup_instructions) if part)
+        return build_system_instructions(*args, extra=extra, **kwargs)
+
+    async def restore_with_startup_instructions(self):
+        # Resume restores the old native checkpoint. Refresh its system prompt
+        # from the newly derived runtime before restoring work that can run.
+        if startup_instructions is not None and not self._session.ephemeral:
+            await self._session.reconfigure_system_instructions(
+                self._running.core_config.system_instructions
+            )
+        await restore_session_state(self)
+
+    _runtime._build_unified_system_instructions = with_startup_instructions
+    UnifiedHarnessBackendAdapter.restore_session_state = restore_with_startup_instructions
+
+try:
     from pydantic import TypeAdapter
     from vibe.acp import agent
     from vibe.acp.content import AcpContentBlock
@@ -38,10 +70,18 @@ try:
 except (ImportError, AttributeError, TypeError, ValueError):
     compatible = False
 
-if compatible:
-    class SteeringAgent(agent.VibeAcpAgent):
+if native_guidance or compatible:
+    class NimbalystAgent(agent.VibeAcpAgent):
         async def ext_method(self, method, params):
-            if method != "nimbalyst/steer":
+            if method == "nimbalyst/startup_instructions" and native_guidance:
+                global startup_instructions
+                instructions = params.get("instructions")
+                if self.sessions or not isinstance(instructions, str):
+                    return {"accepted": False}
+                startup_instructions = instructions
+                return {"accepted": True}
+
+            if method != "nimbalyst/steer" or not compatible:
                 return await super().ext_method(method, params)
 
             session = self.sessions.get(params["sessionId"])
@@ -71,7 +111,7 @@ if compatible:
                 raise
             return {"accepted": True}
 
-    agent.VibeAcpAgent = SteeringAgent
+    agent.VibeAcpAgent = NimbalystAgent
 
 main()
 `;

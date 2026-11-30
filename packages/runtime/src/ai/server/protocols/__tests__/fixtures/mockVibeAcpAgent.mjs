@@ -92,6 +92,9 @@ for await (const line of input) {
       write({ id, result: { configOptions: configuration() } });
       break;
     case 'session/prompt': {
+      if (process.env.VIBE_GUIDANCE_LOG) {
+        appendFileSync(process.env.VIBE_GUIDANCE_LOG, JSON.stringify([method, params.prompt]) + '\n');
+      }
       if (mode !== 'ask') {
         write({ id, error: { code: -32602, message: 'Expected Ask mode' } });
         break;
@@ -148,6 +151,14 @@ for await (const line of input) {
       });
       break;
     }
+    case '_nimbalyst/startup_instructions':
+      if (process.env.VIBE_GUIDANCE_LOG) {
+        appendFileSync(process.env.VIBE_GUIDANCE_LOG, JSON.stringify([method, params.instructions]) + '\n');
+      }
+      write(process.env.VIBE_NATIVE_GUIDANCE
+        ? { id, result: { accepted: true } }
+        : { id, error: { code: -32601, message: 'Method not found' } });
+      break;
     case '_nimbalyst/steer':
       if (!process.env.VIBE_STEERING) {
         write({ id, error: { code: -32601, message: 'Method not found' } });

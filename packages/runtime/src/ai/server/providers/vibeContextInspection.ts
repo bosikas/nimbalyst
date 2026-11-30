@@ -16,6 +16,7 @@ export function recordVibePreparedContext(
   message: ProtocolMessage,
   systemPrompt: string | undefined,
   attachmentCount: number,
+  nativeInstructions = false,
 ): void {
   if (!message.sessionId) return;
   const guidance = systemPrompt ?? '';
@@ -23,7 +24,9 @@ export function recordVibePreparedContext(
     measuredAt: Date.now(),
     scope: 'Last Nimbalyst-prepared Vibe request, before native processing. Sizes are UTF-8 text bytes.',
     categories: [
-      { name: 'Nimbalyst guidance', bytes: Buffer.byteLength(guidance), reason: 'Prepared as an ACP resource for this prompt.' },
+      { name: 'Nimbalyst guidance', bytes: Buffer.byteLength(guidance), reason: nativeInstructions
+        ? 'Prepared for native Vibe system instructions when starting or loading the session.'
+        : 'Prepared as an ACP resource for this prompt.' },
       { name: 'User input and document additions', bytes: Buffer.byteLength(message.content), reason: 'Current input and document context included in the ACP text block.' },
     ],
     configuredMcpServers: session.deliveredMcpServerCount ?? 0,

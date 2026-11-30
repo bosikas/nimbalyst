@@ -68,7 +68,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 - OpenAI Codex over ACP
 - GitHub Copilot CLI (ACP)
 - Grok Build (ACP)
-- Mistral Vibe (ACP, with CLI subscription sign-in, workspace model discovery, per-model thinking and effort controls, live context and session tokens, a context inspector with the selected model, prepared-request measurements, saved startup instructions, and retained conversation including tool calls and results, context compaction, workspace MCP tools, and permission prompts)
+- Mistral Vibe (ACP, with CLI subscription sign-in, workspace model discovery, per-model thinking and effort controls, live context and session tokens, a context inspector with the selected model, prepared-request measurements, saved startup instructions, and retained conversation including tool calls and results, context compaction, workspace MCP tools, and permission prompts). Compatible Python installations load Nimbalyst guidance into Vibe's native system instructions on session start and resume. The context inspector identifies the delivery method. Other installations receive the guidance as an ACP prompt resource.
 - Cursor Agent
 - Gemini via Google Antigravity (Connect-RPC over the user's Antigravity login; reports no usage numbers, so context and cost display as unavailable rather than guessed)
 - Google Antigravity CLI over ACP uses the official `agy acp` process with a Gemini API key. It exposes workspace models, thinking levels, streaming, permission requests, structured questions, workspace MCP servers, cancellation, and native resume. Existing Antigravity sessions keep the Connect-RPC transport.
