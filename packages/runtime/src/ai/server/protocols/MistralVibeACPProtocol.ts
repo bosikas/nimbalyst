@@ -78,6 +78,7 @@ async function inheritWorktreeTrust(connection: ClientSideConnection, cwd: strin
 }
 
 export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
+  private readonly nativeWaits = new WeakMap<object, string>();
   private skipDefaultInstructions = false;
   private readonly guidanceByConnection = new WeakMap<ClientSideConnection, { text: string; native: boolean }>();
 
@@ -98,13 +99,28 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
     return { utilization, resetsAt: typeof reset === 'string' && Number.isFinite(Date.parse(reset)) ? reset : null };
   }
 
-  constructor(deps?: GrokACPProtocolDeps) {
+  constructor(deps?: GrokACPProtocolDeps & { onNativeWait?: (sessionId: string) => void }) {
     super({
       platform: 'mistral-vibe-acp',
       displayName: 'Mistral Vibe',
       command: MISTRAL_VIBE_EXECUTABLE,
       args: [],
       mapUpdate: (update, workspacePath) => mapVibeSessionUpdate(update, (filePath) => path.resolve(workspacePath, filePath)),
+      onActiveTurnUpdate: (sessionId, update) => {
+        if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return;
+        const turn = this.activeTurnForSession(sessionId);
+        const { toolCallId, status } = update;
+        if (!turn || typeof toolCallId !== 'string') return;
+        const metadata = update._meta as { tool_name?: string } | undefined;
+        if (metadata?.tool_name === 'self.wait' && status === 'in_progress') {
+          if (this.nativeWaits.get(turn) === toolCallId) return;
+          this.nativeWaits.set(turn, toolCallId);
+          deps?.onNativeWait?.(sessionId);
+        } else if (typeof status === 'string' && status !== 'pending' && status !== 'in_progress' &&
+          this.nativeWaits.get(turn) === toolCallId) {
+          this.nativeWaits.delete(turn);
+        }
+      },
       createTurnGuard: createVibeReasoningGuard,
       getUsage: readVibeUsage,
       onPromptPrepared: recordVibePreparedContext,
@@ -158,10 +174,17 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
     }, deps);
   }
 
-  async steerTurn(sessionId: string, messageId: string, message: ProtocolMessage): Promise<'accepted' | 'unavailable' | 'unsupported'> {
+  hasNativeWait(sessionId: string): boolean {
+    const turn = this.activeTurnForSession(sessionId);
+    return Boolean(turn && this.nativeWaits.has(turn));
+  }
+
+  async steerTurn(sessionId: string, messageId: string, message: ProtocolMessage, waitingOnly = false): Promise<'accepted' | 'unavailable' | 'unsupported'> {
+    if (waitingOnly && !this.hasNativeWait(sessionId)) return 'unavailable';
     const prompt = await this.buildPromptBlocks(message);
     try {
-      const result = await this.requestActiveTurnExtension(sessionId, '_nimbalyst/steer', { messageId, prompt });
+      const method = waitingOnly ? '_nimbalyst/steer_wait' : '_nimbalyst/steer';
+      const result = await this.requestActiveTurnExtension(sessionId, method, { messageId, prompt });
       if (result === undefined || result.accepted === false) return 'unavailable';
       if (result.accepted === true) return 'accepted';
       throw new Error('Vibe did not confirm steering delivery');

@@ -131,6 +131,9 @@ describe('Mistral Vibe ACP', () => {
         })) events.push(event);
       })();
       await waitingForPermission;
+      expect(protocol.hasNativeWait('active-host-session')).toBe(false);
+      await expect(protocol.steerTurn('active-host-session', 'queued-id', { content: 'Automatic follow-up' }, true))
+        .resolves.toBe('unavailable');
       await expect(protocol.steerTurn('other-host-session', 'queued-id', { content: 'Wrong session' })).resolves.toBe('unavailable');
       await expect(protocol.steerTurn('active-host-session', 'queued-id', { content: 'Follow-up' }))
         .resolves.toBe(supported ? 'accepted' : 'unsupported');
@@ -141,6 +144,32 @@ describe('Mistral Vibe ACP', () => {
       await expect(protocol.steerTurn('active-host-session', 'queued-id', { content: 'After completion' })).resolves.toBe('unavailable');
     } finally {
       allow({ decision: 'allow', scope: 'once' });
+      protocol.destroy();
+    }
+  });
+
+  it('wakes on a running native wait and stops tracking it when the turn ends', async () => {
+    let notify!: (sessionId: string) => void;
+    const waiting = new Promise<string>(resolve => { notify = resolve; });
+    const onNativeWait = vi.fn(notify);
+    const protocol = new MistralVibeACPProtocol({ command: process.execPath, args: [fixture], onNativeWait });
+    try {
+      const session = await protocol.createSession(options);
+      const text: Array<string | undefined> = [];
+      const streaming = (async () => {
+        for await (const event of protocol.sendMessage(session, { content: '/native-wait', sessionId: 'waiting-host' })) {
+          if (event.type === 'text') text.push(event.content);
+        }
+      })();
+      await expect(waiting).resolves.toBe('waiting-host');
+      expect(protocol.hasNativeWait('waiting-host')).toBe(true);
+      expect(protocol.hasNativeWait('other-host')).toBe(false);
+      await expect(protocol.steerTurn('waiting-host', 'queued-id', { content: 'Child result' }, true)).resolves.toBe('accepted');
+      await streaming;
+      expect(text).toEqual(['Child result']);
+      expect(onNativeWait).toHaveBeenCalledTimes(1);
+      expect(protocol.hasNativeWait('waiting-host')).toBe(false);
+    } finally {
       protocol.destroy();
     }
   });

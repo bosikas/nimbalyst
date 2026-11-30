@@ -97,9 +97,20 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
     streamedAssistantText: true,
   };
 
+  private nativeWaitListener?: (sessionId: string) => void;
+
   protected readonly protocol = new MistralVibeACPProtocol({
     onPermissionRequest: (request) => this.handleProtocolPermissionRequest(request),
+    onNativeWait: (sessionId) => this.nativeWaitListener?.(sessionId),
   });
+
+  setNativeWaitListener(listener: (sessionId: string) => void): void {
+    this.nativeWaitListener = listener;
+  }
+
+  hasNativeWait(sessionId: string): boolean {
+    return this.protocol.hasNativeWait(sessionId);
+  }
 
   constructor() {
     super(MistralVibeProvider.loaders, 'http');
@@ -116,9 +127,9 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
     this.protocol.setProcessEnv(env);
   }
 
-  async steerTurn(sessionId: string, messageId: string, message: string, documentContext?: DocumentContext, attachments?: ChatAttachment[]) {
+  async steerTurn(sessionId: string, messageId: string, message: string, documentContext?: DocumentContext, attachments?: ChatAttachment[], waitingOnly = false) {
     const { messageWithContext } = buildUserMessageAddition(message, documentContext);
-    const result = await this.protocol.steerTurn(sessionId, messageId, { content: messageWithContext, attachments });
+    const result = await this.protocol.steerTurn(sessionId, messageId, { content: messageWithContext, attachments }, waitingOnly);
     if (result === 'accepted') {
       await this.logAgentMessage(sessionId, this.getProviderName(), 'input', messageWithContext, {
         ...this.withPromptProvenanceMetadata(documentContext),

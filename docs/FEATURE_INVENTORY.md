@@ -118,7 +118,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 - Workstream session tabs (switch between child sessions)
 - Agent-to-agent session spawning (`/launch-new-session`, `spawn_session`, and `create_session`) places workers beneath their caller, including workers given their own worktree; checkout isolation does not detach the session family. Explicitly isolated sessions remain separate roots managed by their caller; each spawn chooses how the worker reports back (`reporting`: none by default, final response only, or mid-run messages)
 - Launching sessions can select a child session's reasoning effort, and coordinating sessions can interrupt a running session to deliver an instruction immediately
-- Codex, Claude, and Mistral Vibe coordinators can wait briefly in the session inbox for a child completion, then continue the same turn when the report arrives. After yielding, the regular prompt queue delivers reports to the parent.
+- Codex, Claude, and Mistral Vibe coordinators can wait briefly in the session inbox for a child completion, then continue the same turn when the report arrives. A child result can also wake a native Vibe wait on compatible installs. After yielding, the regular prompt queue delivers reports to the parent.
 
 ## Session Kanban Board
 

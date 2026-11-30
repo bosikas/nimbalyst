@@ -70,6 +70,17 @@ try:
 except (ImportError, AttributeError, TypeError, ValueError):
     compatible = False
 
+def only_waiting(app_server, turn_id):
+    effects = [
+        entry for entry in getattr(app_server, "history", ())
+        if entry.turn_id == turn_id and entry.type == "effect"
+        and entry.state.status in ("pending", "running", "blocked")
+    ]
+    return bool(effects) and all(
+        entry.state.status == "running" and entry.detail.tool_name == "self.wait"
+        for entry in effects
+    )
+
 if native_guidance or compatible:
     class NimbalystAgent(agent.VibeAcpAgent):
         async def ext_method(self, method, params):
@@ -81,18 +92,23 @@ if native_guidance or compatible:
                 startup_instructions = instructions
                 return {"accepted": True}
 
-            if method != "nimbalyst/steer" or not compatible:
+            if method not in ("nimbalyst/steer", "nimbalyst/steer_wait") or not compatible:
                 return await super().ext_method(method, params)
 
             session = self.sessions.get(params["sessionId"])
             if session is None or not session.app_server.active_turn_id:
                 return {"accepted": False}
             turn_id = session.app_server.active_turn_id
+            waiting_only = method == "nimbalyst/steer_wait"
+            if waiting_only and not only_waiting(session.app_server, turn_id):
+                return {"accepted": False}
             content = agent.project_prompt(prompt_adapter.validate_python(params["prompt"]))
             turn_input = await self._prepare_turn_input(
                 session, content, message_id=params["messageId"], display=None
             )
-            if session.app_server.active_turn_id != turn_id:
+            if session.app_server.active_turn_id != turn_id or (
+                waiting_only and not only_waiting(session.app_server, turn_id)
+            ):
                 return {"accepted": False}
             try:
                 await session.app_server.inject_user_context(

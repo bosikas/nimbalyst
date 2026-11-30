@@ -130,6 +130,7 @@ interface AcpAgentBehavior {
   command: string;
   args: string[];
   mapUpdate(update: Record<string, unknown>, workspacePath: string): ProtocolEvent[];
+  onActiveTurnUpdate?(sessionId: string, update: Record<string, unknown>): void;
   createTurnGuard?(): (event: ProtocolEvent) => string | undefined;
   getUsage(response: PromptResponse): ProtocolEvent['usage'];
   formatError(error: unknown): string;
@@ -695,6 +696,9 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
 
     const update = readGrokACPUpdateEnvelope(rawEvent);
     if (!update) return;
+    if (turn.nimbalystSessionId && !turn.signal.aborted && !turn.interruptionError) {
+      this.agent.onActiveTurnUpdate?.(turn.nimbalystSessionId, update);
+    }
     for (const event of this.agent.mapUpdate(update, turn.workspacePath)) {
       turn.queue.push(event);
       if (!turn.signal.aborted && !turn.interruptionError) {
@@ -815,9 +819,14 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     // response while ACP's session/new or session/load remains authoritative.
   }
 
-  protected async requestActiveTurnExtension(sessionId: string, method: string, params: Record<string, unknown>) {
+  protected activeTurnForSession(sessionId: string) {
     const turn = [...this.activeTurns.values()].find(active => active.nimbalystSessionId === sessionId);
-    if (!turn || turn.signal.aborted || turn.interruptionError || !this.connection) return undefined;
+    return turn && !turn.signal.aborted && !turn.interruptionError ? turn : undefined;
+  }
+
+  protected async requestActiveTurnExtension(sessionId: string, method: string, params: Record<string, unknown>) {
+    const turn = this.activeTurnForSession(sessionId);
+    if (!turn || !this.connection) return undefined;
     return this.connection.extMethod(method, { ...params, sessionId: turn.sessionId });
   }
 

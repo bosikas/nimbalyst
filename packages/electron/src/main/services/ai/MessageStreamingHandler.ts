@@ -3,6 +3,7 @@ import { claimExternalSessionForLocalExecution } from '../externalSessions/Exter
 import { warnIfUnpublished } from '@nimbalyst/runtime/sync/pushOutcome';
 import type { SessionChange } from '@nimbalyst/runtime/sync/types';
 import { sessionInbox } from './sessionInboxService';
+import { MistralVibeProvider } from '@nimbalyst/runtime/ai/server/providers/MistralVibeProvider';
 import { codexQuestionTurns } from './codexQuestionTurns';
 import { supersedeOpenQuestions } from './supersedeOpenQuestions';
 import { claimTurn } from './turnOwnership';
@@ -231,6 +232,7 @@ interface AIServiceInternal {
     source: string,
   ): Promise<boolean>;
   requestQueueDrive(sessionId: string, workspacePath: string, reason: DriveReason): void;
+  requestVibeWaitWake(sessionId: string): void;
   queuePromptForSession(
     sessionId: string,
     prompt: string,
@@ -1595,7 +1597,11 @@ export class MessageStreamingHandler {
       setup.finish();
       // Awaited so it can never cancel the resume this same turn schedules on its own limit error.
       await cancelUsageLimitResume(session.id).catch(error => logger.main.error('[AIService] Failed to cancel usage-limit resume:', error));
-      for await (const chunk of provider.sendMessage(messageToSend, contextWithSession, session.id, sessionMessages, effectiveWorkspacePath, attachments, toolLoopTools, toolLoopSystemPrompt)) {
+      const stream = provider.sendMessage(messageToSend, contextWithSession, session.id, sessionMessages, effectiveWorkspacePath, attachments, toolLoopTools, toolLoopSystemPrompt);
+      if (provider instanceof MistralVibeProvider) {
+        provider.setNativeWaitListener(id => this.svc.requestVibeWaitWake(id));
+      }
+      for await (const chunk of stream) {
         if (!chunk) continue;
         chunkCount++;
 

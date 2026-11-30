@@ -110,6 +110,7 @@ import { onWorkspaceWindowAvailable } from '../../window/workspaceWindowAvailabi
 import { dispatchQueuedPromptToClaudeCli } from './claudeCliQueueDispatch';
 import { publishQueuedPromptClaim } from './queuedPromptClaimEvents';
 import { steerQueuedPrompt } from './steerQueuedPrompt';
+import { isChildCompletionPrompt, steerQueueWhileVibeWaits } from './vibeWaitQueueWake';
 import { MistralVibeProvider } from '@nimbalyst/runtime/ai/server/providers/MistralVibeProvider';
 import { getQueuedPromptsStore } from '../RepositoryManager';
 import { canDispatchIntoDrain, isLeadTurnPending } from './drainFollowUp';
@@ -193,6 +194,7 @@ export class AIService {
   // It is a Set of session ids plus an ownership lease, so a dispatch an interrupt
   // displaced cannot release the guard the priority prompt now holds (#1018).
   private sessionsProcessingQueue = new SessionProcessingGuard();
+  private readonly vibeWaitWakes = new Map<string, Promise<void>>();
 
   // Service for preparing document context (transition detection, diff computation, etc.)
   private documentContextService = new DocumentContextService();
@@ -320,12 +322,9 @@ export class AIService {
       attachments,
       documentContext: queuedDocumentContext,
     });
-    const provenance = queuedDocumentContext?.promptProvenance;
-    if (provenance?.actor === 'agent' && provenance.originSessionId && (
-      (provenance.origin === 'child-session-update' && provenance.messageKind === 'report') ||
-      (provenance.origin === 'session-orchestration' && provenance.messageKind === 'final')
-    )) {
+    if (isChildCompletionPrompt(queuedDocumentContext?.promptProvenance)) {
       sessionInbox.notifyChildCompletion(sessionId);
+      this.requestVibeWaitWake(sessionId);
     }
     // A Claude Code turn that has answered but is draining a background task
     // takes this prompt on its live query now (drainFollowUp.ts). Covers
@@ -692,7 +691,22 @@ export class AIService {
     return { success: true, method: result.method, forcedIdle };
   }
 
-  public async sendQueuedVibePromptNow(sessionId: string, promptId: string): Promise<{ steered: boolean }> {
+  public requestVibeWaitWake(sessionId: string): void {
+    const provider = ProviderFactory.getProvider('mistral-vibe', sessionId);
+    if (!(provider instanceof MistralVibeProvider) || !provider.hasNativeWait(sessionId)) return;
+    const wake = (this.vibeWaitWakes.get(sessionId) ?? Promise.resolve())
+      .then(() => steerQueueWhileVibeWaits(
+        getQueuedPromptsStore(), sessionId,
+        promptId => this.sendQueuedVibePromptNow(sessionId, promptId, true),
+      ))
+      .catch(error => logger.main.warn(`[AIService] Vibe wait wake failed for session ${sessionId}:`, error))
+      .finally(() => {
+        if (this.vibeWaitWakes.get(sessionId) === wake) this.vibeWaitWakes.delete(sessionId);
+      });
+    this.vibeWaitWakes.set(sessionId, wake);
+  }
+
+  public async sendQueuedVibePromptNow(sessionId: string, promptId: string, waitingOnly = false): Promise<{ steered: boolean }> {
     const session = await AISessionsRepository.get(sessionId);
     if (session?.provider !== 'mistral-vibe' || !session.workspacePath) throw new Error('Vibe session not found');
     const queue = getQueuedPromptsStore();
@@ -700,10 +714,11 @@ export class AIService {
     if (pending?.sessionId !== sessionId || pending.status !== 'pending') return { steered: false };
     const workspacePath = session.worktreePath || session.workspacePath;
     const provider = ProviderFactory.getProvider('mistral-vibe', sessionId);
+    if (waitingOnly && (!(provider instanceof MistralVibeProvider) || !provider.hasNativeWait(sessionId))) return { steered: false };
 
     const outcome = provider instanceof MistralVibeProvider
       ? await steerQueuedPrompt(queue, sessionId, promptId, (prompt) =>
-        provider.steerTurn(sessionId, prompt.id, prompt.prompt, prompt.documentContext, prompt.attachments))
+        provider.steerTurn(sessionId, prompt.id, prompt.prompt, prompt.documentContext, prompt.attachments, waitingOnly))
       : 'unavailable';
 
     if (outcome === 'accepted') {
@@ -712,8 +727,10 @@ export class AIService {
       await this.publishQueueStateToSync(sessionId);
       return { steered: true };
     }
-    if (outcome === 'unsupported') await this.interruptCurrentTurn(sessionId, { userSendNow: true });
-    if (outcome !== 'already-claimed') this.requestQueueDrive(sessionId, workspacePath, 'send-now');
+    if (!waitingOnly) {
+      if (outcome === 'unsupported') await this.interruptCurrentTurn(sessionId, { userSendNow: true });
+      if (outcome !== 'already-claimed') this.requestQueueDrive(sessionId, workspacePath, 'send-now');
+    }
     return { steered: false };
   }
 

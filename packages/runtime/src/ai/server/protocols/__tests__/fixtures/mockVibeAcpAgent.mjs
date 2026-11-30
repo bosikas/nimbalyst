@@ -100,6 +100,14 @@ for await (const line of input) {
         break;
       }
       const text = params.prompt.filter(block => block.type === 'text').map(block => block.text).join('\n');
+      if (text === '/native-wait') {
+        runningPrompt = id;
+        const event = { toolCallId: 'native-wait', title: 'Waiting for background work', _meta: { tool_name: 'self.wait' } };
+        update({ ...event, sessionUpdate: 'tool_call', status: 'pending' });
+        update({ ...event, sessionUpdate: 'tool_call_update', status: 'in_progress' });
+        update({ ...event, sessionUpdate: 'tool_call_update', status: 'in_progress' });
+        break;
+      }
       if (text === '/repeat-reasoning' || text === '/reasoning-with-progress') {
         runningPrompt = id;
         const phrase = 'The safety map belongs in section five point four today. ';
@@ -158,6 +166,17 @@ for await (const line of input) {
       write(process.env.VIBE_NATIVE_GUIDANCE
         ? { id, result: { accepted: true } }
         : { id, error: { code: -32601, message: 'Method not found' } });
+      break;
+    case '_nimbalyst/steer_wait':
+      if (runningPrompt && params.sessionId === sessionId && params.messageId === 'queued-id') {
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'native-wait', status: 'completed' });
+        update({ sessionUpdate: 'agent_message_chunk', content: params.prompt[0] });
+        write({ id, result: { accepted: true } });
+        write({ id: runningPrompt, result: { stopReason: 'end_turn' } });
+        runningPrompt = undefined;
+      } else {
+        write({ id, result: { accepted: false } });
+      }
       break;
     case '_nimbalyst/steer':
       if (!process.env.VIBE_STEERING) {
