@@ -748,6 +748,10 @@ function createSharedMcpServer(
     } catch (error) {
       console.error(`[MCP:${serverName}] Tool "${name}" failed:`, error);
       console.error(`[MCP:${serverName}] Tool args:`, JSON.stringify(args).slice(0, 500));
+      if (toolName === "create_session" || toolName === "spawn_session") {
+        const text = error instanceof Error ? error.message : String(error);
+        return { content: [{ type: "text", text }], isError: true };
+      }
       throw error;
     }
   }));

@@ -17,9 +17,9 @@ describe('session instruction selection at creation', () => {
   it('keeps existing defaults and never inherits a caller snapshot', async () => {
     expect(await snapshotSessionInstructions({ instructionSnapshot: { content: 'Parent profile' } } as any, '/unused', 'openai-codex')).toEqual({ skipDefaultInstructions: false, instructionSnapshot: null });
   });
-  it('freezes a complete custom file, with explicit independent default exclusion', async () => {
+  it.each(['openai-codex', 'mistral-vibe'])('freezes a complete custom file with default exclusion for %s', async (provider) => {
     const dir = await fixture();
-    const snapshot = await snapshotSessionInstructions({ instructionFile: 'reviewer.md', skipDefaultInstructions: true }, dir, 'openai-codex');
+    const snapshot = await snapshotSessionInstructions({ instructionFile: 'reviewer.md', skipDefaultInstructions: true }, dir, provider);
     await writeFile(path.join(dir, 'reviewer.md'), 'Changed later');
     expect(snapshot.skipDefaultInstructions).toBe(true);
     expect(snapshot.instructionSnapshot?.content).toBe('Review changes. Never implement fixes.');

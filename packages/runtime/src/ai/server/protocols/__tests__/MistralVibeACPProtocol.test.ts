@@ -2,13 +2,14 @@
 
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { MistralVibeACPProtocol } from '../MistralVibeACPProtocol';
 import { readVibePreparedContext } from '../../providers/vibeContextInspection';
 import { mapVibeSessionUpdate } from '../headless/MistralVibeRecordMapper';
+import { resolveVibeSteeringLaunch } from '../headless/vibeSteeringLauncher';
 import type { ProtocolEvent } from '../ProtocolInterface';
 
 const fixture = fileURLToPath(new URL('./fixtures/mockVibeAcpAgent.mjs', import.meta.url));
@@ -29,6 +30,24 @@ const options = {
 };
 
 describe('Mistral Vibe ACP', () => {
+  it('passes default instruction exclusion only to a compatible launcher', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'vibe-instructions-'));
+    const entrypoint = path.join(dir, 'vibe-acp');
+    const interpreter = path.join(dir, 'python');
+    try {
+      await writeFile(entrypoint, `#!${interpreter}\nfrom vibe.acp.entrypoint import main\n`);
+      const normal = resolveVibeSteeringLaunch(entrypoint, []);
+      expect(normal.command).toBe(interpreter);
+      expect(normal.args).toHaveLength(2);
+      expect(resolveVibeSteeringLaunch(entrypoint, [], true)).toEqual({
+        ...normal, args: [...normal.args, '--nimbalyst-skip-default-instructions'],
+      });
+      expect(() => resolveVibeSteeringLaunch(process.execPath, [], true)).toThrow(/compatible Python installation/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('cancels sustained reasoning repetition and leaves the ACP session reusable', async () => {
     const protocol = new MistralVibeACPProtocol({ command: process.execPath, args: [fixture] });
     try {

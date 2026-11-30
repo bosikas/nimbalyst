@@ -4,6 +4,11 @@ import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import type { SessionInstructionOptions, SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
 
+export function supportsSessionInstructionProfiles(provider: string, sessionType?: string): boolean {
+  return ['openai-codex', 'openai-codex-acp', 'claude-code', 'mistral-vibe'].includes(provider)
+    && sessionType !== 'claude-code-cli';
+}
+
 /** Resolve before inserting a session or creating a worktree. Never truncate instructions. */
 export async function snapshotSessionInstructions(options: SessionInstructionOptions | undefined, workspacePath: string | undefined, provider: string, sessionType?: string): Promise<{
   skipDefaultInstructions: boolean;
@@ -15,8 +20,8 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
   if (typeof skipDefaultInstructions !== 'boolean') throw new Error('skipDefaultInstructions must be a boolean.');
   if (instructionFile !== undefined && typeof instructionFile !== 'string') throw new Error('instructionFile must be a string.');
   const file = instructionFile?.trim();
-  if ((file || skipDefaultInstructions) && (!['openai-codex', 'openai-codex-acp', 'claude-code'].includes(provider) || sessionType === 'claude-code-cli')) {
-    throw new Error('Custom session instructions are supported by Codex and Claude Agent sessions on this Mac only.');
+  if ((file || skipDefaultInstructions) && !supportsSessionInstructionProfiles(provider, sessionType)) {
+    throw new Error('Custom session instructions are supported by Codex, Claude Agent, and Mistral Vibe.');
   }
   const selection = {
     skipDefaultInstructions,

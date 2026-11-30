@@ -78,6 +78,12 @@ async function inheritWorktreeTrust(connection: ClientSideConnection, cwd: strin
 }
 
 export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
+  private skipDefaultInstructions = false;
+
+  setSkipDefaultInstructions(skip: boolean): void {
+    this.skipDefaultInstructions = skip;
+  }
+
   /** Vibe's ACP account read needs a native session ID. It requires no model turn. */
   async readAccountUsage(workspacePath: string): Promise<MistralVibeAccountUsage | null> {
     const connection = await this.getConnection();
@@ -101,7 +107,7 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
       createTurnGuard: createVibeReasoningGuard,
       getUsage: readVibeUsage,
       onPromptPrepared: recordVibePreparedContext,
-      resolveLaunch: resolveVibeSteeringLaunch,
+      resolveLaunch: (command, args) => resolveVibeSteeringLaunch(command, args, this.skipDefaultInstructions),
       formatError: (error) => {
         const message = error instanceof Error ? error.message : String(error);
         if (/auth required|authentication required|not authenticated|unauthenticated|unauthorized|(?:invalid|missing) api key/i.test(message)) {

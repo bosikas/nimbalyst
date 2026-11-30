@@ -109,7 +109,9 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
     return MistralVibeProvider.loaders;
   }
 
-  protected configureProtocol(executablePath: string, env: Record<string, string> | null): void {
+  protected async configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string): Promise<void> {
+    const { skipDefaultInstructions } = await this.sessionDirectives.selection(sessionId);
+    this.protocol.setSkipDefaultInstructions(skipDefaultInstructions);
     this.protocol.setExecutablePath(executablePath);
     this.protocol.setProcessEnv(env);
   }
@@ -140,7 +142,7 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
     const permission = this.requestTurnPermission(workspacePath, options.permissionsPath);
     if (permission.decision !== 'allow') throw new Error(permission.reason ?? 'Workspace permission denied.');
 
-    this.configureProtocol(this.resolveExecutable() ?? MISTRAL_VIBE_EXECUTABLE, this.buildChildEnvironment());
+    await this.configureProtocol(this.resolveExecutable() ?? MISTRAL_VIBE_EXECUTABLE, this.buildChildEnvironment(), sessionId);
     const abortController = new AbortController();
     this.abortController = abortController;
     try {

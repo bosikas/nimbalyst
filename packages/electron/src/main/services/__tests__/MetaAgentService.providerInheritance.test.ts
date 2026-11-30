@@ -166,12 +166,14 @@ describe('MetaAgentService child-spawn provider inheritance', () => {
     } finally { await rm(workspace, { recursive: true, force: true }); }
   });
 
-  it('writes summary/archive policy in the child insert before any queued prompt and validates values', async () => {
+  it.each(['openai-codex', 'mistral-vibe'])('stores %s child startup and lifecycle settings before queueing', async (provider) => {
     const service = MetaAgentService.getInstance();
     (service as any).aiService = { queuePromptForSession: vi.fn() };
     vi.mocked(AISessionsRepository.get).mockResolvedValue(CODEX_PARENT as any);
-    await (service as any).createChildSessionInternal(CODEX_PARENT.id, '/workspace/path', { generateSummary: false, autoArchiveAfterMinutes: 30, skipDefaultInstructions: true });
-    expect(vi.mocked(AISessionsRepository.create).mock.calls[0][0].metadata).toMatchObject({ generateSummary: false, autoArchiveAfterMinutes: 30, skipDefaultInstructions: true });
+    await (service as any).createChildSessionInternal(CODEX_PARENT.id, '/workspace/path', { provider, generateSummary: false, autoArchiveAfterMinutes: 30, skipDefaultInstructions: true });
+    expect(vi.mocked(AISessionsRepository.create).mock.calls[0][0]).toMatchObject({
+      provider, metadata: { generateSummary: false, autoArchiveAfterMinutes: 30, skipDefaultInstructions: true },
+    });
     await (service as any).createChildSessionInternal(CODEX_PARENT.id, '/workspace/path', {});
     expect(vi.mocked(AISessionsRepository.create).mock.calls[1][0].metadata).toMatchObject({ generateSummary: true, autoArchiveAfterMinutes: 0, skipDefaultInstructions: false });
     await expect((service as any).createChildSessionInternal(CODEX_PARENT.id, '/workspace/path', { autoArchiveAfterMinutes: -1 })).rejects.toThrow(/autoArchiveAfterMinutes/);

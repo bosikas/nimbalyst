@@ -11,6 +11,7 @@ import { readClaudeContextInspection } from './claudeContextInspection';
 import { readVibeContextGroups, recordedVibeStartup } from './vibeContextInspection';
 import { getDatabase } from '../database/initialize';
 import { asObject, str } from './claudeContextReport';
+import { supportsSessionInstructionProfiles } from '../services/sessionInstructions';
 
 const CLAUDE_PROVIDERS = new Set(['claude-code', 'claude-code-cli']);
 
@@ -29,7 +30,7 @@ export async function getSessionContextInspection(
     thinkingMode: str(metadata?.thinkingMode),
   };
   const instructionSnapshot = asObject(metadata?.instructionSnapshot);
-  const instructionSelection = session.provider === 'openai-codex' || session.provider === 'claude-code'
+  const instructionSelection = session.provider && supportsSessionInstructionProfiles(session.provider)
     ? {
         fileSelected: !!instructionSnapshot,
         filePath: includeRecordedStartup ? str(instructionSnapshot?.path) : null,
@@ -57,6 +58,7 @@ export async function getSessionContextInspection(
       sessionId,
       nativeUsage,
       selection,
+      instructionSelection,
       integrationEvidence,
       preparedRequest: prepared?.request ?? null,
       unavailable: 'No prepared Vibe prompt captured in this app process.',

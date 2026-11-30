@@ -124,7 +124,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   getFileChangeFidelity?(): FileChangeFidelity;
 
   /** Point the protocol adapter at the resolved executable and environment. */
-  protected abstract configureProtocol(executablePath: string, env: Record<string, string> | null): void;
+  protected abstract configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string): void | Promise<void>;
 
   constructor(loaders: HeadlessCliEnvironmentLoaders, unifiedMcpTransport?: 'http') {
     super();
@@ -296,9 +296,10 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         yield { type: 'error', error: this.descriptor.notInstalledMessage };
         return;
       }
-      this.configureProtocol(
+      await this.configureProtocol(
         executablePath ?? this.descriptor.executableName,
         this.buildChildEnvironment(),
+        sessionId,
       );
 
       const mcpServers = await this.mcpConfigService.getMcpServersConfig({

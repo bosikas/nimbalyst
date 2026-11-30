@@ -5,7 +5,20 @@ import { basename, isAbsolute } from 'node:path';
 // The Python source is bundled with the same runtime that launches the child.
 const steeringBridge = `
 import inspect
+import sys
 from vibe.acp.entrypoint import main
+
+if sys.argv[1:] == ["--nimbalyst-skip-default-instructions"]:
+    sys.argv.pop()
+    from vibe.app_server import _runtime
+    original_agents_md_section = getattr(_runtime, "get_agents_md_section", None)
+    if not callable(original_agents_md_section):
+        raise RuntimeError("This Mistral Vibe version cannot skip default instruction files.")
+
+    def without_default_instruction_files(user_doc, project_docs, *, project_instructions=None):
+        return original_agents_md_section("", [], project_instructions=project_instructions)
+
+    _runtime.get_agents_md_section = without_default_instruction_files
 
 try:
     from pydantic import TypeAdapter
@@ -63,15 +76,21 @@ if compatible:
 main()
 `;
 
-export function resolveVibeSteeringLaunch(command: string, args: string[]) {
-  const original = { command, args };
-  if (!isAbsolute(command) || args.length > 0) return original;
+export function resolveVibeSteeringLaunch(command: string, args: string[], skipDefaultInstructions = false) {
+  const launch = resolvePythonLauncher(command, args);
+  if (!skipDefaultInstructions) return launch ?? { command, args };
+  if (!launch) throw new Error('Skipping default instruction files requires a compatible Python installation of Mistral Vibe.');
+  return { command: launch.command, args: [...launch.args, '--nimbalyst-skip-default-instructions'] };
+}
+
+function resolvePythonLauncher(command: string, args: string[]) {
+  if (!isAbsolute(command) || args.length > 0) return undefined;
 
   try {
     const fd = openSync(command, constants.O_RDONLY | constants.O_NONBLOCK);
     let prefix: string;
     try {
-      if (!fstatSync(fd).isFile()) return original;
+      if (!fstatSync(fd).isFile()) return undefined;
       const bytes = Buffer.alloc(1024);
       prefix = bytes.toString('utf8', 0, readSync(fd, bytes));
     } finally {
@@ -79,10 +98,10 @@ export function resolveVibeSteeringLaunch(command: string, args: string[]) {
     }
 
     const interpreter = /^#!([^\r\n]+)\r?\n/.exec(prefix)?.[1];
-    if (!interpreter || !isAbsolute(interpreter) || !/^python(?:\d+(?:\.\d+)*)?$/.test(basename(interpreter))) return original;
-    if (!prefix.includes('\nfrom vibe.acp.entrypoint import main\n')) return original;
+    if (!interpreter || !isAbsolute(interpreter) || !/^python(?:\d+(?:\.\d+)*)?$/.test(basename(interpreter))) return undefined;
+    if (!prefix.includes('\nfrom vibe.acp.entrypoint import main\n')) return undefined;
     return { command: interpreter, args: ['-c', steeringBridge] };
   } catch {
-    return original;
+    return undefined;
   }
 }

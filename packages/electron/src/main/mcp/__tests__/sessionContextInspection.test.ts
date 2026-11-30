@@ -32,7 +32,10 @@ describe('context inspection boundary', () => {
   it.each(['plain', 'gzip', 'inline'])('returns Vibe context and scopes recorded text to the inspector (%s checkpoint)', async (format) => {
     const sessionId = `vibe-${format}`;
     const providerSessionId = 'c9187458-2f50-619d-9659-3e378bc79028';
-    state.session = { ...state.session, provider: 'mistral-vibe', providerSessionId, model: 'mistral-vibe:zai-glm-5-3' };
+    state.session = {
+      ...state.session, provider: 'mistral-vibe', providerSessionId, model: 'mistral-vibe:zai-glm-5-3',
+      metadata: { ...JSON.parse(state.session.metadata), skipDefaultInstructions: true },
+    };
     const vibeHome = mkdtempSync(join(tmpdir(), 'vibe-context-'));
     vi.stubEnv('VIBE_HOME', vibeHome);
     recordVibePreparedContext({ id: providerSessionId, platform: 'mistral-vibe-acp', deliveredMcpServerCount: 2, appliedModel: 'mistral-vibe:zai-glm-5-3' },
@@ -114,6 +117,7 @@ describe('context inspection boundary', () => {
         ] } },
       });
       const browser = await getSessionContextInspection(sessionId, '/project', { audience: 'browser' });
+      expect(browser).toMatchObject({ instructionSelection: { skipDefaultInstructions: true } });
       expect(browser).not.toHaveProperty('recordedStartup');
       expect(JSON.stringify(browser)).not.toContain('Private prompt instructions');
       expect(JSON.stringify(browser)).not.toContain('Recorded project instructions');
