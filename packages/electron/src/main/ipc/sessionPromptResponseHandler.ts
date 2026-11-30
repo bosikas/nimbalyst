@@ -15,7 +15,7 @@ import {
 import { setSessionPendingPrompt } from "../services/ai/pendingPromptPersistence";
 import { deliverCodexQuestionAnswer } from "../services/ai/codexQuestionDelivery";
 import { isInteractivePromptClosed } from "../services/ai/questionTerminalResultLookup";
-import { settleOrphanedRequestUserInput } from "../services/ai/requestUserInputOrphanedAnswer";
+import { resolveDeferredVibeQuestion, settleOrphanedRequestUserInput } from "../services/ai/requestUserInputOrphanedAnswer";
 import {
   getRequestUserInputFallbackResponseChannel,
   getRequestUserInputResponseChannel,
@@ -50,11 +50,9 @@ export function registerSessionPromptResponseHandler(): void {
       try {
         const { sessionId, promptId, promptType, response, respondedBy } =
           params;
-        if (
-          promptType === "ask_user_question_request" &&
-          (await AISessionsRepository.get(sessionId))?.provider ===
-            "openai-codex"
-        ) {
+        const questionSession = promptType === "ask_user_question_request"
+          ? await AISessionsRepository.get(sessionId) : undefined;
+        if (questionSession?.provider === "openai-codex") {
           const result = await deliverCodexQuestionAnswer(sessionId, promptId, {
             answers: response.answers ?? response,
             cancelled: response.cancelled === true,
@@ -103,6 +101,18 @@ export function registerSessionPromptResponseHandler(): void {
         if (promptType === 'permission_request' || promptType === 'ask_user_question_request') {
           const answer = promptType === 'permission_request' ? response : { answers: response.answers ?? response, cancelled: response.cancelled === true };
           if (!reservePromptAnswer(sessionId, promptType === 'permission_request' ? 'permission' : 'question', canonicalPromptId, answer, 'record')) return { success: false, error: 'This prompt was already answered differently.' };
+        }
+
+        if (questionSession?.provider === "mistral-vibe" && canonicalPromptId.startsWith("vibe-input-")) {
+          if (await isInteractivePromptClosed(sessionId, canonicalPromptId)) {
+            return { success: false, error: "Question already answered." };
+          }
+          await resolveDeferredVibeQuestion({
+            sessionId, questionId: canonicalPromptId, answers: response.answers ?? response,
+            cancelled: response.cancelled === true, respondedBy, workspacePath: questionSession.workspacePath,
+          });
+          event.sender.send("ai:askUserQuestionAnswered", { sessionId, questionId: canonicalPromptId });
+          return { success: true };
         }
 
         // Determine response type and content

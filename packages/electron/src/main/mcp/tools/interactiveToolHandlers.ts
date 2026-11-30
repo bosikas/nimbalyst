@@ -1,3 +1,4 @@
+import { deferVibeInteractivePrompt } from './deferVibeInteractivePrompt';
 import Store from '../../utils/privateSettingsStore';
 export { handleAskUserQuestion } from './askUserQuestionHandler';
 import { BrowserWindow, ipcMain } from "electron";
@@ -1156,6 +1157,19 @@ export async function handleRequestUserInput(
     };
   }
 
+  const promptSession = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
+  if (promptSession?.provider === "mistral-vibe" && sessionId) {
+    const result = await deferVibeInteractivePrompt({
+      sessionId, toolName: "PromptForUserInput",
+      input: args, workspacePath: workspacePath ?? promptSession.workspacePath ?? "",
+    });
+    if (!result.isError) {
+      notificationService.showBlockedNotification(
+        sessionId, promptSession.title ?? "AI Session", "question", workspacePath ?? promptSession.workspacePath ?? "",
+      );
+    }
+    return result;
+  }
   const promptId =
     await resolveToolUseIdFromMcpRequest(request, sessionId, "PromptForUserInput") ||
     `rui-${sessionId || "unknown"}-${Date.now()}`;

@@ -1,3 +1,4 @@
+import { deferVibeInteractivePrompt } from "./deferVibeInteractivePrompt";
 import { codexQuestionTurns } from "../../services/ai/codexQuestionTurns";
 import { BrowserWindow, ipcMain } from "electron";
 import { AgentMessagesRepository } from "@nimbalyst/runtime/storage/repositories/AgentMessagesRepository";
@@ -160,7 +161,14 @@ export async function handleAskUserQuestion(
   // synthetic tool_result (below) to flip the widget to answered. `isCliSession`
   // is still needed by the settle path (CLI defers turn-state to the PID watcher).
   const isCliSession = await isClaudeCliSession(sessionId);
-  const provider = sessionId ? (await AISessionsRepository.get(sessionId))?.provider : undefined;
+  const session = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
+  const provider = session?.provider;
+  if (provider === "mistral-vibe" && sessionId) {
+    return deferVibeInteractivePrompt({
+      sessionId, toolName: "AskUserQuestion",
+      input: { questions: normalizedQuestions }, workspacePath: session?.workspacePath ?? "",
+    });
+  }
   const isCodex = provider === "openai-codex";
   if (isCodex && !questionTurn?.active) {
     return {
@@ -260,11 +268,9 @@ export async function handleAskUserQuestion(
       // Restore the running indicator as the turn resumes. CLI sessions defer to
       // the PID-state watcher (NIM-806 Defect A — forcing 'running' here would
       // race the watcher's turn-ending 'idle' and stick the indicator on).
-      // Vibe's MCP timeout ends the tool call while its turn can keep running.
       if (
         sessionId &&
-        (reason === "user-responded" ||
-          (provider === "mistral-vibe" && reason === "client-abandoned" && !hasLiveInteractivePrompt(sessionId))) &&
+        reason === "user-responded" &&
         (!isCodex ||
           (questionTurn?.active && !hasLiveInteractivePrompt(sessionId)))
       ) {

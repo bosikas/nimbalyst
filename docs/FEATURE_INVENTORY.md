@@ -128,7 +128,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 - Configurable columns
 - Agent-assisted cleanup (`/session-cleanup` slash command in the Planning extension) — audits sessions, proposes phase corrections and "mark complete" candidates for approval, and flags old sessions to archive
 - Workspace coaching (`/planning:nimbalyst-coach` slash command in the Planning extension) — reviews the project and recent sessions, then recommends extensions matching the project's file types, product features going unused, and additions to the project's agent instructions; read-only until the user approves each edit
-- Session audits (`audit_sessions`) rank recurring failures, largest turns by recorded token use, and longest turns in the current workspace. Reports show blocked and later-completed turns, link to session and event evidence, and disclose coverage when older transcripts lack measurements. The audit excludes prompt and error text.
+- Session audits (`audit_sessions`) rank recurring failures, largest turns by recorded token use, and longest turns in the current workspace. Reports estimate tool-output and messaging tokens from saved text, count repeated calls, outputs and messages, and rank tools and turns by recorded output. Reports link to session and event evidence and disclose coverage. The audit excludes prompt, tool output and error text.
 
 ## Agent Mode
 

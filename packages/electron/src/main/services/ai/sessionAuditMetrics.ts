@@ -24,7 +24,7 @@ export function turnTokenUsage(
 
 // Keep storage and reports free of error text, arguments, URLs, and paths.
 export function classifySessionAuditError(message: string): string {
-  if (/enoent|no such file or directory|worktree.{0,80}(missing|does not exist)/i.test(message)) return 'missing_path';
+  if (/enoent|no such file or directory|worktree.{0,80}(missing|does not exist|has no checkout path)|project folder.{0,80}no longer exists|attachment was not found:/i.test(message)) return 'missing_path';
   if (/eacces|eperm|permission denied/i.test(message)) return 'permission_denied';
   if (/enospc|no space left on device/i.test(message)) return 'disk_full';
   if (/mcp_transport_failed|mcp server.{0,120}failed to connect/i.test(message)) return 'mcp_connection';
@@ -32,7 +32,7 @@ export function classifySessionAuditError(message: string): string {
   if (/context.{0,30}(too (long|large)|limit|window exceeded)|maximum context length/i.test(message)) return 'context_limit';
   if (/rate limit|too many requests|usage limit|\b429\b/i.test(message)) return 'rate_limit';
   if (/api key|unauthori[sz]ed|authentication|\b401\b/i.test(message)) return 'authentication';
-  if (/timeout|timed out|etimedout/i.test(message)) return 'timeout';
+  if (/timeout|timed out|etimedout|time budget of \d+\s*ms/i.test(message)) return 'timeout';
   if (/econnrefused|econnreset|network error|fetch failed/i.test(message)) return 'connection';
   if (/stream closed|subprocess.{0,50}(exited|crashed)|broken pipe/i.test(message)) return 'provider_exit';
   return 'unclassified';

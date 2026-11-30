@@ -27,8 +27,9 @@ it('requires a new submission for each host turn while ignoring repeated activit
 it('validates agent remaining work and keeps completed self-reports out of the remaining-work filter', () => {
   const draft = readSessionSummaryDraft({ scope: output.scope, remaining: '', attention: 'none', areas: ['Navigation', 'Navigation'] });
   expect(draft.areas).toEqual(['Navigation']);
-  expect(() => readSessionSummaryDraft({ ...draft, attention: 'blocked' })).toThrow('Invalid summary');
-  expect(() => readSessionSummaryDraft({ ...draft, scope: 'x'.repeat(221) })).toThrow('Invalid summary');
+  expect(() => readSessionSummaryDraft({ ...draft, attention: 'blocked' })).toThrow('"blocked" requires concrete remaining work');
+  expect(() => readSessionSummaryDraft({ ...draft, remaining: 'Run tests' })).toThrow('"none" requires empty remaining work');
+  expect(() => readSessionSummaryDraft({ ...draft, scope: 'x'.repeat(221) })).toThrow('Invalid summary scope');
   expect(matchesWorkSummaryFilter({ ...accept().summary, ...draft, source: 'agent', coverage: 'partial' }, 'remaining')).toBe(false);
   expect(matchesWorkSummaryFilter({ ...accept().summary, ...draft, source: 'background', coverage: 'partial' }, 'remaining')).toBe(true);
 });

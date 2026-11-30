@@ -31,6 +31,7 @@ vi.mock('../../../mcp/tools/interactivePromptTranscript', () => ({
   persistInteractivePromptToolResult: vi.fn(async (a: { sessionId: string; toolUseId: string; result: any }) => { h.rows.push(a); }),
 }));
 vi.mock('../pendingPromptPersistence', () => ({ setSessionPendingPrompt: vi.fn(async () => {}) }));
+vi.mock('../claudeCliUserPromptLog', () => ({ broadcastMessageLogged: vi.fn() }));
 vi.mock('../../../utils/privateSettingsStore', () => ({
   default: class {
     get(key: string) { return h.reservations.get(key); }
@@ -101,6 +102,26 @@ const answerQuestion = (sendMessageHandler: () => unknown, questionId: string) =
   registerAskUserQuestionAnswerHandler({ sendMessageHandler } as any);
   return h.handlers.get('claude-code:answer-question')!({}, { questionId, answers: { Q: 'stale' }, sessionId: sid });
 };
+
+it.each(['question', 'form'])('queues the answer to a saved Vibe %s through the normal session driver', async (kind) => {
+  h.provider = 'mistral-vibe';
+  const promptId = `vibe-input-${kind}`;
+  const resume = vi.fn(async () => undefined);
+  const publish = vi.fn(async () => undefined);
+  const drive = vi.fn(async () => undefined);
+  configureRequestUserInputResume(resume, publish, drive);
+
+  const response = kind === 'question' ? await answerQuestion(resume, promptId) : await respondToForm(promptId);
+
+  expect(response).toMatchObject({ success: true });
+  expect(h.rows).toEqual([expect.objectContaining({ toolUseId: promptId, source: 'mistral-vibe' })]);
+  expect([...h.queued.values()]).toEqual([expect.objectContaining({
+    sessionId: sid, documentContext: { promptOrigin: 'interactive-question' },
+    prompt: expect.stringContaining(kind === 'question' ? '"stale"' : '"ok"'),
+  })]);
+  expect(drive).toHaveBeenCalledExactlyOnceWith(sid, '/ws');
+  expect(resume).not.toHaveBeenCalled();
+});
 
 it.each([false, true])('delivers a browser form response once during a concurrent desktop reply (cancelled: %s)', async (cancelled) => {
   const channel = 'messages:respond-to-prompt';
@@ -192,9 +213,25 @@ describe('an answer for a card with no live waiter', () => {
 // turn was running, background subagents included.
 describe('Cancel on a card with no live waiter', () => {
   const cancel = (questionId: string) => {
-    registerInteractivePromptHandlers({ sendMessageHandler: vi.fn(), driveQueuedPrompts: vi.fn(), publishQueueStateToSync: vi.fn() } as any);
+    registerInteractivePromptHandlers({
+      sendMessageHandler: vi.fn(), driveQueuedPrompts: vi.fn(async () => undefined), publishQueueStateToSync: vi.fn(async () => undefined),
+    } as any);
     return h.handlers.get('claude-code:cancel-question')!({}, { questionId, sessionId: sid });
   };
+
+  it('resumes Vibe with a dismissal without interrupting the current turn', async () => {
+    h.provider = 'mistral-vibe';
+    const provider = { rejectAskUserQuestion: vi.fn(), abort: vi.fn() };
+    h.providerInstance = provider;
+
+    await expect(cancel('vibe-input-dismissed')).resolves.toMatchObject({ success: true });
+
+    expect(h.rows).toEqual([expect.objectContaining({
+      toolUseId: 'vibe-input-dismissed', result: expect.objectContaining({ cancelled: true }),
+    })]);
+    expect([...h.queued.values()]).toEqual([expect.objectContaining({ prompt: expect.stringContaining('dismissed the question') })]);
+    expect(provider.abort).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['another question is live', true],

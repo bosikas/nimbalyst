@@ -1,3 +1,5 @@
+import { stat } from 'node:fs/promises';
+import { describeUnusableWorkspacePath } from '@nimbalyst/runtime/ai/server/providers/workspacePreconditions';
 import { turnPromptAuthorship } from "./turnPromptAuthorship";
 import { claimExternalSessionForLocalExecution } from '../externalSessions/ExternalSessionService';
 import { warnIfUnpublished } from '@nimbalyst/runtime/sync/pushOutcome';
@@ -10,6 +12,7 @@ import { claimTurn } from './turnOwnership';
 import { beginTurnSetup, TurnSetupCancelledError } from './turnSetupStages';
 import { canDispatchIntoDrain } from './drainFollowUp';
 import { publishTurnNotExecuting } from './turnExecutingSync';
+import { hasSessionPendingPrompt } from './pendingPromptPersistence';
 import { cancelUsageLimitResume, maybeScheduleUsageLimitResume } from './usageLimitAutoResume';
 /**
  * Streaming message handler for AIService.
@@ -567,6 +570,13 @@ export class MessageStreamingHandler {
       } catch (error) {
         if (queuedPromptId) this.svc.processingQueuedPromptIds.delete(queuedPromptId);
         throw error;
+      }
+    }
+    if (session.worktreeId && session.provider !== 'mistral-vibe') {
+      const error = describeUnusableWorkspacePath(session.worktreePath);
+      if (error) {
+        if (queuedPromptId) this.svc.processingQueuedPromptIds.delete(queuedPromptId);
+        throw new Error(`Cannot use the assigned worktree (${session.worktreeId}). ${error}`);
       }
     }
 
@@ -1383,6 +1393,16 @@ export class MessageStreamingHandler {
     let auditUsage: AuditTokenUsage | undefined;
     try {
       this.turnsInFlight.set(session.id, (this.turnsInFlight.get(session.id) ?? 0) + 1);
+      await setup.stage('attachment-check', async () => {
+        for (const { filepath } of attachments ?? []) {
+          if (!filepath) continue;
+          const entry = await stat(filepath).catch((error: NodeJS.ErrnoException) => {
+            const reason = error.code === 'ENOENT' ? 'was not found' : `could not be read (${error.code ?? 'unknown error'})`;
+            throw new Error(`Attachment ${reason}: ${filepath}`);
+          });
+          if (!entry.isFile()) throw new Error(`Attachment is not a file: ${filepath}`);
+        }
+      });
       inboxTurn = ['claude-code', 'openai-codex', 'mistral-vibe'].includes(session.provider)
         ? await setup.stage('inbox', () => sessionInbox.begin(session.id, session.workspacePath ?? workspacePath)) : undefined;
       questionTurn = session.provider === 'openai-codex' ? codexQuestionTurns.begin(session.id) : undefined;
@@ -2957,7 +2977,8 @@ export class MessageStreamingHandler {
       const liveState = endedSessionAtComplete ? stateManager.getSessionState(session.id) : undefined;
       const followUpRunning = !!liveState && (liveState.status === 'running' || liveState.isStreaming);
       if (syncProvider && !this.svc.sessionsProcessingQueue.has(session.id) && !followUpRunning && !replacedByNewerTurn) {
-        await publishTurnNotExecuting(syncProvider, session.id);
+        await publishTurnNotExecuting(syncProvider, session.id,
+          session.provider === 'mistral-vibe' && hasSessionPendingPrompt(session.id));
       }
 
       // Clean up queued prompt tracking
@@ -3062,7 +3083,11 @@ export class MessageStreamingHandler {
           try {
             const outcome = await syncProvider.pushChange(session.id, {
               type: 'metadata_updated',
-              metadata: { isExecuting: false, hasPendingPrompt: false, updatedAt: Date.now() },
+              metadata: {
+                isExecuting: false,
+                hasPendingPrompt: session.provider === 'mistral-vibe' && hasSessionPendingPrompt(session.id),
+                updatedAt: Date.now(),
+              },
             });
             warnIfUnpublished(message => logger.main.warn(message), session.id, '[AIService] Failed to publish sync change', outcome);
           } catch (error) {

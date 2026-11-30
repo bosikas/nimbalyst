@@ -25,7 +25,7 @@ function boundedInt(value: unknown, fallback: number, max: number): number {
 
 export async function auditRecentSessions(
   workspaceId: string,
-  args: { days?: number; sessions?: number; limit?: number } = {},
+  args: { days?: number; sessions?: number; limit?: number; report?: 'overview' | 'activity' } = {},
 ): Promise<string> {
   if (!workspaceId) throw new Error('A workspace is required for a session audit');
   const days = boundedInt(args.days, 14, 90);
@@ -88,16 +88,22 @@ export async function auditRecentSessions(
         || host.rows.length > TURN_LIMIT,
     });
   }
-  const summary = buildSessionAudit(samples, limit);
+  const { activity, topErrors, biggestTurns, slowestTurns, ...coverage } = buildSessionAudit(samples, limit);
+  const { tool, assistant, coordination, input, turnsWithRecordedActivity } = activity;
+  const activityOnly = args.report === 'activity';
   return boundSessionOutput(JSON.stringify({
     since,
     sessionLimitReached: sessions.length > sessionLimit,
     sessionsWithTruncatedEvidence: samples.filter(sample => sample.truncated).length,
-    ...summary,
+    ...coverage,
+    activity: activityOnly ? activity : { tool, assistant, coordination, input, turnsWithRecordedActivity },
+    ...(activityOnly ? {} : { topErrors, biggestTurns, slowestTurns }),
     measurementNotes: [
       'Time after a failure includes the rest of the turn. Tokens are measured for the whole affected turn.',
       'Old transcripts can be missing turn boundaries or per-turn usage. Coverage counts show how many turns could be ranked.',
       'Codex and Vibe usage uses deltas from cumulative counters. Gaps in provider reporting can include work from an unmeasured turn.',
+      'Activity estimates use recorded text bytes. They are separate from provider-reported usage and exclude unavailable or trimmed output, reasoning, and subagent transcripts.',
+      'Repeats are exact matches within the sampled part of a session. Repeated tool calls use identical recorded arguments. Wait counts cover named wait tools in the transcript. Repeats can serve a purpose.',
       'A later completion is observable. Review the linked session and event before judging the decision or outcome.',
     ],
   }));

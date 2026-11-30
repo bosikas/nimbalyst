@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { stat } from 'node:fs/promises';
 import type { WebContents } from 'electron';
 import { ProviderFactory } from '@nimbalyst/runtime/ai/server/ProviderFactory';
+import { describeUnusableWorkspacePath } from '@nimbalyst/runtime/ai/server/providers/workspacePreconditions';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import type { WorktreeCreateResult } from '../../../shared/ipc/types';
 import { invokeBrowserPanelCommand } from '../../browserHost/browserPanelCommands';
@@ -14,10 +14,10 @@ type SessionWorktree = { id: string; path: string; projectPath: string };
 
 const pending = new Map<string, Promise<SessionWorktree | undefined>>();
 
-async function requireCheckout(path: string | undefined): Promise<string> {
-  if (!path || !(await stat(path).catch(() => undefined))?.isDirectory()) {
-    throw new Error('The worktree assigned to this Mistral Vibe session is unavailable.');
-  }
+function requireCheckout(path: string | undefined, id: string): string {
+  if (!path) throw new Error(`The worktree assigned to this Mistral Vibe session (${id}) has no checkout path.`);
+  const error = describeUnusableWorkspacePath(path);
+  if (error) throw new Error(`Cannot use the Mistral Vibe worktree (${id}). ${error}`);
   return path;
 }
 
@@ -26,7 +26,7 @@ async function prepareCheckout(sessionId: string, workspacePath: string, sender:
   if (!session) throw new Error('Mistral Vibe session not found.');
   const projectPath = session.worktreeProjectPath ?? session.workspacePath ?? workspacePath;
   if (session.worktreeId) {
-    return { id: session.worktreeId, path: await requireCheckout(session.worktreePath), projectPath };
+    return { id: session.worktreeId, path: requireCheckout(session.worktreePath, session.worktreeId), projectPath };
   }
   const sourceRepo = resolveDefaultRepo(projectPath) ?? projectPath;
   if (!await simpleGitReadOnly(sourceRepo).checkIsRepo()) return;
@@ -44,11 +44,11 @@ async function prepareCheckout(sessionId: string, workspacePath: string, sender:
     }
     worktree = result.worktree;
   }
-  await requireCheckout(worktree.path);
+  requireCheckout(worktree.path, worktree.id);
 
   const latest = await AISessionsRepository.get(sessionId);
   if (latest?.worktreeId) {
-    return { id: latest.worktreeId, path: await requireCheckout(latest.worktreePath), projectPath: latest.worktreeProjectPath ?? projectPath };
+    return { id: latest.worktreeId, path: requireCheckout(latest.worktreePath, latest.worktreeId), projectPath: latest.worktreeProjectPath ?? projectPath };
   }
   const result = await invokeBrowserPanelCommand('sessions:update-metadata', sender, [
     sessionId, { worktreeId: worktree.id },

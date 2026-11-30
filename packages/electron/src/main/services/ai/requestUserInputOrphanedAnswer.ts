@@ -17,6 +17,8 @@
 
 import { createHash } from 'node:crypto';
 import { persistInteractivePromptTerminalResult } from './askUserQuestionFallbackResolution';
+import { broadcastMessageLogged } from './claudeCliUserPromptLog';
+import { setSessionPendingPrompt } from './pendingPromptPersistence';
 import { hasLiveInteractivePrompt } from '../../mcp/tools/interactivePromptLiveness';
 import { getQueuedPromptsStore } from '../RepositoryManager';
 
@@ -33,9 +35,11 @@ let resumeSession: ResumeSessionWithAnswer | null = null;
 export function configureRequestUserInputResume(
   value: ResumeSessionWithAnswer,
   publish?: (sessionId: string) => Promise<void>,
+  drive?: (sessionId: string, workspacePath: string) => Promise<unknown>,
 ): void {
   resumeSession = value;
   publishQueue = publish;
+  driveQueue = drive;
 }
 
 /**
@@ -65,6 +69,33 @@ export async function queueAnswerUntilTurnEnds(args: {
 }
 
 let publishQueue: ((sessionId: string) => Promise<void>) | undefined;
+let driveQueue: ((sessionId: string, workspacePath: string) => Promise<unknown>) | undefined;
+
+export async function resolveDeferredVibePrompt(args: {
+  sessionId: string;
+  questionId: string;
+  answers: Record<string, unknown>;
+  cancelled: boolean;
+  message: string;
+  workspacePath?: string;
+  respondedBy?: 'desktop' | 'mobile';
+}): Promise<void> {
+  const { sessionId, questionId, workspacePath, message } = args;
+  await queueAnswerUntilTurnEnds({ sessionId, promptId: questionId, message: `Question ID: ${questionId}\n${message}` });
+  await persistInteractivePromptTerminalResult({ ...args, source: 'mistral-vibe' });
+  void setSessionPendingPrompt(sessionId, false);
+  broadcastMessageLogged(sessionId, workspacePath ?? '');
+  void publishQueue?.(sessionId).catch(err => console.error(`[SessionHandlers] Failed to publish Vibe answer queue: ${err}`));
+  if (workspacePath) {
+    void driveQueue?.(sessionId, workspacePath).catch(err => console.error(`[SessionHandlers] Failed to drive Vibe answer queue: ${err}`));
+  }
+}
+
+export function resolveDeferredVibeQuestion(args: Omit<Parameters<typeof resolveDeferredVibePrompt>[0], 'message'>) {
+  const message = args.cancelled ? '[The user dismissed the question]'
+    : `[Resuming after answering a question]\n\n${JSON.stringify({ answers: args.answers }, null, 2)}`;
+  return resolveDeferredVibePrompt({ ...args, message });
+}
 
 export function buildRequestUserInputResumeMessage(answers: Record<string, unknown>): string {
   return `[Resuming after the user submitted a PromptForUserInput form]\n\n${JSON.stringify({ answers }, null, 2)}`;
@@ -80,6 +111,13 @@ export async function settleOrphanedRequestUserInput(args: {
   session: { provider: string; workspacePath?: string } | null;
 }): Promise<void> {
   const { event, sessionId, promptId, answers, cancelled, respondedBy, session } = args;
+
+  if (session?.provider === 'mistral-vibe' && promptId.startsWith('vibe-input-')) {
+    return resolveDeferredVibePrompt({
+      sessionId, questionId: promptId, answers, cancelled, respondedBy, workspacePath: session.workspacePath,
+      message: cancelled ? '[The user dismissed the PromptForUserInput form]' : buildRequestUserInputResumeMessage(answers),
+    });
+  }
 
   // Terminalize before resuming so the resumed turn cannot see an open form.
   await persistInteractivePromptTerminalResult({ sessionId, questionId: promptId, answers, cancelled, respondedBy });

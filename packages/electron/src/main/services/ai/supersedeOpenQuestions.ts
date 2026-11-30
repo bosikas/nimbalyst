@@ -223,6 +223,6 @@ function persistTerminalRow(sessionId: string, questionId: string, provider: str
     answers: {},
     cancelled: true,
     reason: 'superseded',
-    source: provider === 'openai-codex' ? 'openai-codex' : undefined,
+    source: provider === 'openai-codex' || provider === 'mistral-vibe' ? provider : undefined,
   });
 }

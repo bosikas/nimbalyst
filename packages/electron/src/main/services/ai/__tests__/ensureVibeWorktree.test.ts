@@ -51,7 +51,10 @@ describe('Vibe worktree before a turn', () => {
     mocks.getSession.mockResolvedValueOnce({ workspacePath, worktreeId: worktree.id, worktreePath: worktree.path });
     await expect(ensureVibeWorktree('session', workspacePath, sender)).resolves.toMatchObject({ path: worktree.path });
     mocks.getSession.mockResolvedValueOnce({ workspacePath, worktreeId: worktree.id });
-    await expect(ensureVibeWorktree('session', workspacePath, sender)).rejects.toThrow('worktree');
+    await expect(ensureVibeWorktree('session', workspacePath, sender)).rejects.toThrow(`${worktree.id}) has no checkout path`);
+    const missingPath = `${worktree.path}/deleted`;
+    mocks.getSession.mockResolvedValueOnce({ workspacePath, worktreeId: worktree.id, worktreePath: missingPath });
+    await expect(ensureVibeWorktree('session', workspacePath, sender)).rejects.toThrow(missingPath);
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 

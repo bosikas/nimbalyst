@@ -16,7 +16,7 @@ import { deliverCodexQuestionAnswer } from "../codexQuestionDelivery";
 import { hasPersistedTerminalResult } from "../questionTerminalResultLookup";
 import { sessionFallbackMayCarryAnswer } from "../../../mcp/tools/interactivePromptFallback";
 import { hasLiveInteractivePrompt } from "../../../mcp/tools/interactivePromptLiveness";
-import { queueAnswerUntilTurnEnds } from "../requestUserInputOrphanedAnswer";
+import { queueAnswerUntilTurnEnds, resolveDeferredVibeQuestion } from "../requestUserInputOrphanedAnswer";
 import type { AIServiceContext } from "./AIServiceContext";
 
 export function registerAskUserQuestionAnswerHandler(
@@ -75,7 +75,19 @@ export function registerAskUserQuestionAnswerHandler(
         });
       }
 
-      if (!reservePromptAnswer(resolvedSessionId, "question", questionId, { answers })) return { success: false, error: "Question already answered or delivery is unknown." };
+      const deferredVibe = session.provider === "mistral-vibe" && questionId.startsWith("vibe-input-");
+      if (!reservePromptAnswer(resolvedSessionId, "question", questionId, { answers }, deferredVibe ? "record" : "deliver")) {
+        return { success: false, error: "Question already answered or delivery is unknown." };
+      }
+      if (deferredVibe) {
+        if (await hasPersistedTerminalResult(resolvedSessionId, questionId)) {
+          return { success: false, error: "Question already answered." };
+        }
+        await resolveDeferredVibeQuestion({
+          sessionId: resolvedSessionId, questionId, answers, cancelled: false, workspacePath: session.workspacePath,
+        });
+        return { success: true };
+      }
 
       // External/agentless providers (e.g. claude-code-cli) have NO in-process
       // provider instance holding the pending question — the MCP server handler is

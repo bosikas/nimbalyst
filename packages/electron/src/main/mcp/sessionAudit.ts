@@ -9,13 +9,58 @@ export interface AuditSession {
 
 export interface AuditEvent {
   id?: number;
-  event_type: 'user_message' | 'turn_ended' | 'tool_call' | 'system_message';
+  event_type: 'user_message' | 'assistant_message' | 'turn_ended' | 'tool_call' | 'system_message';
   created_at: string;
   tool_name?: string | null;
   error_text?: string | null;
   exit_code?: number | null;
   usage_json?: string | null;
   error_at_ms?: number | null;
+  is_failure?: boolean;
+  activity?: AuditActivity;
+}
+
+export interface AuditActivity {
+  kind: 'tool' | 'assistant' | 'coordination' | 'input';
+  estimatedTokens: number;
+  fingerprint?: string;
+  hasOutput?: boolean;
+  callFingerprint?: string;
+  isWait?: boolean;
+}
+
+interface ActivityTotals {
+  count: number;
+  estimatedTokens: number;
+  repeatedCount: number;
+  repeatedEstimatedTokens: number;
+}
+
+interface ToolTotals extends ActivityTotals {
+  outputs: number;
+  largestOutputEstimatedTokens: number;
+  repeatedCalls: number;
+  waits: number;
+  repeatedWaits: number;
+}
+
+function activityTotals(): ActivityTotals {
+  return { count: 0, estimatedTokens: 0, repeatedCount: 0, repeatedEstimatedTokens: 0 };
+}
+
+function toolTotals(): ToolTotals {
+  return { ...activityTotals(), outputs: 0, largestOutputEstimatedTokens: 0, repeatedCalls: 0, waits: 0, repeatedWaits: 0 };
+}
+
+function activityBreakdown() {
+  return { tool: toolTotals(), assistant: activityTotals(), coordination: activityTotals(), input: activityTotals() };
+}
+
+function isRepeat(seen: Set<string>, key: string | undefined): boolean {
+  if (!key) return false;
+  const repeated = seen.has(key);
+  seen.add(key);
+  return repeated;
 }
 
 interface Failure {
@@ -28,6 +73,7 @@ interface Failure {
 interface Turn extends AuditTurnMetrics {
   promptMessageId?: number;
   failures: Failure[];
+  activity?: ReturnType<typeof activityBreakdown>;
 }
 
 export function readAuditUsage(json: string | null | undefined): AuditTokenUsage | undefined {
@@ -46,7 +92,14 @@ function sumTokens(usage: AuditTokenUsage): number {
 
 // Host rows have authoritative boundaries and cover inserted prompts within a
 // running turn. Older transcripts can show only boundaries actually recorded.
-function collectTurns(session: AuditSession, events: AuditEvent[], metrics: AuditTurnMetrics[]): Turn[] {
+function collectTurns(
+  session: AuditSession,
+  events: AuditEvent[],
+  metrics: AuditTurnMetrics[],
+  totals: ReturnType<typeof activityBreakdown>,
+  byTool: Map<string, ToolTotals>,
+): Turn[] {
+  const seen = new Set<string>();
   const hostTurns: Turn[] = metrics.map(turn => ({ ...turn, failures: [] }));
   const turns = [...hostTurns];
   const newestHostFirst = [...hostTurns].reverse();
@@ -66,6 +119,7 @@ function collectTurns(session: AuditSession, events: AuditEvent[], metrics: Audi
         };
         turns.push(transcriptTurn);
       }
+      if (event.activity) recordActivity(hostTurn ?? transcriptTurn!, event, event.activity, seen, totals, byTool);
       continue;
     }
 
@@ -89,6 +143,8 @@ function collectTurns(session: AuditSession, events: AuditEvent[], metrics: Audi
       turns.push(turn);
       transcriptTurn = turn;
     }
+    if (event.activity) recordActivity(turn, event, event.activity, seen, totals, byTool);
+    if (event.event_type === 'assistant_message' || event.is_failure === false) continue;
     const tool = event.tool_name?.match(/^[a-zA-Z0-9_.:/-]{1,80}$/)?.[0];
     let kind = classifySessionAuditError(event.error_text ?? '');
     if (kind === 'unclassified' && event.exit_code && Number.isInteger(event.exit_code)) {
@@ -109,6 +165,43 @@ function collectTurns(session: AuditSession, events: AuditEvent[], metrics: Audi
     }
   }
   return turns;
+}
+
+function recordActivity(
+  turn: Turn,
+  event: AuditEvent,
+  activity: AuditActivity,
+  seen: Set<string>,
+  totals: ReturnType<typeof activityBreakdown>,
+  byTool: Map<string, ToolTotals>,
+) {
+  turn.activity ??= activityBreakdown();
+  const { kind, estimatedTokens, fingerprint, callFingerprint, isWait, hasOutput } = activity;
+  const local = turn.activity[kind];
+  const overall = totals[kind];
+  let toolStats: ToolTotals | undefined;
+  if (kind === 'tool') {
+    const tool = event.tool_name?.match(/^[a-zA-Z0-9_.:/-]{1,80}$/)?.[0] ?? 'other';
+    toolStats = byTool.get(tool) ?? toolTotals();
+    byTool.set(tool, toolStats);
+    const repeatedCall = isRepeat(seen, callFingerprint);
+    for (const stats of [turn.activity.tool, totals.tool, toolStats]) {
+      stats.outputs += Number(Boolean(hasOutput));
+      stats.largestOutputEstimatedTokens = Math.max(stats.largestOutputEstimatedTokens, estimatedTokens);
+      stats.repeatedCalls += Number(repeatedCall);
+      stats.waits += Number(Boolean(isWait));
+      stats.repeatedWaits += Number(Boolean(isWait && repeatedCall));
+    }
+  }
+  const repeated = isRepeat(seen, fingerprint && JSON.stringify([kind, toolStats ? event.tool_name : null, fingerprint]));
+  for (const stats of toolStats ? [local, overall, toolStats] : [local, overall]) {
+    stats.count++;
+    stats.estimatedTokens += estimatedTokens;
+    if (repeated) {
+      stats.repeatedCount++;
+      stats.repeatedEstimatedTokens += estimatedTokens;
+    }
+  }
 }
 
 function evidence(turn: Turn) {
@@ -136,7 +229,9 @@ export function buildSessionAudit(
   input: Array<{ session: AuditSession; events: AuditEvent[]; metrics: AuditTurnMetrics[] }>,
   limit: number,
 ) {
-  const turns = input.flatMap(({ session, events, metrics }) => collectTurns(session, events, metrics));
+  const activity = activityBreakdown();
+  const byTool = new Map<string, ToolTotals>();
+  const turns = input.flatMap(({ session, events, metrics }) => collectTurns(session, events, metrics, activity, byTool));
   const groups = new Map<string, {
     kind: string; tool?: string; provider?: string; sessions: Set<string>; occurrences: number;
     blockedTurns: number; repeatsInTurn: number; laterCompletedTurns: number;
@@ -190,6 +285,14 @@ export function buildSessionAudit(
     .sort((a, b) => b.totalTokens! - a.totalTokens!);
   const byTime = measuredTurns.filter(turn => turn.elapsedMs !== undefined)
     .sort((a, b) => b.elapsedMs! - a.elapsedMs!);
+  const toolOutputTurns = turns.flatMap(turn => turn.activity?.tool.outputs
+    ? [{ ...evidence(turn), ...turn.activity.tool }] : []);
+  const repeatMessageTurns = turns.flatMap(turn => {
+    const activity = turn.activity;
+    if (!activity) return [];
+    const repeated = activity.assistant.repeatedEstimatedTokens + activity.coordination.repeatedEstimatedTokens;
+    return repeated > 0 ? [{ ...evidence(turn), repeated, assistant: activity.assistant, coordination: activity.coordination }] : [];
+  });
   return {
     sessionsScanned: input.length,
     turnsScanned: turns.length,
@@ -202,5 +305,13 @@ export function buildSessionAudit(
     ).slice(0, limit).map(({ sessions, ...group }) => ({ affectedSessions: sessions.size, ...group })),
     biggestTurns: byTokens.slice(0, limit),
     slowestTurns: byTime.slice(0, limit),
+    activity: {
+      turnsWithRecordedActivity: turns.filter(turn => turn.activity).length,
+      ...activity,
+      topToolsByOutput: [...byTool].sort((a, b) => b[1].estimatedTokens - a[1].estimatedTokens)
+        .slice(0, limit).map(([tool, stats]) => ({ tool, ...stats })),
+      topTurnsByToolOutput: toolOutputTurns.sort((a, b) => b.estimatedTokens - a.estimatedTokens).slice(0, limit),
+      topTurnsByRepeatedMessages: repeatMessageTurns.sort((a, b) => b.repeated - a.repeated).slice(0, limit),
+    },
   };
 }

@@ -493,13 +493,14 @@ async function handleScheduleWakeup(args: {
 export const SESSION_CONTEXT_TOOL_SCHEMAS = [
   {
     name: 'audit_sessions',
-    description: 'Read-only audit of recent sessions in the current workspace. Ranks recurring errors by blocked turns and observed time after failure, and ranks turns by measured tokens and elapsed time. Includes evidence links and coverage.',
+    description: 'Read-only audit of recent sessions in the current workspace. Reports recurring errors, biggest and longest turns, and estimated tokens for tool output and messaging. Choose the activity report to rank tools and turns by recorded output and find repeated messages and waits.',
     inputSchema: {
       type: 'object',
       properties: {
         days: { type: 'integer', minimum: 1, maximum: 90, description: 'Days to scan, default 14.' },
         sessions: { type: 'integer', minimum: 1, maximum: 30, description: 'Maximum recent sessions, default 15.' },
         limit: { type: 'integer', minimum: 1, maximum: 10, description: 'Results per ranking, default 5.' },
+        report: { type: 'string', enum: ['overview', 'activity'], description: 'Overview includes error, token, and time rankings. Activity includes tool-output and repeated-message rankings.' },
       },
     },
   },

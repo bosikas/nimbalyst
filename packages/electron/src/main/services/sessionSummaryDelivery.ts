@@ -62,13 +62,24 @@ export function readSummaryWork(value: unknown): unknown[] | undefined {
 
 export function readSessionSummaryDraft(value: unknown): SessionSummaryDraft {
   const draft = value as SessionSummaryDraft | undefined;
-  if (!draft || typeof draft.scope !== 'string' || !draft.scope.trim() || draft.scope.length > 220
-    || typeof draft.remaining !== 'string' || draft.remaining.length > 280
-    || !['next', 'blocked', 'review', 'none', 'unknown'].includes(draft.attention)
-    || !Array.isArray(draft.areas) || draft.areas.length > 6
-    || draft.areas.some(area => typeof area !== 'string' || !area.trim() || area.length > 40)
-    || (draft.attention === 'none') !== !draft.remaining.trim()) {
-    throw new Error('Invalid summary: provide a whole-session scope, areas, and remaining work consistent with attention.');
+  if (!draft || typeof draft.scope !== 'string' || !draft.scope.trim() || draft.scope.length > 220) {
+    throw new Error('Invalid summary scope: provide a nonblank whole-session purpose of up to 220 characters.');
+  }
+  if (typeof draft.remaining !== 'string' || draft.remaining.length > 280) {
+    throw new Error('Invalid summary remaining: provide a string of up to 280 characters.');
+  }
+  if (!['next', 'blocked', 'review', 'none', 'unknown'].includes(draft.attention)) {
+    throw new Error('Invalid summary attention: use next, blocked, review, none, or unknown.');
+  }
+  if (!Array.isArray(draft.areas) || draft.areas.length > 6
+    || draft.areas.some(area => typeof area !== 'string' || !area.trim() || area.length > 40)) {
+    throw new Error('Invalid summary areas: provide an array of up to six nonblank topics of up to 40 characters each.');
+  }
+  if (draft.attention === 'none' && draft.remaining.trim()) {
+    throw new Error('Invalid summary attention: "none" requires empty remaining work. Clear remaining or choose an attention value that matches the work.');
+  }
+  if (draft.attention !== 'none' && !draft.remaining.trim()) {
+    throw new Error(`Invalid summary attention: "${draft.attention}" requires concrete remaining work. Describe it or use attention "none".`);
   }
   return { scope: draft.scope.trim(), remaining: draft.remaining.trim(), attention: draft.attention,
     areas: [...new Set(draft.areas.map(area => area.trim()))], ...readSessionNarrative(draft) };

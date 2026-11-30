@@ -3,7 +3,8 @@ import { warnIfUnpublished } from '@nimbalyst/runtime/sync/pushOutcome';
 import { registerAskUserQuestionAnswerHandler } from './registerAskUserQuestionAnswerHandler';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { configureCodexQuestionDelivery, deliverCodexQuestionAnswer } from '../codexQuestionDelivery';
-import { configureRequestUserInputResume } from '../requestUserInputOrphanedAnswer';
+import { configureRequestUserInputResume, resolveDeferredVibeQuestion } from '../requestUserInputOrphanedAnswer';
+import { isInteractivePromptClosed } from '../questionTerminalResultLookup';
 import { TrayManager } from '../../../tray/TrayManager';
 import { registerBrowserPanelCommand } from '../../../browserHost/browserPanelCommands';
 import { safeHandle } from '../../../utils/ipcRegistry';
@@ -37,6 +38,7 @@ export function registerInteractivePromptHandlers(ctx: AIServiceContext): void {
     // Not a human turn: it must not supersede other open questions.
     ctx.sendMessageHandler(event, message, { promptOrigin: 'interactive-question' }, sessionId, workspacePath),
     sessionId => ctx.publishQueueStateToSync(sessionId),
+    (sessionId, workspacePath) => ctx.driveQueuedPrompts(sessionId, workspacePath, 'session-idle'),
   );
   // Handle ExitPlanMode confirmation response from renderer
   safeHandle('ai:exitPlanModeConfirmResponse', async (event, requestId: string, sessionId: string, response: ExitPlanModeResponse) => {
@@ -131,7 +133,19 @@ export function registerInteractivePromptHandlers(ctx: AIServiceContext): void {
       return deliverCodexQuestionAnswer(resolvedSessionId, questionId, { answers: {}, cancelled: true, respondedBy: 'desktop' });
     }
 
-    if (!reservePromptAnswer(resolvedSessionId, 'question', questionId, { answers: {}, cancelled: true })) return { success: false, error: 'Question already answered.' };
+    const deferredVibe = session.provider === 'mistral-vibe' && questionId.startsWith('vibe-input-');
+    if (!reservePromptAnswer(resolvedSessionId, 'question', questionId, { answers: {}, cancelled: true }, deferredVibe ? 'record' : 'deliver')) {
+      return { success: false, error: 'Question already answered.' };
+    }
+    if (deferredVibe) {
+      if (await isInteractivePromptClosed(resolvedSessionId, questionId)) {
+        return { success: false, error: 'Question already answered.' };
+      }
+      await resolveDeferredVibeQuestion({
+        sessionId: resolvedSessionId, questionId, answers: {}, cancelled: true, workspacePath: session.workspacePath,
+      });
+      return { success: true };
+    }
 
     // Missing provider is non-fatal here too (claude-code-cli has no in-process
     // instance) — fall through to the MCP/IPC cancel emit + DB fallback. NIM-806.

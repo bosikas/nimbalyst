@@ -73,6 +73,45 @@ describe('audit_sessions data access', () => {
     });
   });
 
+  it('estimates saved Vibe output and flags repeated waits and messages without leaking their content', async () => {
+    insertSession('mine', '/workspace');
+    db.prepare("UPDATE ai_sessions SET provider = 'mistral-vibe' WHERE id = 'mine'").run();
+    const add = db.prepare('INSERT INTO ai_agent_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    let id = 0;
+    const save = (direction: 'input' | 'output', content: string, metadata: object | null = null) => {
+      id++;
+      add.run(id, 'mine', 'mistral-vibe', direction, new Date(now + id).toISOString(), JSON.stringify(metadata), content, 0);
+    };
+    const update = (value: object, metadata?: object) => save('output', JSON.stringify({
+      jsonrpc: '2.0', method: 'session/update', params: { update: value },
+    }), metadata);
+    save('input', 'private user prompt');
+    for (const toolCallId of ['first', 'second']) {
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'private status update' } }, { streamedAssistantText: true });
+      update({ sessionUpdate: 'tool_call', title: 'self.wait', toolCallId, rawInput: { seconds: 1 } });
+      update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', rawOutput: 'private command output' });
+    }
+
+    const output = await auditRecentSessions('/workspace', { report: 'activity' });
+    expect(output).not.toContain('private');
+    const report = JSON.parse(output);
+    expect(report.activity).toMatchObject({
+      assistant: { count: 2, repeatedCount: 1 },
+      tool: { count: 2, outputs: 2, repeatedCalls: 1, waits: 2, repeatedWaits: 1, repeatedCount: 1 },
+      topToolsByOutput: [{ tool: 'self.wait', count: 2 }],
+      topTurnsByRepeatedMessages: [{ sessionId: 'mine' }],
+    });
+    expect(report.activity.tool.estimatedTokens).toBeGreaterThan(0);
+    expect(report.activity.tool.estimatedTokens).toBe(2 * report.activity.tool.repeatedEstimatedTokens);
+
+    update({ sessionUpdate: 'tool_call', title: 'bash', toolCallId: 'shell', rawInput: { command: 'cat missing' } });
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'shell', status: 'completed',
+      rawOutput: { stdout: '', stderr: 'cat: private-name: No such file or directory' } });
+    const overview = await auditRecentSessions('/workspace');
+    expect(overview).not.toContain('private-name');
+    expect(JSON.parse(overview).topErrors).toMatchObject([{ kind: 'missing_path', tool: 'bash', occurrences: 1 }]);
+  });
+
   it('reports the evidence cap even when the scanned tail has no matching events', async () => {
     insertSession('mine', '/workspace');
     const at = new Date(now).toISOString();

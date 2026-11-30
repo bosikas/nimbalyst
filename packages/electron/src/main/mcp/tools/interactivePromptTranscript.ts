@@ -95,6 +95,7 @@ export async function persistInteractivePromptToolUse(args: {
   createdAt?: Date;
   /** Row source. Defaults to the CLI path this was written for. */
   source?: string;
+  requireDurable?: boolean;
 }): Promise<void> {
   try {
     await AgentMessagesRepository.create({
@@ -110,6 +111,7 @@ export async function persistInteractivePromptToolUse(args: {
       "[MCP Server] Failed to persist synthetic interactive-prompt tool_use:",
       err,
     );
+    if (args.requireDurable) throw err;
   }
 }
 

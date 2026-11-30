@@ -1,6 +1,20 @@
+import { createHash } from 'node:crypto';
+import { estimateTokensForString } from '@nimbalyst/runtime/ai/server/services/mcpTokenBudget';
 import { rawMessagesToCanonicalEvents } from '@nimbalyst/runtime/ai/server/transcript/projectRawMessages';
 import type { RawMessage } from '@nimbalyst/runtime/ai/server/transcript/TranscriptTransformer';
-import type { AuditEvent } from './sessionAudit';
+import type { AuditActivity, AuditEvent } from './sessionAudit';
+
+function fingerprint(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function measure(kind: AuditActivity['kind'], text: string | null | undefined): AuditActivity {
+  return {
+    kind,
+    estimatedTokens: text ? estimateTokensForString(text) : 0,
+    fingerprint: text ? fingerprint(text) : undefined,
+  };
+}
 
 export interface AuditRawMessage {
   id: number;
@@ -44,8 +58,17 @@ export async function auditHistoryFromMessages(
     const payload = event.payload;
     const base = { id: rawIdsByTime.get(event.createdAt.getTime()), created_at: event.createdAt.toISOString() };
     switch (event.eventType) {
-      case 'user_message':
-        result.push({ ...base, event_type: 'user_message' });
+      case 'user_message': {
+        const text = event.searchableText;
+        const automated = payload.inputType === 'system_message' || payload.promptActor === 'agent'
+          || payload.promptActor === 'system' || text?.startsWith('[Child Session Update]');
+        result.push({ ...base, event_type: 'user_message', activity: measure(automated ? 'coordination' : 'input', text) });
+        break;
+      }
+      case 'assistant_message':
+        if (event.searchableText?.trim()) {
+          result.push({ ...base, event_type: 'assistant_message', activity: measure('assistant', event.searchableText) });
+        }
         break;
       case 'turn_ended':
         result.push({ ...base, event_type: 'turn_ended', usage_json: JSON.stringify(payload.cumulativeUsage) });
@@ -58,19 +81,42 @@ export async function auditHistoryFromMessages(
           });
         }
         break;
-      case 'tool_call':
-        if (payload.isError || payload.status === 'error' || (typeof payload.exitCode === 'number' && payload.exitCode !== 0)) {
+      case 'tool_call': {
+        // The Vibe transcript also keeps the actual MCP call. This is its host-owned question card.
+        if (typeof event.providerToolCallId === 'string' && event.providerToolCallId.startsWith('vibe-input-')) break;
+        const recorded = typeof payload.result === 'string' ? payload.result : undefined;
+        const vibeResult = provider === 'mistral-vibe' && recorded?.startsWith('{') ? objectJson(recorded) : undefined;
+        const output = typeof vibeResult?.result === 'string' ? vibeResult.result : recorded;
+        // Vibe can report a completed tool call even when a command in the shell
+        // produced a missing-path diagnostic. Only inspect the recorded stderr.
+        const shell = provider === 'mistral-vibe' && output?.startsWith('{') ? objectJson(output) : undefined;
+        const missingPath = typeof shell?.stdout === 'string' && typeof shell.stderr === 'string'
+          && /^[\w./-]+: [^\r\n]*\bNo such file or directory\b/m.test(shell.stderr);
+        const failed = Boolean(missingPath || payload.isError || payload.status === 'error'
+          || (typeof payload.exitCode === 'number' && payload.exitCode !== 0));
+        if (failed || payload.status === 'completed' || output !== undefined) {
+          const tool = typeof payload.mcpTool === 'string' ? payload.mcpTool : payload.toolName;
+          const wait = typeof tool === 'string' && /(?:^|[.:_])(?:wait|wait_agent)$/i.test(tool);
           result.push({
             ...base, event_type: 'tool_call',
             tool_name: typeof payload.toolName === 'string' ? payload.toolName : undefined,
+            is_failure: failed,
+            activity: {
+              ...measure('tool', output),
+              hasOutput: output !== undefined,
+              callFingerprint: typeof tool === 'string'
+                ? fingerprint(JSON.stringify([payload.mcpServer, tool, payload.arguments])) : undefined,
+              isWait: wait,
+            },
             exit_code: typeof payload.exitCode === 'number' ? payload.exitCode : undefined,
-            error_text: typeof payload.result === 'string' ? payload.result.slice(0, 1200) : undefined,
+            error_text: missingPath ? 'No such file or directory' : failed ? output?.slice(0, 1200) : undefined,
             // Tool rows are stamped at call start, even on a later failure.
             error_at_ms: typeof payload.durationMs === 'number' && payload.durationMs >= 0
               ? event.createdAt.getTime() + payload.durationMs : null,
           });
         }
         break;
+      }
     }
   }
   // Native Codex sends turn/completed even when the usage field is absent.
