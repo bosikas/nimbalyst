@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
+import type { ChatSession } from '../../../adapters/sessionStore';
 import { OpenCodeProvider } from '../OpenCodeProvider';
 import { configureMcpServers } from '../../services/mcpServerConfig';
 import { EventEmitter } from 'events';
@@ -112,7 +113,13 @@ function providerListModel(id: string, name: string) {
   };
 }
 
-registerSessionStoreFixture();
+registerSessionStoreFixture(async id => id === 'reviewer' ? {
+  id,
+  metadata: {
+    instructionSnapshot: { path: 'review.md', content: 'Review the complete diff.' },
+    startupSkills: ['pr-review (tools/pr-review/SKILL.md)'],
+  },
+} as ChatSession : null);
 
 describe('OpenCodeProvider', () => {
   beforeEach(() => {
@@ -604,6 +611,18 @@ describe('OpenCodeProvider', () => {
     expect(releasedRows).toHaveLength(1);
     expect(releasedRows[0][0]).toBe('nim-session-1');
     expect(JSON.parse(JSON.parse(releasedRows[0][2] as string).result)).toMatchObject({ decision: 'allow', scope: 'session' });
+  });
+
+  it('sends the review profile and skill in native system instructions', async () => {
+    const protocol = createMockProtocol();
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:default' });
+    for await (const _chunk of provider.sendMessage('Review the branch', undefined, 'reviewer', [], process.cwd())) {
+      // Drain the stream so the protocol receives the prompt.
+    }
+    const options = vi.mocked(protocol.createSession).mock.calls[0][0] as { raw: { systemPrompt: string } };
+    expect(options.raw.systemPrompt).toContain('Review the complete diff.');
+    expect(options.raw.systemPrompt).toContain('pr-review (tools/pr-review/SKILL.md)');
   });
 
   it('streams text chunks from protocol text events', async () => {

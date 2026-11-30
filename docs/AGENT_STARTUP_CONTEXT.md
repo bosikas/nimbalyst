@@ -60,7 +60,9 @@ Define `.nimbalyst/pr-review.json` in the parent workspace. Then call `spawn_ses
 }
 ```
 
-`read-only` selects the native read-only sandbox and denies escalation. `workspace` uses the project's permission policy. The preset supplies startup skill references and leaves the native catalog available for discovery. The selected Markdown file is snapshotted when Nimbalyst creates the session.
+Codex reviewers use the configured model and effort. For those reviewers, `read-only` selects the native read-only sandbox and denies escalation, and `workspace` uses the project's permission policy.
+
+OpenCode and Vibe child reviewers inherit the caller's model and keep their usual instructions and provider permissions. For those children, `read-only` adds review instructions to leave the checkout, Git state and PR untouched. Nimbalyst snapshots the selected Markdown file at creation and supplies the workspace's review skill references.
 
 New isolated Codex sessions remember their configured source home and launch from its private `nimbalyst-isolated` subdirectory. The home shares account files, hooks, configuration, skills and rollout directories. Global instruction files are excluded and Codex receives `project_doc_max_bytes=0`. Existing threads continue using their original home. A workspace can set `{"nativeMultiAgent":false}` in `.nimbalyst/codex.json`. Aifredas installs this default through AI-Setup. Linked worktrees inherit it from the main checkout, independently of the selected profile. Pass `nativeMultiAgent: true` on an explicit workflow spawn to enable native delegation.
 

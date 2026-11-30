@@ -166,6 +166,42 @@ describe('MetaAgentService child-spawn provider inheritance', () => {
     } finally { await rm(workspace, { recursive: true, force: true }); }
   });
 
+  it.each([
+    ['opencode', 'opencode:anthropic/claude-sonnet-4-6'],
+    ['mistral-vibe', 'mistral-vibe:mistral-medium-3.5'],
+  ])('runs the review as a %s child even when the preset names a Codex model', async (provider, model) => {
+    const workspace = await mkdtemp(path.join(tmpdir(), 'review-provider-'));
+    const service = MetaAgentService.getInstance();
+    try {
+      await mkdir(path.join(workspace, '.nimbalyst'));
+      await writeFile(path.join(workspace, '.nimbalyst/pr-review.json'), JSON.stringify({
+        model: 'openai-codex:gpt-6.2-sol', effortLevel: 'medium', instructionFile: 'review.md',
+        permissions: 'read-only', generateSummary: false, autoArchiveAfterMinutes: 10,
+        startupSkills: ['pr-review (tools/pr-review/SKILL.md)'],
+      }));
+      await writeFile(path.join(workspace, 'review.md'), 'Use the project review checklist.');
+      vi.mocked(AISessionsRepository.get).mockResolvedValue({
+        ...CODEX_PARENT, provider, model, workspacePath: workspace,
+      } as any);
+      (service as any).aiService = { queuePromptForSession: vi.fn() };
+      await (service as any).spawnSession(CODEX_PARENT.id, workspace, { prReview: 'Review a..b' });
+
+      const created = vi.mocked(AISessionsRepository.create).mock.calls[0][0];
+      expect(created).toMatchObject({
+        provider, model, parentSessionId: CODEX_PARENT.id,
+        metadata: {
+          generateSummary: false, autoArchiveAfterMinutes: 10, skipDefaultInstructions: false,
+          startupSkills: ['pr-review (tools/pr-review/SKILL.md)'],
+          instructionSnapshot: { content: 'Use the project review checklist.' },
+        },
+      });
+      expect(created.metadata).not.toHaveProperty('codexPermissions');
+      expect(created.metadata).not.toHaveProperty('effortLevel');
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   it.each(['openai-codex', 'mistral-vibe'])('stores %s child startup and lifecycle settings before queueing', async (provider) => {
     const service = MetaAgentService.getInstance();
     (service as any).aiService = { queuePromptForSession: vi.fn() };

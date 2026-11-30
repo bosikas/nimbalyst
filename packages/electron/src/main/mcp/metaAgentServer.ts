@@ -275,7 +275,7 @@ export const META_AGENT_TOOL_DEFS: Array<{
     inputSchema: {
       type: "object",
       properties: {
-        prReview: { type: 'string', description: 'One-argument PR reviewer launch. Supply the diff (or base/head) and brief. Uses .nimbalyst/pr-review.json in this workspace.' },
+        prReview: { type: 'string', description: 'Launch a PR-review subsession. Supply the diff (or base/head) and brief. OpenCode and Vibe keep the caller model and use the review instructions and skills from .nimbalyst/pr-review.json.' },
         nativeMultiAgent: { type: 'boolean', description: 'Explicit workflow opt-in to native Codex delegation.' },
         prompt: {
           type: "string",

@@ -705,7 +705,8 @@ export class MetaAgentService {
       const childMetadata: Record<string, unknown> = {
         ...requestedPolicy,
         ...instructionSelection,
-        ...(args.codexPermissions ? { codexPermissions: args.codexPermissions, startupSkills: args.startupSkills } : {}),
+        ...(args.codexPermissions ? { codexPermissions: args.codexPermissions } : {}),
+        ...(args.startupSkills ? { startupSkills: args.startupSkills } : {}),
         ...(args.continuationHandoff ? { continuationHandoff: args.continuationHandoff } : {}),
         ...inheritedOwnership(callerMetadata),
         ...(childToolScope ? { toolScope: childToolScope } : {}),
@@ -798,8 +799,14 @@ export class MetaAgentService {
     if (review && (typeof input.prReview !== 'string' || !input.prReview.trim() || Object.keys(input).length !== 1)) {
       throw new Error('Supply only prReview with the diff and review brief.');
     }
-    const preset = review ? await loadPrReviewPreset(parent.worktreeProjectPath || workspaceKey) : undefined;
-    const args: SpawnSessionArgs = review ? { ...preset, title: 'PR review', prompt: input.prReview } : input;
+    const preset = review ? await loadPrReviewPreset(parent.worktreeProjectPath || workspaceKey, parent.provider) : undefined;
+    const args: SpawnSessionArgs = review ? {
+      ...preset,
+      title: 'PR review',
+      prompt: preset?.readOnlyReview
+        ? `Run this review read-only. Do not edit the checkout, change Git state, or post to the PR. Report findings to the parent session.\n\n${input.prReview}`
+        : input.prReview,
+    } : input;
     if (!args?.prompt?.trim()) throw new Error('prompt is required');
 
     const isolated = args.isolated === true;
@@ -843,6 +850,7 @@ export class MetaAgentService {
 
     const childResult = await this.createChildSessionInternal(parentSessionId, workspaceKey, {
       ...sessionCreationPolicy(args),
+      provider: preset?.inheritModel ? parent.provider : undefined,
       instructionFile: args.instructionFile,
       skipDefaultInstructions: args.skipDefaultInstructions,
       nativeMultiAgent: args.nativeMultiAgent,

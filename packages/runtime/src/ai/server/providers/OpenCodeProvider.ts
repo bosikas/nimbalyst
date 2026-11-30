@@ -318,8 +318,11 @@ export class OpenCodeProvider extends BaseAgentProvider {
       return;
     }
 
+    const { directive, startupSkills } = await this.sessionDirectives.selection(sessionId);
+    const reviewSkills = startupSkills?.length ? `Load and follow these review skills: ${startupSkills.join(', ')}.` : undefined;
     const systemPrompt = this.buildSystemPrompt(
-      documentContext, await this.getSessionDirective(sessionId), this.isNamedOutOfBand(sessionId, documentContext),
+      documentContext, [directive, reviewSkills].filter(Boolean).join('\n\n') || undefined,
+      this.isNamedOutOfBand(sessionId, documentContext),
     );
     const { userMessageAddition, messageWithContext } = buildUserMessageAddition(message, documentContext);
 

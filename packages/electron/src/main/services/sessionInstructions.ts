@@ -20,7 +20,10 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
   if (typeof skipDefaultInstructions !== 'boolean') throw new Error('skipDefaultInstructions must be a boolean.');
   if (instructionFile !== undefined && typeof instructionFile !== 'string') throw new Error('instructionFile must be a string.');
   const file = instructionFile?.trim();
-  if ((file || skipDefaultInstructions) && !supportsSessionInstructionProfiles(provider, sessionType)) {
+  if (provider === 'opencode' && skipDefaultInstructions) {
+    throw new Error('OpenCode cannot skip its default instructions.');
+  }
+  if ((file || skipDefaultInstructions) && provider !== 'opencode' && !supportsSessionInstructionProfiles(provider, sessionType)) {
     throw new Error('Custom session instructions are supported by Codex, Claude Agent, and Mistral Vibe.');
   }
   const selection = {
