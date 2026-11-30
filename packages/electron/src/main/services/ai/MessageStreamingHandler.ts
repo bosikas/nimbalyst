@@ -54,6 +54,7 @@ import type { DocumentContextService } from '@nimbalyst/runtime/ai/services/Docu
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { resolveClaudeCodeParentContextWindow } from '@nimbalyst/runtime/ai/modelConstants';
 import { accumulateClaudeCodeTurnUsage, accumulateProviderTurnUsage } from './tokenUsageAccumulation';
+import { classifySessionAuditError, recordSessionAuditTurn, turnTokenUsage, type AuditTokenUsage } from './sessionAuditMetrics';
 import { provisionalTitleForFirstMessage } from './provisionalSessionTitle';
 import { maybeAutoNameSessionProduction } from './sessionAutoNameSingleton';
 import { sessionNotFoundMessage } from './sessionNotFoundMessage';
@@ -818,6 +819,14 @@ export class MessageStreamingHandler {
         };
 
         await this.svc.sessionManager.addMessage(errorMessage, session.id);
+        void recordSessionAuditTurn({
+          sessionId: session.id,
+          provider: session.provider,
+          model: session.model,
+          startedAt: startTime,
+          finishedAt: Date.now(),
+          errorKind: classifySessionAuditError(String(initError.message || initError)),
+        }).catch(error => logger.main.warn('[Session audit] Could not record provider initialization failure', error));
 
         // Clean up processing state
         if (queuedPromptId) {
@@ -1369,6 +1378,9 @@ export class MessageStreamingHandler {
     const setup = beginTurnSetup(session.id, { submissionId: (documentContext as any)?.submissionId });
     // A later message for this session replaces this turn; see turnOwnership.ts.
     const turnClaim = claimTurn(session.id);
+    let auditFinishedAt: number | undefined;
+    let auditErrorKind: string | undefined;
+    let auditUsage: AuditTokenUsage | undefined;
     try {
       this.turnsInFlight.set(session.id, (this.turnsInFlight.get(session.id) ?? 0) + 1);
       inboxTurn = ['claude-code', 'openai-codex', 'mistral-vibe'].includes(session.provider)
@@ -2323,6 +2335,10 @@ export class MessageStreamingHandler {
             // Detect Bedrock tool search error even if runtime didn't flag it
             const errorMsg = chunk.error || 'Unknown error occurred';
             providerError = errorMsg;
+            if (turnClaim.isCurrent()) {
+              auditFinishedAt = Date.now();
+              auditErrorKind = classifySessionAuditError(errorMsg);
+            }
             if (chunk.isProcessCrash) providerCrashed = true;
             const isBedrockToolError = chunk.isBedrockToolError || isBedrockToolSearchError(errorMsg);
             const isServerError = chunk.isServerError || false;
@@ -2383,6 +2399,7 @@ export class MessageStreamingHandler {
               logger.main.info(`[AIService] Turn for ${session.id} was replaced by a newer message; leaving session state to the newer turn`);
             }
             perfLog.totalTime = Date.now() - startTime;
+            auditFinishedAt = startTime + perfLog.totalTime;
             perfLog.streamTime = Date.now() - streamStartTime;
             perfLog.chunkCount = chunkCount;
             perfLog.textChunks = textChunks;
@@ -2472,6 +2489,7 @@ export class MessageStreamingHandler {
                 contextCompacted,
                 contextWindow: contextWindowForDisplay,
               });
+              auditUsage = tokenUsage ? turnTokenUsage(session.tokenUsage, updatedUsage) : undefined;
 
               await this.svc.sessionManager.updateSessionTokenUsage(session.id, updatedUsage);
 
@@ -2518,6 +2536,7 @@ export class MessageStreamingHandler {
                 contextFillTokens,
                 contextCompacted,
               });
+              auditUsage = turnTokenUsage(session.tokenUsage, updatedUsage);
 
               await this.svc.sessionManager.updateSessionTokenUsage(session.id, updatedUsage);
 
@@ -2953,6 +2972,11 @@ export class MessageStreamingHandler {
       const retirement = codexQuestionTurns.end(questionTurn);
       void retirement.catch(err => logger.main.error('[AIService] Question recovery failed after stream error:', err));
       const errorTime = Date.now() - startTime;
+      if (auditFinishedAt === undefined && turnClaim.isCurrent() &&
+          !/\b(aborted|cancelled|canceled|interrupted)\b/i.test(String(error))) {
+        auditFinishedAt = startTime + errorTime;
+        auditErrorKind = classifySessionAuditError(String(error));
+      }
       const isClaudeCode = session?.provider === 'claude-code';
       const logPrefix = isClaudeCode ? '[CLAUDE-CODE-SERVICE]' : '[AIService]';
 
@@ -3090,6 +3114,17 @@ export class MessageStreamingHandler {
       // ticker's own expiry.
       stopTurnLiveness();
       turnClaim.release();
+      if (auditFinishedAt !== undefined) {
+        void recordSessionAuditTurn({
+          sessionId: session.id,
+          provider: session.provider,
+          model: sessionModelId,
+          startedAt: startTime,
+          finishedAt: auditFinishedAt,
+          usage: auditUsage,
+          errorKind: auditErrorKind,
+        }).catch(error => logger.main.warn('[Session audit] Could not record turn metrics', error));
+      }
       const turnsLeft = (this.turnsInFlight.get(session.id) ?? 1) - 1;
       if (turnsLeft > 0) this.turnsInFlight.set(session.id, turnsLeft);
       else this.turnsInFlight.delete(session.id);

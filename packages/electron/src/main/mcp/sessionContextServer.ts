@@ -492,6 +492,18 @@ async function handleScheduleWakeup(args: {
 /** Tool schemas exposed by the session-context surface. */
 export const SESSION_CONTEXT_TOOL_SCHEMAS = [
   {
+    name: 'audit_sessions',
+    description: 'Read-only audit of recent sessions in the current workspace. Ranks recurring errors by blocked turns and observed time after failure, and ranks turns by measured tokens and elapsed time. Includes evidence links and coverage.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days: { type: 'integer', minimum: 1, maximum: 90, description: 'Days to scan, default 14.' },
+        sessions: { type: 'integer', minimum: 1, maximum: 30, description: 'Maximum recent sessions, default 15.' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, description: 'Results per ranking, default 5.' },
+      },
+    },
+  },
+  {
     name: 'read_workflow_skill',
     description: 'Read a managed workspace workflow skill. Continue at nextOffset until null to record that all pages were returned.',
     inputSchema: { type: 'object', properties: { skill: { enum: ['coordinate', 'deliver', 'pr-review'] }, offset: { type: 'integer', minimum: 0 } }, required: ['skill'] },
@@ -705,6 +717,10 @@ export async function dispatchSessionContextTool(
 
   try {
     switch (toolName) {
+      case 'audit_sessions': {
+        const { auditRecentSessions } = await import('./sessionAuditTool');
+        return { content: [{ type: 'text', text: await auditRecentSessions(workspaceId, args) }], isError: false };
+      }
       case 'read_workflow_skill': {
         const { readWorkflowSkill } = await import('./workflowEvidence');
         const page = await readWorkflowSkill(aiSessionId, workspaceId, args?.skill, args?.offset);
