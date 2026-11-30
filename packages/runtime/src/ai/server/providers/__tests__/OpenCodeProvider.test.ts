@@ -2,7 +2,6 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
-import type { ChatSession } from '../../../adapters/sessionStore';
 import { OpenCodeProvider } from '../OpenCodeProvider';
 import { configureMcpServers } from '../../services/mcpServerConfig';
 import { EventEmitter } from 'events';
@@ -115,11 +114,15 @@ function providerListModel(id: string, name: string) {
 
 registerSessionStoreFixture(async id => id === 'reviewer' ? {
   id,
+  provider: 'opencode',
+  messages: [],
+  createdAt: 0,
+  updatedAt: 0,
   metadata: {
     instructionSnapshot: { path: 'review.md', content: 'Review the complete diff.' },
     startupSkills: ['pr-review (tools/pr-review/SKILL.md)'],
   },
-} as ChatSession : null);
+} : null);
 
 describe('OpenCodeProvider', () => {
   beforeEach(() => {

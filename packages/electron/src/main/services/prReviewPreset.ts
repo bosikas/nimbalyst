@@ -19,11 +19,10 @@ export async function loadPrReviewPreset(workspace: string, parentProvider: stri
   const inheritProvider = parentProvider === 'opencode' || parentProvider === 'mistral-vibe';
   return {
     ...sessionCreationPolicy(value),
-    ...(inheritProvider ? { inheritModel: true } : {
-      model: value.model as string,
-      effortLevel: value.effortLevel as string,
-      codexPermissions: value.permissions as 'read-only' | 'workspace',
-    }),
+    inheritModel: inheritProvider,
+    model: inheritProvider ? undefined : value.model as string,
+    effortLevel: inheritProvider ? undefined : value.effortLevel as string,
+    codexPermissions: inheritProvider ? undefined : value.permissions as 'read-only' | 'workspace',
     instructionFile: path.resolve(root, value.instructionFile),
     skipDefaultInstructions: !inheritProvider,
     readOnlyReview: inheritProvider && value.permissions === 'read-only',
