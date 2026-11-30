@@ -4,6 +4,7 @@ import log from 'electron-log/main';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getReleaseChannel, store } from '../utils/store';
+import { flushDeferredSettingsWrites } from '../utils/deferredSettingsWrites';
 import { safeHandle, safeOn } from '../utils/ipcRegistry';
 import { AnalyticsService } from './analytics/AnalyticsService';
 import { hasActiveStreamingSessions } from '../ipc/SessionStateHandlers';
@@ -407,6 +408,7 @@ export class AutoUpdaterService {
           log.error('Failed to stop extension command terminals before quit-and-install:', stopErr);
         }
 
+        await flushDeferredSettingsWrites();
         await this.closeDatabaseBeforeQuit();
         AutoUpdaterService.isUpdating = true;
         app.removeAllListeners('before-quit');

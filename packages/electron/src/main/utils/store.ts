@@ -4,6 +4,7 @@ export { normalizeAIProviderOverrides } from './normalizeAIProviderOverrides';
 import { getProviderCredentials, subscribeProviderCredentialChanges } from '../services/credentials/providerCredentials';
 import { SAVED_CREDENTIAL } from '../../shared/providerCredentials';
 import Store from './privateSettingsStore';
+import { workspaceSettingsWrites } from './deferredSettingsWrites';
 import { execSync } from 'child_process';
 import { existsSync } from 'fs';
 import * as path from 'path';
@@ -804,22 +805,30 @@ function getWorkspaceStore(): Store<Record<string, WorkspaceState>> {
  *
  * The main process is the only writer of this file within a userData dir --
  * each dev instance gets its own -- so a process-local cache cannot go stale.
- * Every write goes through `writeWorkspaceEntry`, which keeps the two in step.
+ * Every write goes through `writeWorkspaceEntry`, which updates the cache
+ * immediately and schedules persistence.
  */
 let _workspaceStoreCache: Record<string, WorkspaceState> | null = null;
 subscribeProviderCredentialChanges(() => { _workspaceStoreCache = null; });
 
 function readWorkspaceStore(): Record<string, WorkspaceState> {
   if (!_workspaceStoreCache) {
-    _workspaceStoreCache = getWorkspaceStore().store ?? {};
+    const persisted = getWorkspaceStore();
+    _workspaceStoreCache = {
+      ...persisted.store,
+      ...workspaceSettingsWrites.pendingEntries(persisted.path) as Record<string, WorkspaceState>,
+    };
   }
   return _workspaceStoreCache;
 }
 
 function writeWorkspaceEntry(key: string, value: WorkspaceState): void {
-  getWorkspaceStore().set(key, value);
-  // Populate rather than invalidate: the next read is almost always for the
-  // key just written, and re-reading would pay the full parse again.
+  // The writer preserves any pending migration copy from disk. A cached copy
+  // must never be resaved after the vault migrates or deletes it.
+  for (const provider of Object.values(value.aiProviderOverrides?.providers ?? {})) {
+    if (provider) delete provider.apiKey;
+  }
+  workspaceSettingsWrites.set(getWorkspaceStore().path, key, value);
   readWorkspaceStore()[key] = value;
 }
 

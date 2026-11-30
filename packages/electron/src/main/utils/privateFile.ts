@@ -31,7 +31,8 @@ export function assertPrivateFileWritable(file: string): void {
 export function writePrivateFile(
   file: string,
   bytes: string | Buffer,
-  verify?: (bytes: Buffer) => void
+  verify?: (bytes: Buffer) => void,
+  commit: (replace: () => void) => void = replace => replace(),
 ): void {
   assertPrivateFileWritable(file);
   const dir = path.dirname(file);
@@ -45,8 +46,10 @@ export function writePrivateFile(
     fs.closeSync(fd);
     fd = undefined;
     verify?.(fs.readFileSync(temp));
-    assertPrivateFileWritable(file);
-    fs.renameSync(temp, file);
+    commit(() => {
+      assertPrivateFileWritable(file);
+      fs.renameSync(temp, file);
+    });
     if (process.platform !== "win32") {
       const directory = fs.openSync(dir, "r");
       try {

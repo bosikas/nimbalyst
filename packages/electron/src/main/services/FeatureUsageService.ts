@@ -1,4 +1,5 @@
 import Store from '../utils/privateSettingsStore';
+import { featureUsageWrites } from '../utils/deferredSettingsWrites';
 import {
   FEATURE_USAGE_KEYS,
   type FeatureUsageRecord,
@@ -37,16 +38,19 @@ export const FEATURES = FEATURE_USAGE_KEYS;
  */
 export class FeatureUsageService {
   private static instance: FeatureUsageService;
-  private store: Store<FeatureUsageStore>;
+  private readonly file: string;
+  private features: FeatureUsageStore['features'];
 
   private constructor() {
-    this.store = new Store<FeatureUsageStore>({
+    const store = new Store<FeatureUsageStore>({
       name: 'feature-usage',
       defaults: {
         installDate: resolveInstallDate(),
         features: {},
       },
     });
+    this.file = store.path;
+    this.features = store.get('features') || {};
   }
 
   public static getInstance(): FeatureUsageService {
@@ -61,25 +65,24 @@ export class FeatureUsageService {
    * sets firstUsed on first occurrence.
    */
   public recordUsage(feature: string): FeatureUsageRecord {
-    const features = this.store.get('features') || {};
     const now = new Date().toISOString();
-    const existing = features[feature];
+    const existing = this.features[feature];
 
     const record: FeatureUsageRecord = existing
       ? { count: existing.count + 1, firstUsed: existing.firstUsed, lastUsed: now }
       : { count: 1, firstUsed: now, lastUsed: now };
 
-    features[feature] = record;
-    this.store.set('features', features);
-    return record;
+    this.features = { ...this.features, [feature]: record };
+    featureUsageWrites.set(this.file, 'features', this.features);
+    return { ...record };
   }
 
   /**
    * Get the usage record for a feature, or undefined if never used.
    */
   public getUsage(feature: string): FeatureUsageRecord | undefined {
-    const features = this.store.get('features') || {};
-    return features[feature];
+    const record = this.features[feature];
+    return record && { ...record };
   }
 
   /**
@@ -107,6 +110,6 @@ export class FeatureUsageService {
    * Get all usage records.
    */
   public getAllUsage(): Record<string, FeatureUsageRecord> {
-    return this.store.get('features') || {};
+    return structuredClone(this.features);
   }
 }

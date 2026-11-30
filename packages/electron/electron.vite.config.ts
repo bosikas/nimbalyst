@@ -357,6 +357,7 @@ const config = {
         input: {
           // Use bootstrap.ts as entry point to handle user-data-dir before any imports
           index: resolve(__dirname, 'src/main/bootstrap.ts'),
+          settingsWriteWorker: resolve(__dirname, 'src/main/workers/settingsWriteWorker.ts'),
           // Backend bootstrap for privileged extension modules. Loaded by
           // utilityProcess.fork() and worker_threads.Worker() at runtime;
           // it MUST be a standalone entry, not pulled into the main chunk.

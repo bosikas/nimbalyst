@@ -3,11 +3,8 @@ import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { assertPrivateFileWritable, hardenPrivateFile } from "./privateFile";
-import {
-  readLegacySettings,
-  visitLegacyCredentials,
-} from "../services/credentials/legacyProviderCredentials";
 import { withCredentialLock } from "../services/credentials/credentialLock";
+import { preserveLegacySettingsCredentials } from "./preserveLegacySettingsCredentials";
 
 const EMPTY_READ_RETRIES = 3;
 const preservedUnreadable = new Set<string>();
@@ -91,36 +88,7 @@ export default class PrivateSettingsStore<
       configFileMode: 0o600,
       serialize(value) {
         assertPrivateFileWritable(file);
-        if (name === "ai-settings" || name === "workspace-settings") {
-          const existing = readLegacySettings(cwd, name).credentials;
-          // Only the verified vault migration may remove a pending legacy copy.
-          // Metadata-only settings saves must not destroy it while storage is locked.
-          for (const old of existing) {
-            let target: Record<string, any> = value;
-            for (const part of old.location.slice(0, -1))
-              target = target[part] ??= {};
-            const field = old.location[old.location.length - 1];
-            if (target[field] === undefined) target[field] = old.value;
-          }
-          const incoming = visitLegacyCredentials(name, value);
-          if (incoming.length) {
-            if (
-              incoming.some(
-                (next) =>
-                  !existing.some(
-                    (old) =>
-                      old.name === next.name &&
-                      old.workspacePath === next.workspacePath &&
-                      old.value === next.value
-                  )
-              )
-            ) {
-              throw new Error(
-                "Provider credentials must be written through secure storage"
-              );
-            }
-          }
-        }
+        preserveLegacySettingsCredentials(cwd, name, value);
         return serialize(value);
       },
     });

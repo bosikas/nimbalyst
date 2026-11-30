@@ -11,6 +11,13 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 
 let backing: Record<string, unknown> = {};
 
+vi.mock('../deferredSettingsWrites', () => ({
+  workspaceSettingsWrites: {
+    pendingEntries: () => ({}),
+    set: (_file: string, key: string, value: unknown) => { backing[key] = structuredClone(value); },
+  },
+}));
+
 vi.mock('electron-store', () => {
   class FakeStore {
     path = '/mock/path/workspace-settings.json';

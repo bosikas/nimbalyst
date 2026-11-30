@@ -27,6 +27,7 @@ import { loadFileIntoWindow, loadFileIntoWorkspaceWindow, reloadIntoWindowWithFi
 import { createApplicationMenu } from './menu/ApplicationMenu';
 import { updateNativeTheme, updateWindowTitleBars } from './theme/ThemeManager';
 import { restoreSessionState, saveSessionState } from './session/SessionState';
+import { flushDeferredSettingsWrites } from './utils/deferredSettingsWrites';
 import { createRestartShutdown } from './session/restartShutdown';
 import { resumeBackendTerminalsAfterAbortedQuit, stopAllBackendTerminals } from './extensions/backendTerminals';
 import { setSafeModeSessionStateProtection } from './session/safeModeSessionState';
@@ -3350,7 +3351,10 @@ const shutdownForRestart = createRestartShutdown({
         sessionSaveInterval = null;
     },
     stopExternalSessions: stopExternalSessionService,
-    saveSessionState,
+    saveSessionState: async () => {
+        await saveSessionState();
+        await flushDeferredSettingsWrites();
+    },
     // The normal quit cleanup below never runs on restart. Without this the
     // process groups of extension-started commands outlive the app and keep
     // their ports. A failure here must not block the restart.
@@ -3948,6 +3952,8 @@ app.on('before-quit', ownerOnly('quit cleanup', async (event) => {
         const t13 = Date.now();
         console.log(`[QUIT] [${t13}] Windows destroyed (${t13-t12}ms)`);
     } catch {}
+
+    await flushDeferredSettingsWrites();
 
     // After all cleanup, quit the app
     const t14 = Date.now();

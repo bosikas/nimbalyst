@@ -1,6 +1,8 @@
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DEFAULT_MODELS } from '../../modelConstants';
 import {
   MISTRAL_VIBE_EXECUTABLE,
@@ -14,6 +16,28 @@ import {
   type HeadlessCliAgentDescriptor,
   type HeadlessCliEnvironmentLoaders,
 } from './HeadlessCliAgentProvider';
+
+async function removeProbeHome(home: string): Promise<void> {
+  const options = { recursive: true, force: true, maxRetries: 2 } as const;
+  try {
+    await rm(home, options);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'EACCES' && code !== 'EPERM') throw error;
+
+    // Vibe installs immutable plugin directories even for an allowance probe.
+    // Only change permissions on directories in this private, stopped probe.
+    const directories = [home];
+    while (directories.length) {
+      const directory = directories.pop()!;
+      await chmod(directory, 0o700);
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (entry.isDirectory()) directories.push(join(directory, entry.name));
+      }
+    }
+    await rm(home, options);
+  }
+}
 
 export class MistralVibeProvider extends HeadlessCliAgentProvider {
   static readAccountUsage() {
@@ -51,6 +75,15 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
     let probeHome: string | undefined;
     let protocol: MistralVibeACPProtocol | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let child: ChildProcess | undefined;
+    let closed: Promise<void> | undefined;
+    const processGroup = process.platform !== 'win32';
+    const spawnProbe = ((command: string, args: string[], options: SpawnOptions) => {
+      const process = spawn(command, args, { ...options, detached: processGroup });
+      closed = new Promise(resolve => process.once('close', resolve));
+      child = process;
+      return process;
+    }) as typeof spawn;
     try {
       // Vibe persists ACP state. Use a private copy of the signed-in settings
       // so account and model lookups leave the user's settings intact.
@@ -68,7 +101,12 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
       }
-      protocol = new MistralVibeACPProtocol({ command: executable, initialCwd: workspace, env: { ...env, VIBE_HOME: probeHome } });
+      protocol = new MistralVibeACPProtocol({
+        command: executable,
+        initialCwd: workspace,
+        env: { ...env, VIBE_HOME: probeHome },
+        spawnProcess: spawnProbe,
+      });
       return await Promise.race([
         read(protocol, workspace),
         new Promise<T>((resolve) => {
@@ -79,8 +117,28 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
       return fallback;
     } finally {
       clearTimeout(timeout);
+      if (child) {
+        child.stdin?.end();
+        await Promise.race([closed, delay(250, undefined, { ref: false })]);
+      }
+      // Vibe's background worker inherits the probe process group. Stopping
+      // only ACP lets that worker recreate its log tree after probe cleanup.
+      if (processGroup && child?.pid) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+            console.warn('[Vibe] Unable to stop isolated probe process group', error);
+          }
+        }
+      }
       protocol?.destroy();
-      if (probeHome) await rm(probeHome, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+      await closed;
+      if (probeHome) {
+        await removeProbeHome(probeHome).catch(error => {
+          console.warn('[Vibe] Unable to remove isolated probe directory', error);
+        });
+      }
     }
   }
 

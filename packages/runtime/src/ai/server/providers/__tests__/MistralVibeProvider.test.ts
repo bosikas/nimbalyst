@@ -1,8 +1,11 @@
 // @vitest-environment node
 
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { AISessionsRepository } from '../../../../storage/repositories/AISessionsRepository';
 import * as mcpServerConfig from '../../services/mcpServerConfig';
@@ -75,13 +78,17 @@ it('uses the shared app guidance with Vibe tools and respects the session summar
   }
 });
 
-const probe = vi.hoisted(() => ({ home: '' }));
+const probe = vi.hoisted(() => ({ home: '', startBackgroundWorker: false }));
 vi.mock('../../protocols/MistralVibeACPProtocol', () => ({
   MISTRAL_VIBE_EXECUTABLE: 'vibe-acp',
   MISTRAL_VIBE_INSTALL_PATHS: [],
   MistralVibeACPProtocol: class {
-    constructor(options?: { env?: Record<string, string> }) {
+    private spawnProcess: typeof spawn;
+    private child?: ChildProcess;
+
+    constructor(options?: { env?: Record<string, string>; spawnProcess?: typeof spawn }) {
       if (options?.env) probe.home = options.env.VIBE_HOME;
+      this.spawnProcess = options?.spawnProcess ?? spawn;
     }
     async discoverModels() {
       const config = join(probe.home, 'config.toml');
@@ -93,9 +100,31 @@ vi.mock('../../protocols/MistralVibeACPProtocol', () => ({
       expect(workspace).toBe(join(probe.home, 'workspace'));
       expect(await readdir(workspace)).toEqual([]);
       expect(await readFile(join(probe.home, 'config.toml'), 'utf8')).toBe('active_model = "preferred"\n');
+      if (process.platform !== 'win32') {
+        const plugin = join(probe.home, 'logs', 'plugins', 'immutable-cache');
+        await mkdir(plugin, { recursive: true });
+        await writeFile(join(plugin, 'SKILL.md'), 'test');
+        await chmod(plugin, 0o500);
+      }
+      if (probe.startBackgroundWorker) {
+        const backgroundScript = `
+          const fs = require('node:fs');
+          const home = process.argv[1];
+          console.log('ready');
+          setTimeout(() => fs.mkdirSync(home, { recursive: true }), 700);
+        `;
+        const parentScript = `
+          const { spawn } = require('node:child_process');
+          const worker = spawn(process.execPath, ['-e', process.argv[1], process.argv[2]]);
+          worker.stdout.pipe(process.stdout);
+          setInterval(() => {}, 1_000);
+        `;
+        this.child = this.spawnProcess(process.execPath, ['-e', parentScript, backgroundScript, probe.home]);
+        await once(this.child.stdout!, 'data');
+      }
       return { utilization: 23.4, resetsAt: '2027-01-01T00:00:00Z' };
     }
-    destroy() {}
+    destroy() { this.child?.kill(); }
   },
 }));
 
@@ -115,6 +144,27 @@ it('reads Vibe account usage without an active app session', async () => {
   } finally {
     vi.unstubAllEnvs();
     await rm(userHome, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === 'win32')('stops the Vibe background worker before removing the probe home', async () => {
+  const userHome = await mkdtemp(join(tmpdir(), 'vibe-test-home-'));
+  vi.stubEnv('VIBE_HOME', userHome);
+  probe.startBackgroundWorker = true;
+  MistralVibeProvider.configureLoaders({
+    mcpConfigLoader: null, shellEnvironmentLoader: null, enhancedPathLoader: null,
+    executablePathLoader: () => 'vibe-acp',
+  });
+  try {
+    await writeFile(join(userHome, 'config.toml'), 'active_model = "preferred"\n');
+    expect(await MistralVibeProvider.readAccountUsage()).toMatchObject({ utilization: 23.4 });
+    await delay(800);
+    await expect(readdir(probe.home)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    probe.startBackgroundWorker = false;
+    vi.unstubAllEnvs();
+    await rm(userHome, { recursive: true, force: true });
+    await rm(probe.home, { recursive: true, force: true });
   }
 });
 
