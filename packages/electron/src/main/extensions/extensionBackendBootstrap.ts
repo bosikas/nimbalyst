@@ -443,10 +443,14 @@ function buildSessionsService(
   };
   return {
     create: (options) => call('create', options),
+    probeArchive: (workspacePath, nonce) => call('probeArchive', { workspacePath, nonce }),
+    observeResources: (request) => call('observeResources', request),
+    observeClaimTool: (request) => call('observeClaimTool', request),
     createWorkstream: (options) => call('createWorkstream', options),
     wake: (token, prompt) => call('wake', { token, prompt }),
     revokeWake: (token) => call('revokeWake', { token }),
     sendPrompt: (sessionId, prompt) => call('sendPrompt', { sessionId, prompt }),
+    sendClaimOnlyPrompt: (sessionId, request) => call('sendClaimOnlyPrompt', { ...request, sessionId }),
     getStatus: (sessionId) => call('getStatus', { sessionId }),
     setAutoArchive: (sessionId, minutes) => call('setAutoArchive', { sessionId, minutes }),
     getResult: (sessionId) => call('getResult', { sessionId }),

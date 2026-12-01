@@ -18,6 +18,7 @@ import {
   type BackendToolDefinition,
 } from '../backendToolRegistry';
 import { getPrivilegedExtensionHost } from '../../extensions/PrivilegedExtensionHost';
+import { AWM_EXTENSION_ID, isClaimTool, recordClaimToolCall } from '../../extensions/awmClaimReceipts';
 import { readSessionOwner } from '../../services/extensionSessions/sessionOwnership';
 import { issueSessionWakeGrant, revokeSessionWakeGrant } from '../../services/extensionSessions/sessionWakeGrants';
 import { sameWorkspaceIdentity } from '../../utils/workspaceIdentity';
@@ -114,6 +115,9 @@ export async function handleBackendTool(
     sessionOwner: callerOwner?.extensionId === entry.extensionId ? callerOwner : null,
     caller: call.caller,
   };
+  // T4: AWM reads what its own writer's conditional claim tool answered.
+  const claimReceipt = call.caller === 'agent' && !!call.sessionId &&
+    callerOwner?.extensionId === AWM_EXTENSION_ID && isClaimTool(entry);
 
   try {
     // The tool's RPC execution is not itself a catalog-gated broker capability
@@ -140,6 +144,7 @@ export async function handleBackendTool(
 
     const text =
       typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+    if (claimReceipt) recordClaimToolCall(call.sessionId!, workspacePath, entry, args ?? {}, text, false);
     return { content: [{ type: 'text', text }], isError: false };
   } catch (error) {
     if (callContext.sessionWakeToken) {
@@ -147,6 +152,7 @@ export async function handleBackendTool(
       try { revokeSessionWakeGrant({ extensionId: entry.extensionId, workspacePath }, callContext.sessionWakeToken); } catch { /* already invalid */ }
     }
     const message = error instanceof Error ? error.message : String(error);
+    if (claimReceipt) recordClaimToolCall(call.sessionId!, workspacePath, entry, args ?? {}, message, true);
     return {
       content: [
         {

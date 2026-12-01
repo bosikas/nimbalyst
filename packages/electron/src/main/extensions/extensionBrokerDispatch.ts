@@ -23,6 +23,7 @@ import { registerBackendTools } from '../mcp/backendToolRegistry';
 import { dispatchExtensionSessionsOp } from '../services/extensionSessions/extensionSessionsService';
 import { CapabilityDeniedError } from './extensionCapabilityPolicy';
 import { setBackendPanelGutterBadge } from './backendPanelBadges';
+import { observeAwm, trackSessionOperation, type PeerReader } from './awmObservations';
 import type {
   BackendRuntimeContext,
   BrokerMethodName,
@@ -33,7 +34,8 @@ import type {
 export async function dispatchBrokerMethod(
   method: BrokerMethodName,
   rawPayload: unknown,
-  ctx: BackendRuntimeContext
+  ctx: BackendRuntimeContext,
+  readPeer?: PeerReader
 ): Promise<BrokerResults[BrokerMethodName]> {
   switch (method) {
     case 'logRaw': {
@@ -135,13 +137,16 @@ export async function dispatchBrokerMethod(
     }
     case 'sessions': {
       const payload = rawPayload as BrokerPayloads['sessions'];
+      if (payload.op === 'probeArchive' || payload.op === 'observeResources' || payload.op === 'observeClaimTool') {
+        return { result: await observeAwm(ctx, payload.op, payload.args as Record<string, unknown>, readPeer) };
+      }
       // Scope comes from the runtime context, never from the payload.
       const result: BrokerResults['sessions'] = {
-        result: await dispatchExtensionSessionsOp(
+        result: await trackSessionOperation(ctx, payload.op, () => dispatchExtensionSessionsOp(
           { extensionId: ctx.extensionId, workspacePath: ctx.workspacePath },
           payload.op,
           payload.args
-        ),
+        )),
       };
       return result;
     }

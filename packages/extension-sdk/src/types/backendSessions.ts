@@ -241,6 +241,8 @@ export type OwnedSessionSettleOutcome = 'completed' | 'error' | 'waiting' | 'int
  */
 export interface OwnedSessionSettledEvent {
   sessionId: string;
+  /** Exact queued prompt confirmed by the completed execution, when available. */
+  queuedPromptId?: string;
   coordinatorSessionId: string | null;
   ownerKey: string;
   outcome: OwnedSessionSettleOutcome;
@@ -266,6 +268,21 @@ export interface NotifyUserOptions {
  * instead accepts a host-issued callback token, with no read or ownership rights.
  */
 export interface BackendSessionsService {
+  /** Live, workspace-bound observation available to the AWM backend. */
+  probeArchive?(workspacePath: string, nonce: string): Promise<{
+    workspacePath: string; nonce: string; protocol: string; backendVersion: string; rendererVersion: string;
+  } | null>;
+  /** Empty arrays establish absence only when every authority reports complete. */
+  observeResources?(request: Record<string, unknown>): Promise<{
+    request: Record<string, unknown>; complete: boolean;
+    callbacks: string[]; leases: string[]; operations: string[];
+    evidence?: { hostEpoch: string; peers: { extensionId: string; epoch: string; revision: number }[] };
+  }>;
+  /** T4: Backlog tools visible to an AWM-owned session and its conditional claim tool receipts (in memory; `complete: false` is unknown). */
+  observeClaimTool?(request: Record<string, unknown>): Promise<{
+    request: Record<string, unknown>; complete: boolean; hostEpoch?: string; sessionId?: string; tools: string[];
+    receipts: { seq: number; at: string; tool: string; args: Record<string, unknown>; isError: boolean; text: string; answer?: unknown }[];
+  }>;
   /** Consume a watch token to queue one prompt for its calling session, without ownership or read access.
    * Consumption occurs before queuing; a failed delivery cannot be retried with the same token.
    */
@@ -276,6 +293,16 @@ export interface BackendSessionsService {
   createWorkstream(options: CreateOwnedWorkstreamOptions): Promise<{ workstreamId: string }>;
   /** Queue a prompt; it is delivered when the session is idle. */
   sendPrompt(sessionId: string, prompt: string): Promise<{ queuedPromptId: string }>;
+  /**
+   * AWM only. Queue one prompt to an idle, owned claude-code session under a
+   * claim-only gate: until that turn settles, the session may call only `tool`
+   * (a registered conditional claim alias) with exactly `args`; every other
+   * tool call is denied. Other providers are refused.
+   */
+  sendClaimOnlyPrompt?(
+    sessionId: string,
+    request: { tool: string; args: Record<string, unknown>; prompt: string }
+  ): Promise<{ queuedPromptId: string }>;
   getStatus(sessionId: string): Promise<OwnedSessionStatusResult>;
   /**
    * Set automatic archival for an owned session. The timer starts when the turn

@@ -190,6 +190,7 @@ export type SendMessageHandler = (
   documentContext?: DocumentContext,
   sessionId?: string,
   workspacePath?: string,
+  confirmQueuedCompletion?: (queuedPromptId: string) => void,
 ) => Promise<{ content: string }>;
 
 /**
@@ -373,9 +374,11 @@ export class MessageStreamingHandler {
     documentContext?: DocumentContext,
     sessionId?: string,
     workspacePath?: string,
+    confirmQueuedCompletion?: (queuedPromptId: string) => void,
   ) => {
     // Check for queued prompt deduplication - prevents duplicate execution from multiple renderer panels
-    const queuedPromptId = (documentContext as any)?.queuedPromptId as string | undefined;
+    const queuedPromptId = documentContext && 'queuedPromptId' in documentContext
+      && typeof documentContext.queuedPromptId === 'string' ? documentContext.queuedPromptId : undefined;
     if (queuedPromptId) {
       if (this.svc.processingQueuedPromptIds.has(queuedPromptId)) {
         logger.main.info(`[AIService] SKIPPING duplicate queued prompt: ${queuedPromptId}`);
@@ -1308,6 +1311,7 @@ export class MessageStreamingHandler {
       let providerError: string | undefined;
       let providerCrashed = false;  // The agent subprocess died from a native fault (#1361)
       let sawCompleteChunk = false;  // A terminal 'complete' chunk arrived
+      let executionCompleted = false;
       let endedSessionAtComplete = false;  // This turn called endSession; a later 'running' is a new turn
       let replacedByNewerTurn = false;  // A newer message took the session over before this turn completed
       let settledOnErrorChunk = false;  // The error branch already ended the session
@@ -2296,6 +2300,7 @@ export class MessageStreamingHandler {
             // if (isClaudeCode) {
             // }
             sawCompleteChunk = true;
+            executionCompleted ||= chunk.executionCompleted === true;
             // Read once, before this branch can dispatch a queued prompt of its own.
             replacedByNewerTurn = !turnClaim.isCurrent();
             if (replacedByNewerTurn) {
@@ -2860,6 +2865,9 @@ export class MessageStreamingHandler {
       // Clean up queued prompt tracking
       if (queuedPromptId) {
         this.svc.processingQueuedPromptIds.delete(queuedPromptId);
+        if (executionCompleted && !hadError && turnClaim.isCurrent()) {
+          confirmQueuedCompletion?.(queuedPromptId);
+        }
         // logger.main.info(`[AIService] Cleared prompt tracking for ${queuedPromptId}`);
       }
 

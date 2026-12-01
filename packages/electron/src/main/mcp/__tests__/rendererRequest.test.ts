@@ -10,6 +10,18 @@ vi.mock('electron', async () => {
 });
 
 describe('requestFromRenderer', () => {
+  it('requires the challenged web contents and main frame for an authenticated reply', async () => {
+    const send = vi.fn();
+    const window = { webContents: { mainFrame: {}, send } } as unknown as BrowserWindow;
+    for (const [sender, frame, accepted] of [
+      [{}, window.webContents.mainFrame, false], [window.webContents, {}, false],
+      [window.webContents, window.webContents.mainFrame, true],
+    ]) {
+      const pending = requestFromRenderer(window, 'probe', {}, { authenticateFrame: true, timeoutMs: 50 });
+      ipcMain.emit(send.mock.lastCall![1].resultChannel, { sender, senderFrame: frame }, 'proof');
+      expect(await pending).toEqual(accepted ? { status: 'responded', response: 'proof' } : { status: 'timedOut' });
+    }
+  });
   it('deregisters its one-shot listener when the renderer never replies', async () => {
     vi.useFakeTimers();
     const sent: Array<{ resultChannel: string }> = [];

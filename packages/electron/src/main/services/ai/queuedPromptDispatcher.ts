@@ -1,5 +1,6 @@
 import type { DocumentContext } from '@nimbalyst/runtime/ai/server/types';
 import { mergeClaimedRun, selectCoalescibleRun } from './coalesceQueuedPrompts';
+import type { SendMessageHandler } from './MessageStreamingHandler';
 
 /**
  * The per-session "a queued-prompt chain is running" guard, as an ownership lease.
@@ -47,6 +48,16 @@ export class SessionProcessingGuard extends Set<string> {
     return this.delete(sessionId);
   }
 
+  /** Clear the busy flag for FIFO continuation and keep the lease until settlement. */
+  releaseForSettlement(sessionId: string, token: symbol): (() => boolean) | undefined {
+    if (this.owners.get(sessionId) !== token || !super.delete(sessionId)) return;
+    return () => {
+      if (this.owners.get(sessionId) !== token) return false;
+      this.owners.delete(sessionId);
+      return true;
+    };
+  }
+
   /**
    * Unconditional release, used by the authoritative cancel/interrupt paths.
    * Clearing the owner is what makes the displaced dispatch's later
@@ -89,17 +100,16 @@ interface DispatchClaimedQueuedPromptOptions {
   ) => Promise<void>;
   logError: (message: string, error: unknown) => void;
   onAfterSettled?: () => Promise<void>;
-  onChainSettled?: (payload: { sessionId: string; workspacePath: string; source: string }) => Promise<void>;
+  onChainSettled?: (payload: {
+    sessionId: string;
+    workspacePath: string;
+    source: string;
+    queuedPromptId?: string;
+  }) => Promise<void>;
   onPromptClaimed: (payload: { sessionId: string; promptId: string }) => void;
   processingSet: SessionProcessingGuard;
   queueStore: QueuedPromptStoreLike;
-  sendMessageHandler: (
-    event: Electron.IpcMainInvokeEvent,
-    message: string,
-    documentContext?: DocumentContext,
-    sessionId?: string,
-    workspacePath?: string,
-  ) => Promise<{ content: string }>;
+  sendMessageHandler: SendMessageHandler;
   sessionId: string;
   source: string;
   startSession: (options: { sessionId: string; workspacePath: string }) => Promise<void>;
@@ -160,17 +170,21 @@ export async function dispatchClaimedQueuedPrompt(
   } as DocumentContext;
 
   setImmediate(async () => {
+    let completedPromptId: string | undefined;
     try {
       const mockEvent = {
         sender: targetWindow.webContents,
         senderFrame: targetWindow.webContents.mainFrame,
       } as Electron.IpcMainInvokeEvent;
 
-      await sendMessageHandler(mockEvent, claimed.prompt, docContext, sessionId, workspacePath);
+      await sendMessageHandler(mockEvent, claimed.prompt, docContext, sessionId, workspacePath, (promptId) => {
+        if (settleIds.length === 1 && promptId === claimed.id) completedPromptId = promptId;
+      });
       for (const promptId of settleIds) {
         await queueStore.complete(promptId);
       }
     } catch (queueError) {
+      completedPromptId = undefined;
       logError(`[AIService] Failed to process queued prompt ${claimed.id}:`, queueError);
       for (const promptId of settleIds) {
         await queueStore.fail(
@@ -183,15 +197,16 @@ export async function dispatchClaimedQueuedPrompt(
       // displaced it, the priority prompt that replaced it is still running and
       // releasing here would let the FIFO continuation start a second turn
       // underneath it (#1018).
-      const released = processingSet.releaseIfOwner(sessionId, guardToken);
+      const finishSettlement = processingSet.releaseForSettlement(sessionId, guardToken);
       // A replacement dispatch owns continuation and settlement as well as
       // the guard. A displaced turn must not report the child finished.
-      if (!released && processingSet.has(sessionId)) return;
+      if (!finishSettlement && processingSet.has(sessionId)) return;
       // NIM-7428: the turn ended by waking the session with background-task
       // results. That wake turn's own completion continues the queue, ends the
       // session and reports to the parent; doing it here would end a running
       // session, or send a prompt that aborts the wake and drops its results.
       if (isLeadTurnPending?.()) {
+        finishSettlement?.();
         logInfo?.(`[AIService] ${source} finally: session ${sessionId} woke for background results; its wake turn owns the queue`);
         return;
       }
@@ -209,9 +224,13 @@ export async function dispatchClaimedQueuedPrompt(
       // The inner sendMessage's completion handler deferred endSession because
       // processingSet still contained this session (we hadn't reached this
       // delete yet), so nobody has marked the session idle. Do it now.
+      const ownsSettlement = finishSettlement?.();
       if (!processingSet.has(sessionId) && onChainSettled) {
         try {
-          await onChainSettled({ sessionId, workspacePath, source });
+          await onChainSettled({
+            sessionId, workspacePath, source,
+            ...(ownsSettlement && completedPromptId ? { queuedPromptId: completedPromptId } : {}),
+          });
         } catch (settledErr) {
           logError(`[AIService] ${source} finally: chain-settled hook failed:`, settledErr);
         }

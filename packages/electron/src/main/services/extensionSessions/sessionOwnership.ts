@@ -16,6 +16,8 @@ import type { SessionOwner } from '@nimbalyst/extension-sdk';
 export const SESSION_OWNER_KEY = 'sessionOwner';
 export const OWNER_METADATA_KEY = 'ownerMetadata';
 export const SESSION_DIRECTIVE_KEY = 'sessionDirective';
+/** The AWM claim-only gate (extensionSessionsService); written and lifted only by the host. */
+export const CLAIM_ONLY_KEY = 'awmClaimOnly';
 
 /**
  * The owner-bag write. Ordinary metadata writes (`updateMetadata`) drop the
@@ -85,7 +87,10 @@ export function inheritedOwnership(spawnerMetadata: unknown): Record<string, unk
  * only by the owning extension's broker (OWNER_METADATA_MERGE_SQL).
  */
 export function stripOwnerControlledMetadata<T extends Record<string, unknown> | undefined>(metadata: T): T {
-  if (!metadata || (!(SESSION_OWNER_KEY in metadata) && !(OWNER_METADATA_KEY in metadata))) return metadata;
-  const { [SESSION_OWNER_KEY]: _owner, [OWNER_METADATA_KEY]: _bag, ...rest } = metadata as Record<string, unknown>;
+  if (!metadata || (!(SESSION_OWNER_KEY in metadata) && !(OWNER_METADATA_KEY in metadata) && !(CLAIM_ONLY_KEY in metadata))) {
+    return metadata;
+  }
+  const { [SESSION_OWNER_KEY]: _owner, [OWNER_METADATA_KEY]: _bag, [CLAIM_ONLY_KEY]: _gate, ...rest } =
+    metadata as Record<string, unknown>;
   return rest as T;
 }

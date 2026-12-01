@@ -17,7 +17,12 @@ vi.mock('../../../database/PGLiteDatabaseWorker', () => ({ database: { query: (.
 const dispatchMetaAgentTool = vi.fn();
 vi.mock('../../../mcp/metaAgentServer', () => ({ dispatchMetaAgentTool: (...a: unknown[]) => dispatchMetaAgentTool(...a) }));
 vi.mock('../../session/broadcastSessionCreated', () => ({ broadcastSessionCreated: vi.fn() }));
-let stateListener: ((event: { type: string; sessionId: string }) => void) | null = null;
+const CLAIM_ALIAS = 'mcp__nimbalyst-backlog__backlog_claim_if_status';
+vi.mock('../../../extensions/awmClaimReceipts', () => ({
+  AWM_EXTENSION_ID: 'com.marius.awm',
+  claimToolNamesFor: vi.fn(() => [CLAIM_ALIAS]),
+}));
+let stateListener: ((event: { type: string; sessionId: string }, queuedPromptId?: string) => void) | null = null;
 vi.mock('@nimbalyst/runtime/ai/server/SessionStateManager', () => ({
   getSessionStateManager: () => ({
     subscribe: (fn: typeof stateListener) => {
@@ -32,14 +37,18 @@ vi.mock('@nimbalyst/runtime/ai/server/SessionStateManager', () => ({
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import {
   OWNED_SESSIONS_SQL,
+  _forgetClaimOnlyGates,
   dispatchExtensionSessionsOp,
+  restoreClaimOnlyGates,
   setOwnedSessionEventSink,
   startExtensionSessionService,
   summarizeOwnedUsage,
 } from '../extensionSessionsService';
-import { OWNER_METADATA_MERGE_SQL, isParentNotificationSuppressed, stripOwnerControlledMetadata } from '../sessionOwnership';
-import { translateAndBind } from '../../../database/sqlite/dialectTranslator';
+import { OWNER_METADATA_MERGE_SQL, isParentNotificationSuppressed, stripOwnerControlledMetadata } from '../sessionOwnership';import { translateAndBind } from '../../../database/sqlite/dialectTranslator';
 import { issueSessionWakeGrant } from '../sessionWakeGrants';
+import { dispatchClaimedQueuedPrompt, SessionProcessingGuard } from '../../ai/queuedPromptDispatcher';
+import type { SendMessageHandler } from '../../ai/MessageStreamingHandler';
+import { claimOnlyPreToolDecision } from '@nimbalyst/runtime/ai/server/permissions/claimOnlyGate';
 
 const WS = '/ws/project';
 const ME = 'com.example.owner';
@@ -62,7 +71,10 @@ beforeEach(() => {
   sessions.set('theirs-ws', { id: 'theirs-ws', workspacePath: WS, sessionType: 'workstream', metadata: owner('com.other') });
   sessions.set('plain', { id: 'plain', workspacePath: WS, sessionType: 'session', metadata: {} });
   sessions.set('mine-elsewhere', { id: 'mine-elsewhere', workspacePath: '/ws/other', metadata: owner(ME) });
+  dbQuery.mockResolvedValueOnce({ rows: [] });
   startExtensionSessionService(queue);
+  // Start restores claim-only gates with one read; the tests below count their own queries.
+  dbQuery.mockClear();
 });
 
 describe('extension session broker scoping', () => {
@@ -340,6 +352,90 @@ describe('extension session broker scoping', () => {
 });
 
 describe('owned session settle delivery', () => {
+  it('attributes only confirmed execution during out-of-order settlement and session reuse', async () => {
+    const { SessionStateManager } = await vi.importActual<
+      typeof import('@nimbalyst/runtime/ai/server/SessionStateManager')
+    >('@nimbalyst/runtime/ai/server/SessionStateManager');
+    const stateManager = new SessionStateManager();
+    const unsubscribe = stateManager.subscribe(stateListener!, { includeCompletionReceipt: true });
+    const legacyListener = vi.fn();
+    const unsubscribeLegacy = stateManager.subscribe(legacyListener);
+    const sessionId = 'reused';
+    sessions.set(sessionId, { ...sessions.get('mine'), id: sessionId });
+    const emit = vi.fn();
+    const processingSet = new SessionProcessingGuard();
+    const queueStore = {
+      listPending: vi.fn(async () => []),
+      claim: vi.fn(async () => null),
+      complete: vi.fn(async () => {}),
+      fail: vi.fn(async () => {}),
+    };
+    let resumeOldDrain!: () => void;
+    const oldDrain = new Promise<void>((resolve) => { resumeOldDrain = resolve; });
+    const onChainSettled = vi.fn(async (settle: { sessionId: string; queuedPromptId?: string }) => {
+      await stateManager.endSession(settle.sessionId, settle.queuedPromptId);
+    });
+    const sendMessageHandler: SendMessageHandler = async (_event, message, context, _id, _path, confirm) => {
+      if (message !== 'skipped' && context && 'queuedPromptId' in context && typeof context.queuedPromptId === 'string') {
+        confirm?.(context.queuedPromptId);
+      }
+      return { content: '' };
+    };
+    const dispatch = (id: string) => dispatchClaimedQueuedPrompt({
+      claimed: { id, prompt: id },
+      continueQueuedPromptChain: async (_id, _path, _window, source) => {
+        if (source === 'old finally') await oldDrain;
+      },
+      logError: vi.fn(),
+      onChainSettled,
+      onPromptClaimed: () => {},
+      processingSet,
+      queueStore,
+      sendMessageHandler,
+      sessionId,
+      source: id,
+      startSession: (options) => stateManager.startSession(options),
+      targetWindow: { webContents: { mainFrame: {} } } as Electron.BrowserWindow,
+      workspacePath: WS,
+    });
+
+    vi.useFakeTimers();
+    dbQuery.mockReset().mockResolvedValue({ rows: [{ count: '0' }] });
+    setOwnedSessionEventSink({ hasListeners: () => true, emit });
+    try {
+      await dispatch('old');
+      await vi.runAllTimersAsync();
+      expect(emit).not.toHaveBeenCalled();
+
+      await dispatch('new');
+      await vi.runAllTimersAsync();
+      expect(emit).toHaveBeenCalledExactlyOnceWith(ME, WS, expect.objectContaining({
+        sessionId, outcome: 'completed', queuedPromptId: 'new',
+      }));
+      expect(legacyListener).toHaveBeenLastCalledWith({
+        type: 'session:completed', sessionId, timestamp: expect.any(Date), workspacePath: WS,
+      });
+
+      resumeOldDrain();
+      await vi.runAllTimersAsync();
+      expect(onChainSettled.mock.calls[1][0]).toMatchObject({ source: 'old' });
+      expect(onChainSettled.mock.calls[1][0]).not.toHaveProperty('queuedPromptId');
+      expect(emit).toHaveBeenCalledTimes(1);
+
+      await dispatch('skipped');
+      await vi.runAllTimersAsync();
+      expect(emit).toHaveBeenCalledTimes(2);
+      expect(emit.mock.calls[1][2]).toMatchObject({ sessionId, outcome: 'completed' });
+      expect(emit.mock.calls[1][2]).not.toHaveProperty('queuedPromptId');
+    } finally {
+      unsubscribe();
+      unsubscribeLegacy();
+      setOwnedSessionEventSink(null);
+      dbQuery.mockReset();
+      vi.useRealTimers();
+    }
+  });
+
   it('exposes the coordinator in owned session status', async () => {
     sessions.set('mine', { ...sessions.get('mine'), coordinatorSessionId: 'coordinator' });
     dbQuery.mockResolvedValueOnce({ rows: [{ status: 'idle', queued: '0' }] });
@@ -402,6 +498,151 @@ describe('owned session settle delivery', () => {
       },
     });
     setOwnedSessionEventSink(null);
+  });
+});
+
+describe('AWM claim-only turns', () => {
+  const AWM = { extensionId: 'com.marius.awm', workspacePath: WS };
+  const args = { key: 'AIF-9', status: 'in_progress', owner: 'me', ifStatus: ['next'] };
+  const request = (sessionId: string) => ({ sessionId, tool: CLAIM_ALIAS, args, prompt: 'Claim AIF-9.' });
+  const send = (body: Record<string, unknown>, at = AWM) => dispatchExtensionSessionsOp(at, 'sendClaimOnlyPrompt', body);
+  const denied = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' } };
+  const writers = { writer: 'claude-code', 'writer-busy': 'claude-code', 'writer-lost': 'claude-code', 'writer-noid': 'claude-code',
+    'writer-early': 'claude-code', ordinary: 'claude-code', 'codex-writer': 'openai-codex' };
+  type Query = (sql: string, binds?: unknown[]) => Promise<{ rows: any[] }>;
+
+  async function exerciseClaimOnly(query: Query) {
+    for (const [id, provider] of Object.entries(writers)) {
+      const metadata = owner(AWM.extensionId, 'awm-run-abcdef12');
+      sessions.set(id, { id, workspacePath: WS, sessionType: 'session', provider, metadata });
+      await query(`INSERT INTO ai_sessions (id, status, metadata) VALUES ($1, 'idle', $2::jsonb)`, [id, JSON.stringify(metadata)]);
+    }
+    await query("INSERT INTO queued_prompts (id, session_id, status) VALUES ('p0', 'writer-busy', 'pending')");
+    dbQuery.mockReset().mockImplementation(query);
+    const stored = async (id: string) => {
+      const { rows } = await query('SELECT metadata FROM ai_sessions WHERE id = $1', [id]);
+      const value = rows[0].metadata;
+      return (typeof value === 'string' ? JSON.parse(value) : value).awmClaimOnly;
+    };
+    const reads = () => dbQuery.mock.calls.length + vi.mocked(AISessionsRepository.get).mock.calls.length;
+    _forgetClaimOnlyGates();
+    await restoreClaimOnlyGates();
+
+    // Refusals leave no gate and queue nothing.
+    await expect(send({ ...request('writer') }, scope)).rejects.toThrow(/limited to AWM/);
+    await expect(send(request('codex-writer'))).rejects.toThrow(/openai-codex cannot enforce/);
+    await expect(send({ ...request('writer'), tool: 'mcp__nimbalyst-backlog__backlog_set_status' })).rejects.toThrow(/not a conditional claim tool/);
+    await expect(send({ ...request('writer'), args: [args] })).rejects.toThrow(/plain object/);
+    await expect(send(request('writer-busy'))).rejects.toThrow(/not idle/);
+    expect(queue.queuePromptForSession).not.toHaveBeenCalled();
+    for (const id of ['writer', 'writer-busy', 'codex-writer']) expect(await stored(id)).toBeUndefined();
+
+    // Concurrent starts: one request acquires the gate and queues; the other is refused.
+    const raced = await Promise.allSettled([send(request('writer')), send({ ...request('writer'), prompt: 'Claim again.' })]);
+    expect(raced.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(String((raced.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason)).toMatch(/already in a claim-only/);
+    expect(queue.queuePromptForSession).toHaveBeenCalledTimes(1);
+    expect(await stored('writer')).toEqual({ tool: CLAIM_ALIAS, argsJson: JSON.stringify({
+      ifStatus: ['next'], key: 'AIF-9', owner: 'me', status: 'in_progress' }), requestId: expect.any(String), queuedPromptId: 'q-1' });
+
+    // A failed or id-less enqueue is ambiguous: the gate stays.
+    queue.queuePromptForSession.mockRejectedValueOnce(new Error('ipc lost'));
+    await expect(send(request('writer-lost'))).rejects.toThrow(/gate stays/);
+    queue.queuePromptForSession.mockResolvedValueOnce({ id: '' } as any);
+    await expect(send(request('writer-noid'))).rejects.toThrow(/gate stays/);
+    for (const id of ['writer-lost', 'writer-noid']) expect(await stored(id)).toMatchObject({ tool: CLAIM_ALIAS });
+    // A claim turn that settles before its id is recorded is still lifted by that exact settle.
+    queue.queuePromptForSession.mockImplementationOnce(async () => {
+      stateListener!({ type: 'session:started', sessionId: 'writer-early' });
+      stateListener!({ type: 'session:completed', sessionId: 'writer-early' }, 'q-early');
+      await new Promise((r) => setTimeout(r, 0));
+      return { id: 'q-early', prompt: 'p', createdAt: 1 };
+    });
+    await expect(send(request('writer-early'))).resolves.toEqual({ queuedPromptId: 'q-early' });
+    expect(await stored('writer-early')).toBeUndefined();
+
+    // A host restart restores the active gates; then the per-tool check reads no DB row.
+    _forgetClaimOnlyGates();
+    await restoreClaimOnlyGates();
+    const before = reads();
+    const reordered = { ifStatus: ['next'], owner: 'me', status: 'in_progress', key: 'AIF-9' };
+    await expect(claimOnlyPreToolDecision('writer', CLAIM_ALIAS, reordered)).resolves.toBeNull();
+    await expect(claimOnlyPreToolDecision('ordinary', 'Edit', {})).resolves.toBeNull();
+    for (const [tool, input] of [
+      ['Edit', { file_path: '/ws/project/a.ts', old_string: 'a', new_string: 'b' }],
+      ['Write', { file_path: '/ws/project/a.ts', content: 'x' }],
+      ['Bash', { command: 'git commit -am x' }],
+      ['Task', { prompt: 'edit a.ts' }],
+      ['mcp__nimbalyst-backlog__backlog_set_status', args],
+      [CLAIM_ALIAS, { ...args, ifStatus: ['next', 'todo'] }],
+      [CLAIM_ALIAS, { ...args, extra: true }],
+    ] as const) {
+      await expect(claimOnlyPreToolDecision('writer', tool, input), tool).resolves.toMatchObject(denied);
+    }
+    await expect(claimOnlyPreToolDecision('writer-lost', 'Edit', {})).resolves.toMatchObject(denied);
+    expect(reads()).toBe(before);
+    // An ordinary prompt cannot slip into the claim turn; the gate is not renderer-writable.
+    await expect(dispatchExtensionSessionsOp(AWM, 'sendPrompt', { sessionId: 'writer', prompt: 'edit now' })).rejects.toThrow(/claim-only/);
+    expect(stripOwnerControlledMetadata({ awmClaimOnly: null, phase: 'x' })).toEqual({ phase: 'x' });
+
+    // Only the settle of the exact queued claim prompt lifts the gate, before the owner hears it.
+    const gated: Array<Promise<boolean>> = [];
+    const emit = vi.fn(() => { gated.push(stored('writer').then((g) => g !== undefined)); });
+    setOwnedSessionEventSink({ hasListeners: () => true, emit });
+    const settle = async (type: string, queuedPromptId?: string) => {
+      const n = emit.mock.calls.length;
+      stateListener!({ type: 'session:started', sessionId: 'writer' });
+      stateListener!({ type, sessionId: 'writer' }, queuedPromptId);
+      await vi.waitFor(() => expect(emit.mock.calls.length).toBe(n + 1));
+    };
+    await settle('session:waiting', 'q-1');
+    await settle('session:error', 'q-other');
+    await settle('session:completed');
+    expect(await stored('writer')).toBeDefined();
+    await expect(claimOnlyPreToolDecision('writer', 'Edit', {})).resolves.toMatchObject(denied);
+    await settle('session:completed', 'q-1');
+    expect(await Promise.all(gated)).toEqual([true, true, true, false]);
+    await expect(claimOnlyPreToolDecision('writer', 'Edit', {})).resolves.toBeNull();
+    expect(await stored('writer-lost')).toBeDefined();
+  }
+
+  afterEach(() => {
+    setOwnedSessionEventSink(null);
+    dbQuery.mockReset();
+    _forgetClaimOnlyGates();
+    for (const id of Object.keys(writers)) sessions.delete(id);
+  });
+
+  it('gates one claim turn atomically and lifts it only on its exact settle, on PGLite', async () => {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const dir = mkdtempSync(join(tmpdir(), 'claim-only-'));
+    const pglite = new PGlite({ dataDir: dir });
+    try {
+      await pglite.query('CREATE TABLE ai_sessions (id TEXT PRIMARY KEY, status TEXT, metadata JSONB)');
+      await pglite.query('CREATE TABLE queued_prompts (id TEXT, session_id TEXT, status TEXT)');
+      await exerciseClaimOnly((sql, binds) => pglite.query(sql, binds) as Promise<{ rows: any[] }>);
+    } finally {
+      await pglite.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('gates one claim turn atomically and lifts it only on its exact settle, on SQLite', async () => {
+    const Database = (await import('better-sqlite3')).default;
+    const db = new Database(':memory:');
+    try {
+      db.exec('CREATE TABLE ai_sessions (id TEXT PRIMARY KEY, status TEXT, metadata TEXT)');
+      db.exec('CREATE TABLE queued_prompts (id TEXT, session_id TEXT, status TEXT)');
+      await exerciseClaimOnly(async (statement, params = []) => {
+        const { sql, binds } = translateAndBind(statement, params);
+        const prepared = db.prepare(sql);
+        if (prepared.reader) return { rows: prepared.all(binds) as any[] };
+        prepared.run(binds);
+        return { rows: [] };
+      });
+    } finally {
+      db.close();
+    }
   });
 });
 

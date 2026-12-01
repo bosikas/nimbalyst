@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, nativeImage, nativeTheme, session, shell } from 'electron';
+import { captureInstalledBuildAtStartup } from './extensions/installedBuildKey';
 import {
     parseTrackerDeepLink,
     type TrackerDeepLinkTarget,
@@ -363,6 +364,8 @@ setAuthCallbackSuccessHandler(async () => {
     logger.main.error('[AuthCallback] Failed to reinitialize sync after auth:', error);
   }
 });
+
+captureInstalledBuildAtStartup();
 
 // Register before any startup path can create a partition session. Browsed web
 // content stays microphone-denied even after Voice Mode receives an OS grant.

@@ -19,6 +19,16 @@ afterEach(() => {
 });
 
 describe('ExtensionPlatformServiceImpl comment UI external', () => {
+  it('retains the running Archive module’s nonce probe after normalization', async () => {
+    const probeTreeHold = vi.fn(async (workspacePath, nonce) => ({ workspacePath, nonce }));
+    vi.stubGlobal('importShim', Object.assign(vi.fn(async () => ({ probeTreeHold })), { addImportMap: vi.fn() }));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:archive');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    Object.assign(window, { electronAPI: { invoke: async () => '' } });
+    const platform: ExtensionPlatformServiceImpl = Object.create(ExtensionPlatformServiceImpl.prototype);
+    const loaded = await platform.loadModule('/archive.js');
+    expect(await loaded.probeTreeHold?.('/project', 'nonce')).toEqual({ workspacePath: '/project', nonce: 'nonce' });
+  });
   it('registers and links every comment UI export through the host import map', async () => {
     const moduleSources = new Map<string, string>();
     let nextModuleId = 0;

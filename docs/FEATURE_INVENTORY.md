@@ -471,6 +471,7 @@ Companion app; pairs with a desktop over encrypted sync. Voice mode is not inclu
 - Tracker importer contribution (`trackerImporters`) — external-source importers backed by a backend module
 - Extension-driven AI sessions (`ai-sessions` permission): a backend module can create sessions with a system-prompt directive (agent providers only), queue prompts, read status, results, and token usage, and receive settle events for the sessions it owns and their descendants; panels can embed a session transcript with its composer and set a gutter badge, including from the backend while the panel is closed
 - Extension watch callbacks: an agent calling a backend tool with `grantsSessionWake` grants that extension one queued callback to that session through `sessions.wake`, without session ownership or read access. Tokens can be revoked, expire after 24 hours or app restart, and require `ai-sessions`; extensions provide their own monitoring while active
+- AWM’s permissioned backend can challenge the active Archive renderer and backend and request a workspace or owned-run inventory of callbacks, leases and operations. The host requires fresh responses from Runtime and PR Review before reporting complete coverage.
 - Extension hot reload
 - Extension developer kit with scaffolding
 - Extension marketplace (alpha)

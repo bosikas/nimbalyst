@@ -32,6 +32,11 @@ function makeIpcRenderer() {
 }
 
 describe('createIpcSubscriber', () => {
+  it('keeps the Archive challenge private to the preload handler', () => {
+    const renderer = makeIpcRenderer();
+    expect(() => createIpcSubscriber(renderer)('extension:probe-archive', () => {})).toThrow(/Reserved/);
+    expect(renderer.listenerCount('extension:probe-archive')).toBe(0);
+  });
   it('removes the listener via the returned unsubscribe, even though the callback re-proxies on every crossing', () => {
     const ipcRenderer = makeIpcRenderer();
     const on = createIpcSubscriber(ipcRenderer as any);

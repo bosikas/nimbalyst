@@ -34,6 +34,7 @@ import { selectFileForExtensionTest } from './extensionTestOpenFile';
 
 // Track workspace path for MCP tool registration
 let currentWorkspacePath: string | null = null;
+let archiveProbeInitialized = false;
 
 // Track if screenshot IPC listener is set up
 let screenshotListenerSetup = false;
@@ -596,6 +597,19 @@ export function setExtensionWorkspacePath(workspacePath: string | null): void {
  * involves file system operations.
  */
 export async function registerExtensionSystem(): Promise<void> {
+  // Claim the isolated preload listener before any third-party module loads.
+  if (!archiveProbeInitialized && (window as any).electronAPI?.installArchiveProbe) {
+    (window as any).electronAPI.installArchiveProbe(async (workspacePath: string, nonce: string) => {
+      const loader = getExtensionLoader();
+      const archive = loader.getExtension('com.marius.sessionarchive');
+      const probe = archive?.module.probeTreeHold;
+      if (currentWorkspacePath !== workspacePath || !archive?.enabled || archive.manifest.version !== '0.19.0' || !probe) return null;
+      const answer = await probe(workspacePath, nonce);
+      return currentWorkspacePath === workspacePath && loader.getExtension('com.marius.sessionarchive') === archive && archive.enabled
+        ? answer : null;
+    });
+    archiveProbeInitialized = true;
+  }
   // Set up the platform service
   const service = ExtensionPlatformServiceImpl.getInstance();
   setExtensionPlatformService(service);

@@ -76,6 +76,7 @@ import type {
 } from './extensionBackendRpc';
 import { serializeError } from './extensionBackendRpc';
 import { dispatchBrokerMethod } from './extensionBrokerDispatch';
+import { getExtensionEnabled } from '../utils/store';
 import { installExtensionHostWiring } from './extensionHostWiring';
 
 /**
@@ -1357,7 +1358,25 @@ export class PrivilegedExtensionHost extends EventEmitter {
           method,
         });
       }
-      const result = await dispatchBrokerMethod(method, payload, ctx);
+      const observed = new Map<string, { extensionId: string; runtime: ManagedRuntime }>();
+      const result = await dispatchBrokerMethod(method, payload, ctx, async (extensionId, moduleId, challenge) => {
+        const key = moduleKey(extensionId, moduleId, ctx.workspacePath);
+        const peer = this.modules.get(key);
+        if (!getExtensionEnabled(extensionId) || !peer?.runtime || peer.state.status !== 'running' ||
+            (observed.has(key) && observed.get(key)!.runtime !== peer.runtime)) throw new Error('Observation authority unavailable');
+        observed.set(key, {extensionId, runtime: peer.runtime});
+        const archive = extensionId === 'com.marius.sessionarchive';
+        return this.request({extensionId, moduleId, workspacePath: ctx.workspacePath,
+          method: archive ? 'tree_hold_v1' : 'observeAwmResources', params: challenge,
+          requiredPermission: archive ? 'mcp-server-register' : 'ai-sessions', timeoutMs: 4500,
+          ...(archive ? {callContext: {caller: 'panel', workspacePath: ctx.workspacePath, sessionId: null, sessionOwner: null}} : {})});
+      });
+      for (const [key, before] of observed) {
+        const current = this.modules.get(key);
+        if (!getExtensionEnabled(before.extensionId) || current?.state.status !== 'running' || current.runtime !== before.runtime) {
+          throw new Error('Observation authority changed');
+        }
+      }
       managed.runtime?.send({
         kind: 'broker-response',
         requestId,

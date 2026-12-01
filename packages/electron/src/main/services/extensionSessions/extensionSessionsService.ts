@@ -18,7 +18,7 @@ import { sessionPolicyPatch } from '@nimbalyst/runtime/ai/sessionPolicy';
 import { resolve } from 'node:path';
 import { snapshotSessionInstructions } from '../sessionInstructions';
 import { createWorktreeStore } from '../WorktreeStore';
-import { consumeSessionWakeGrant, revokeSessionWakeGrant } from './sessionWakeGrants';
+import { deliverSessionWake, revokeSessionWakeGrant } from './sessionWakeGrants';
 import type {
   CreateOwnedSessionOptions,
   CreateOwnedWorkstreamOptions,
@@ -39,12 +39,15 @@ import { EFFORT_LEVELS, clampEffortLevel } from '@nimbalyst/runtime/ai/server/ef
 import { providerAppliesSessionDirective } from '@nimbalyst/runtime/ai/server/agentCapabilities';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { getSessionStateManager } from '@nimbalyst/runtime/ai/server/SessionStateManager';
+import { canonicalJson, setClaimOnlyGateLoader, type ClaimOnlyGate } from '@nimbalyst/runtime/ai/server/permissions/claimOnlyGate';
+import { AWM_EXTENSION_ID, claimToolNamesFor } from '../../extensions/awmClaimReceipts';
 import { database } from '../../database/PGLiteDatabaseWorker';
 import { dispatchMetaAgentTool } from '../../mcp/metaAgentServer';
 import { sameWorkspaceIdentity } from '../../utils/workspaceIdentity';
 import { toMillis } from '../../utils/timestampUtils';
 import { broadcastSessionCreated } from '../session/broadcastSessionCreated';
 import {
+  CLAIM_ONLY_KEY,
   OWNER_METADATA_KEY,
   OWNER_METADATA_MERGE_SQL,
   SESSION_DIRECTIVE_KEY,
@@ -94,8 +97,10 @@ export function setOwnedSessionEventSink(next: OwnedSessionEventSink | null): vo
  */
 export function startExtensionSessionService(nextQueue: ExtensionSessionsQueue): void {
   queue = nextQueue;
+  setClaimOnlyGateLoader(loadClaimOnlyGate);
+  void restoreClaimOnlyGates();
   unsubscribeSettles?.();
-  unsubscribeSettles = getSessionStateManager().subscribe((event) => {
+  unsubscribeSettles = getSessionStateManager().subscribe((event, queuedPromptId) => {
     if (event.type === 'session:started' || event.type === 'session:streaming') {
       lastSettle.delete(event.sessionId);
       return;
@@ -109,8 +114,8 @@ export function startExtensionSessionService(nextQueue: ExtensionSessionsQueue):
     const previous = lastSettle.get(event.sessionId);
     if (previous === outcome || (previous === 'error' && outcome === 'completed')) return;
     lastSettle.set(event.sessionId, outcome);
-    void deliverSettle(event.sessionId, outcome);
-  });
+    void deliverSettle(event.sessionId, outcome, queuedPromptId);
+  }, { includeCompletionReceipt: true });
 }
 
 /** Last settle outcome per session since it last started running. Bounded by live sessions. */
@@ -123,7 +128,14 @@ const SETTLE_OUTCOMES = {
   'session:interrupted': 'interrupted',
 } as const satisfies Record<string, OwnedSessionSettleOutcome>;
 
-async function deliverSettle(sessionId: string, outcome: OwnedSessionSettleOutcome): Promise<void> {
+async function deliverSettle(
+  sessionId: string,
+  outcome: OwnedSessionSettleOutcome,
+  queuedPromptId?: string,
+): Promise<void> {
+  // The claim turn has ended: lift its gate before the owner hears the settle,
+  // so the owner's next prompt runs as an ordinary turn.
+  if (outcome !== 'waiting') await releaseClaimOnlyGate(sessionId, queuedPromptId);
   if (!sink?.hasListeners()) return;
   try {
     const session = await AISessionsRepository.get(sessionId);
@@ -134,6 +146,7 @@ async function deliverSettle(sessionId: string, outcome: OwnedSessionSettleOutco
     if (outcome === 'completed' && (await countPendingPrompts(sessionId)) > 0) return;
     sink?.emit(owner.extensionId, session.workspacePath, {
       sessionId,
+      ...(queuedPromptId ? { queuedPromptId } : {}),
       ownerKey: owner.key,
       outcome,
       createdBySessionId: session.createdBySessionId ?? null,
@@ -172,12 +185,13 @@ export async function dispatchExtensionSessionsOp(
   switch (op) {
     case 'wake': {
       const prompt = requireString(args, 'prompt').trim();
-      const sessionId = consumeSessionWakeGrant(scope, requireString(args, 'token'));
-      const session = await AISessionsRepository.get(sessionId);
-      if (!session || !sameWorkspaceIdentity(session.workspacePath, scope.workspacePath) || session.sessionType === 'workstream' || session.isArchived) {
-        throw new Error('Wake target is unavailable in this workspace');
-      }
-      return enqueue(sessionId, session.worktreePath || session.workspacePath || scope.workspacePath, prompt);
+      return deliverSessionWake(scope, requireString(args, 'token'), async sessionId => {
+        const session = await AISessionsRepository.get(sessionId);
+        if (!session || !sameWorkspaceIdentity(session.workspacePath, scope.workspacePath) || session.sessionType === 'workstream' || session.isArchived) {
+          throw new Error('Wake target is unavailable in this workspace');
+        }
+        return enqueue(sessionId, session.worktreePath || session.workspacePath || scope.workspacePath, prompt);
+      });
     }
     case 'revokeWake':
       revokeSessionWakeGrant(scope, requireString(args, 'token'));
@@ -188,6 +202,8 @@ export async function dispatchExtensionSessionsOp(
       return createOwnedWorkstream(scope, args as unknown as CreateOwnedWorkstreamOptions);
     case 'sendPrompt':
       return sendPrompt(scope, requireString(args, 'sessionId'), requireString(args, 'prompt'));
+    case 'sendClaimOnlyPrompt':
+      return sendClaimOnlyPrompt(scope, requireString(args, 'sessionId'), args);
     case 'setAutoArchive':
       return setAutoArchive(scope, requireString(args, 'sessionId'), args.minutes);
     case 'getStatus':
@@ -366,7 +382,154 @@ async function enqueue(sessionId: string, workspacePath: string, prompt: string)
 async function sendPrompt(scope: ExtensionSessionScope, sessionId: string, prompt: string) {
   const { session } = await requireOwned(scope, sessionId);
   if (session.sessionType === 'workstream') throw new Error(`${sessionId} is a workstream container`);
+  if (gates.has(sessionId) || session.metadata?.[CLAIM_ONLY_KEY] != null) throw new Error(`${sessionId} is in a claim-only turn`);
   return enqueue(sessionId, session.worktreePath || session.workspacePath || scope.workspacePath, prompt.trim());
+}
+
+// ---------------------------------------------------------------------------
+// Claim-only turns (AWM T4, SPEC 4.1)
+// ---------------------------------------------------------------------------
+
+/** Providers whose turns run the runtime PreToolUse hook that enforces the gate. */
+const CLAIM_ONLY_PROVIDERS = new Set(['claude-code']);
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+
+type StoredGate = { tool: string; argsJson: string; requestId: string; queuedPromptId?: string };
+
+/**
+ * Active gates by session. Normal operation reads only this map, so the
+ * per-tool check and the settle path add no DB read. A restart restores it
+ * from session metadata (restoreClaimOnlyGates); until that has succeeded the
+ * stored row is read per call. A malformed stored gate denies every tool.
+ */
+const gates = new Map<string, StoredGate | 'malformed'>();
+let gatesRestored = false;
+let restoring: Set<string> | null = null;
+/** A claim settle seen before its queued prompt id was recorded: session -> id. */
+const earlySettles = new Map<string, string>();
+
+const CLAIM_ONLY_ACQUIRE_SQL = `UPDATE ai_sessions SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb
+  WHERE id = $2 AND (metadata IS NULL OR metadata->>'${CLAIM_ONLY_KEY}' IS NULL)
+    AND COALESCE(status, 'idle') IN ('idle', 'error', 'interrupted')
+    AND NOT EXISTS (SELECT 1 FROM queued_prompts q WHERE q.session_id = ai_sessions.id AND q.status = 'pending')
+  RETURNING id`;
+const CLAIM_ONLY_RECORD_SQL = `UPDATE ai_sessions SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb
+  WHERE id = $2 AND metadata->'${CLAIM_ONLY_KEY}'->>'requestId' = $3 RETURNING id`;
+const CLAIM_ONLY_RELEASE_SQL = `UPDATE ai_sessions SET metadata = metadata - '${CLAIM_ONLY_KEY}'
+  WHERE id = $1 AND metadata->'${CLAIM_ONLY_KEY}'->>'queuedPromptId' = $2 RETURNING id`;
+const CLAIM_ONLY_ACTIVE_SQL = `SELECT id, metadata FROM ai_sessions WHERE metadata->>'${CLAIM_ONLY_KEY}' IS NOT NULL`;
+
+function parseGate(raw: unknown): StoredGate | 'malformed' | null {
+  if (raw == null) return null;
+  if (!isPlainObject(raw) || typeof raw.tool !== 'string' || typeof raw.argsJson !== 'string' ||
+      typeof raw.requestId !== 'string' || (raw.queuedPromptId !== undefined && typeof raw.queuedPromptId !== 'string')) {
+    return 'malformed';
+  }
+  return { tool: raw.tool, argsJson: raw.argsJson, requestId: raw.requestId,
+    ...(raw.queuedPromptId ? { queuedPromptId: raw.queuedPromptId } : {}) };
+}
+
+const metadataOf = (value: unknown) => (typeof value === 'string' ? JSON.parse(value) : value) as Record<string, unknown> | null;
+
+/** Restore active gates from session metadata (host start). On failure the stored row stays authoritative per call. */
+export async function restoreClaimOnlyGates(): Promise<void> {
+  const released = (restoring = new Set());
+  try {
+    const { rows } = await database.query<{ id: string; metadata: unknown }>(CLAIM_ONLY_ACTIVE_SQL);
+    for (const row of rows) {
+      const gate = parseGate(metadataOf(row.metadata)?.[CLAIM_ONLY_KEY]);
+      // Gates set or lifted in this process while the read ran are newer than its rows.
+      if (gate && !gates.has(row.id) && !(gate !== 'malformed' && released.has(gate.requestId))) gates.set(row.id, gate);
+    }
+    gatesRestored = true;
+  } catch (error) {
+    console.error('[extensionSessions] claim-only gates not restored; reading them per call:', error);
+  } finally {
+    if (restoring === released) restoring = null;
+  }
+}
+
+async function currentGate(sessionId: string): Promise<StoredGate | 'malformed' | null> {
+  if (gatesRestored) return gates.get(sessionId) ?? null;
+  return parseGate((await AISessionsRepository.get(sessionId))?.metadata?.[CLAIM_ONLY_KEY]);
+}
+
+/** The gate the runtime hook enforces; a malformed gate throws, which denies every tool. */
+async function loadClaimOnlyGate(sessionId: string): Promise<ClaimOnlyGate | null> {
+  const gate = await currentGate(sessionId);
+  if (gate === null) return null;
+  if (gate === 'malformed') throw new Error('Malformed claim-only gate');
+  return { tool: gate.tool, args: JSON.parse(gate.argsJson) };
+}
+
+/**
+ * One prompt to an idle AWM writer under a claim-only gate: until that turn
+ * settles, the session may call only the bound conditional claim alias with
+ * exactly the bound arguments; every edit, command and other tool is denied.
+ * The gate is acquired atomically (idle, nothing queued, no gate) before the
+ * prompt is queued, and lifted only by the settle of that exact queued prompt.
+ * A failed or ambiguous enqueue keeps the gate. Providers without the
+ * enforcing hook are refused.
+ */
+async function sendClaimOnlyPrompt(scope: ExtensionSessionScope, sessionId: string, args: Args) {
+  if (scope.extensionId !== AWM_EXTENSION_ID) throw new Error('Claim-only prompts are limited to AWM');
+  const { session, owner } = await requireOwned(scope, sessionId);
+  if (session.sessionType === 'workstream') throw new Error(`${sessionId} is a workstream container`);
+  if (!CLAIM_ONLY_PROVIDERS.has(String(session.provider))) {
+    throw new Error(`Provider ${session.provider} cannot enforce a claim-only turn`);
+  }
+  const tool = requireString(args, 'tool');
+  const prompt = requireString(args, 'prompt').trim();
+  if (!isPlainObject(args.args)) throw new Error('args must be a plain object');
+  const workspacePath = session.workspacePath || scope.workspacePath;
+  if (!claimToolNamesFor(workspacePath, owner.extensionId).includes(tool)) {
+    throw new Error(`${tool} is not a conditional claim tool this session can call`);
+  }
+  // Arguments are stored as canonical JSON text so no dialect merge rewrites them.
+  const gate: StoredGate = { tool, argsJson: canonicalJson(args.args), requestId: randomUUID() };
+  const acquired = await database.query(CLAIM_ONLY_ACQUIRE_SQL, [JSON.stringify({ [CLAIM_ONLY_KEY]: gate }), sessionId]);
+  if (acquired.rows?.length !== 1) throw new Error(`${sessionId} is not idle or is already in a claim-only turn`);
+  gates.set(sessionId, gate);
+  let queuedPromptId: unknown;
+  try {
+    queuedPromptId = (await enqueue(sessionId, session.worktreePath || workspacePath, prompt)).queuedPromptId;
+  } catch (error) {
+    throw new Error(`Claim prompt enqueue failed; the claim-only gate stays: ${error instanceof Error ? error.message : error}`);
+  }
+  if (typeof queuedPromptId !== 'string' || !queuedPromptId) {
+    throw new Error('Claim prompt has no queued prompt id; the claim-only gate stays');
+  }
+  const bound = { ...gate, queuedPromptId };
+  const recorded = await database.query(CLAIM_ONLY_RECORD_SQL,
+    [JSON.stringify({ [CLAIM_ONLY_KEY]: bound }), sessionId, gate.requestId]);
+  if (recorded.rows?.length !== 1) throw new Error('Claim prompt id was not recorded; the claim-only gate stays');
+  gates.set(sessionId, bound);
+  const early = earlySettles.get(sessionId);
+  earlySettles.delete(sessionId);
+  if (early === queuedPromptId) await releaseClaimOnlyGate(sessionId, early);
+  return { queuedPromptId };
+}
+
+/** Lift a gate only on the settle of its own queued claim prompt. */
+async function releaseClaimOnlyGate(sessionId: string, queuedPromptId?: string): Promise<void> {
+  if (!queuedPromptId) return;
+  try {
+    const gate = await currentGate(sessionId);
+    if (!gate || gate === 'malformed') return;
+    if (!gate.queuedPromptId) {
+      // The turn may settle before its id is recorded; sendClaimOnlyPrompt checks this.
+      earlySettles.set(sessionId, queuedPromptId);
+      return;
+    }
+    if (gate.queuedPromptId !== queuedPromptId) return;
+    await database.query(CLAIM_ONLY_RELEASE_SQL, [sessionId, queuedPromptId]);
+    restoring?.add(gate.requestId);
+    gates.delete(sessionId);
+  } catch (error) {
+    // A gate left in place only denies tools; the owner sees the stuck turn.
+    console.error(`[extensionSessions] claim-only gate release failed for ${sessionId}:`, error);
+  }
 }
 
 async function getStatus(scope: ExtensionSessionScope, sessionId: string): Promise<OwnedSessionStatusResult> {
@@ -626,4 +789,11 @@ function safeParse(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+/** Test-only: forget in-memory gates, as a host restart does. */
+export function _forgetClaimOnlyGates(): void {
+  gates.clear();
+  earlySettles.clear();
+  gatesRestored = false;
 }

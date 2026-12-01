@@ -18,6 +18,7 @@ import { generateToolPattern, buildToolDescription } from './toolPermissionHelpe
 import { getPatternDisplayName } from '../types';
 import type { TrustChecker } from '../providers/ProviderPermissionMixin';
 import { agentToolActivity } from '../agentToolActivity';
+import { claimOnlyPreToolDecision, isClaimOnlyGateInstalled } from './claimOnlyGate';
 import { exitPlanModeDenialReason, type ExitPlanModeResponse } from '../../exitPlanModeDeferral';
 
 /** Identifies one exact tool call so the model's retry can be matched to the approval. */
@@ -260,6 +261,12 @@ export class AgentToolHooks {
       const toolName = input.tool_name;
       const toolInput = input.tool_input;
       if (this.sessionId) agentToolActivity.started(this.sessionId, toolUseID, toolName, toolInput);
+
+      // Claim-only turn: before anything else, only the bound claim call may run.
+      if (this.sessionId && isClaimOnlyGateInstalled()) {
+        const gated = await claimOnlyPreToolDecision(this.sessionId, toolName, toolInput);
+        if (gated) return gated;
+      }
 
       // TeamDelete should be validated by the SDK against active team members.
       // Do not pre-clean teammates here, or TeamDelete will incorrectly succeed.

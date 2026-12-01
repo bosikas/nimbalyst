@@ -69,7 +69,7 @@ import * as path from 'path';
 import {
   safeSend,
 } from './aiServiceUtils';
-import { MessageStreamingHandler } from './MessageStreamingHandler';
+import { MessageStreamingHandler, type SendMessageHandler } from './MessageStreamingHandler';
 import { readSessionTokenUsageForDisplay } from './vibeSessionTokenUsage';
 import { shouldForceIdleOnCancel } from './sessionSettlePolicy';
 import { HooklessAgentFileWatcher } from './HooklessAgentFileWatcher';
@@ -167,7 +167,7 @@ export class AIService {
   private readonly analytics = AnalyticsService.getInstance();
   private cachedNormalizedProviderSettings: Record<string, any> | null = null;
   // Store reference to sendMessage handler for queue processing
-  private sendMessageHandler: ((event: Electron.IpcMainInvokeEvent, message: string, documentContext?: DocumentContext, sessionId?: string, workspacePath?: string) => Promise<{ content: string }>) | null = null;
+  private sendMessageHandler: SendMessageHandler | null = null;
   // NOTE: Providers are now tracked per-session in ProviderFactory, not per-window
   // This allows multiple concurrent sessions in the same window (e.g., agent mode tabs)
 
@@ -1095,7 +1095,7 @@ export class AIService {
           logger.main.error(`[AIService] ${source}: error checking meta-agent wakeup:`, metaErr);
         }
       },
-      onChainSettled: async ({ sessionId: settledSessionId, source: settledSource }) => {
+      onChainSettled: async ({ sessionId: settledSessionId, source: settledSource, queuedPromptId }) => {
         // The completion handler in MessageStreamingHandler deferred endSession
         // because processingSet still contained this session while the inner
         // sendMessage was running. Now that the chain has fully drained, mark
@@ -1107,7 +1107,7 @@ export class AIService {
         // endSession clears on the next line.
         settledChildErrored = stateManager.getSessionState(settledSessionId)?.status === 'error';
         logger.main.info(`[AIService] ${settledSource}: chain settled for session ${settledSessionId}, ending session`);
-        await stateManager.endSession(settledSessionId);
+        await stateManager.endSession(settledSessionId, queuedPromptId);
         this.hooklessWatcher.scheduleStop(settledSessionId, 500);
       },
       onPromptClaimed: ({ sessionId: claimedSessionId, promptId }) => {

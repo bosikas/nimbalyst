@@ -1561,6 +1561,10 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
             yield {
               type: 'complete',
               isComplete: true,
+              ...(chunk.subtype === 'success' && chunk.is_error === false && chunk.num_turns > 0
+                && !this.wasInterrupted && !state.isSlashCommand
+                ? { executionCompleted: true as const }
+                : {}),
               ...(turnUsage ? { usage: turnUsage } : {}),
               ...(state.modelUsageData ? { modelUsage: state.modelUsageData } : {}),
               ...(lastMessageContextTokens !== undefined ? { contextFillTokens: lastMessageContextTokens } : {}),
