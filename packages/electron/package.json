@@ -205,7 +205,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "nimbalyst",
+        "owner": "bosikas",
         "repo": "nimbalyst",
         "releaseType": "release"
       }

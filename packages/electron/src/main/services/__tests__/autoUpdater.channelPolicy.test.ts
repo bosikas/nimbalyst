@@ -47,6 +47,7 @@ it('refuses older releases through launch, repeated checks, and channel changes'
     for (const channel of ['stable', 'alpha', 'stable', 'stable']) {
       settings.channel = channel;
       service.reconfigureFeedURL();
+      expect(autoUpdater.setFeedURL).toHaveBeenLastCalledWith({ provider: 'github', owner: 'bosikas', repo: 'nimbalyst' });
       expect(autoUpdater.allowDowngrade).toBe(false);
       expect(await dependency.isUpdateAvailable({ version: '0.77.5' })).toBe(false);
       expect(await dependency.isUpdateAvailable({ version: '0.78.2' })).toBe(true);
