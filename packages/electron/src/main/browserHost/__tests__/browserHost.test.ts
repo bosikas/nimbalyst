@@ -323,6 +323,22 @@ describe('browser host', () => {
     expect(services.saveDraft).toHaveBeenCalledWith('local', '');
   });
 
+  it('queues browser clipboard images only for sessions in the selected workspace', async () => {
+    const { post, services } = setup();
+    const image = { filename: 'clipboard.png', mimeType: 'image/png', base64: 'iVBORw0KGgo=' };
+    const payload = { prompt: 'Describe this', images: [image] };
+    expect((await post('/api/sessions/outside/prompt', payload)).status).toBe(404);
+    expect((await post('/api/sessions/local/prompt', {
+      ...payload, images: [{ ...image, mimeType: 'text/plain' }],
+    })).status).toBe(400);
+    expect((await post('/api/sessions/local/prompt', {
+      ...payload, images: [{ ...image, base64: '!!!!' }],
+    })).status).toBe(400);
+    expect(services.queuePrompt).not.toHaveBeenCalled();
+    expect((await post('/api/sessions/local/prompt', payload)).status).toBe(202);
+    expect(services.queuePrompt).toHaveBeenCalledWith('local', 'Describe this', [image]);
+  });
+
   it('queues only valid prompts for sessions in the selected workspace', async () => {
     const { post, services } = setup();
     expect((await post('/api/sessions/outside/prompt', { prompt: 'Run checks' })).status).toBe(404);

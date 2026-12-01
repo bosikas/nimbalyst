@@ -245,7 +245,8 @@ export interface SessionTranscriptProps {
   // Used when editor is maximized but we still want to show the AI input
   collapseTranscript?: boolean;
   browserSession?: {
-    submit: (prompt: string) => Promise<void>;
+    submit: (prompt: string, attachments?: ChatAttachment[]) => Promise<void>;
+    prepareImageAttachment: (file: File) => Promise<ChatAttachment>;
     interrupt: () => Promise<void>;
     sendQueuedPromptNow: (promptId: string) => Promise<void>;
     error: string;
@@ -1066,7 +1067,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
 
     try {
       if (browserSession) {
-        await browserSession.submit(message.trim());
+        await browserSession.submit(message.trim(), store.get(sessionDraftAttachmentsAtom(sessionId)));
       } else {
         // Get fresh document context at queue time (reads from disk)
         const effectiveContext = await getEffectiveDocumentContext();
@@ -2834,7 +2835,8 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         isLoading={isLoading}
         workspacePath={workspacePath}
         sessionId={sessionId}
-        enableAttachments={!browserSession && enableAttachments}
+        enableAttachments={enableAttachments}
+        prepareImageAttachment={browserSession?.prepareImageAttachment}
         remoteSession={!!browserSession}
         disabled={!!browserSession && isQueueing}
         onAttachmentAdd={handleAttachmentAdd}

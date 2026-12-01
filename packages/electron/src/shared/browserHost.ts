@@ -88,3 +88,11 @@ export function pendingBrowserPermissions(messages: BrowserHostSession['messages
       ? [interactivePrompt]
       : []);
 }
+
+export const browserPromptImageLimit = 20 * 1024 * 1024;
+
+export interface BrowserPromptImage {
+  filename: string;
+  mimeType: string;
+  base64: string;
+}

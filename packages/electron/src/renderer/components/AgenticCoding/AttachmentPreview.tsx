@@ -117,7 +117,7 @@ export function AttachmentPreview({ attachment, onRemove, onConvertToText }: Att
         >
           {attachment.type === 'image' ? (
             <img
-              src={nimAssetUrl(attachment.filepath)}
+              src={attachment.thumbnail || nimAssetUrl(attachment.filepath)}
               alt={attachment.filename}
               className="attachment-preview-image w-full h-full object-cover"
             />
@@ -169,7 +169,7 @@ export function AttachmentPreview({ attachment, onRemove, onConvertToText }: Att
               </svg>
             </button>
             <img
-              src={nimAssetUrl(attachment.filepath)}
+              src={attachment.thumbnail || nimAssetUrl(attachment.filepath)}
               alt={attachment.filename}
               className="attachment-preview-modal-image max-w-[90vw] max-h-[80vh] object-contain rounded-lg shadow-[0_8px_32px_rgba(0,0,0,0.3)]"
             />

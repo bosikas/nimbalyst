@@ -23,7 +23,7 @@ const attachmentServices = new Map<string, AttachmentService>();
 /**
  * Get or create an AttachmentService for a workspace
  */
-function getAttachmentService(workspacePath: string): AttachmentService {
+export function getAttachmentService(workspacePath: string): AttachmentService {
   const config = getAttachmentStagingConfig();
   const stagingDirectory = resolveWorkspaceAttachmentStagingDirectory(workspacePath);
   const key = `${workspacePath}\0${config.mode}\0${stagingDirectory}`;

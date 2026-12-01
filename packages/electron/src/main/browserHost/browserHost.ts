@@ -6,6 +6,7 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { Readable } from 'node:stream';
 import type { SessionData } from '@nimbalyst/runtime/ai/server/types';
 import {
+  browserPromptImageLimit, type BrowserPromptImage,
   pendingBrowserPermissions, type BrowserHostApproval, type BrowserHostAutomation,
   type BrowserHostExtension, type BrowserHostInfo, type BrowserHostSession,
   type BrowserHostSessionHistory, type BrowserHostSessionSummary,
@@ -35,7 +36,7 @@ export interface BrowserHostServices {
   getSession: (id: string) => Promise<(BrowserHostSession & Pick<SessionData, 'metadata'>) | null>;
   interruptSession: (id: string) => Promise<{ success: boolean }>;
   sendQueuedPromptNow: (id: string, promptId: string) => Promise<{ success: boolean; error?: string }>;
-  queuePrompt: (id: string, prompt: string) => Promise<BrowserHostPromptReceipt>;
+  queuePrompt: (id: string, prompt: string, images?: BrowserPromptImage[]) => Promise<BrowserHostPromptReceipt>;
   saveDraft?: (id: string, draft: string) => Promise<boolean>;
   respondToPermission: (id: string, requestId: string, decision: BrowserHostApproval) => Promise<{ success: boolean }>;
   listExtensions: () => Promise<BrowserHostExtension[]>;
@@ -76,7 +77,7 @@ function failure(error: string, status: number): Response {
   return json({ error }, status);
 }
 
-async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+async function readBody(request: Request, byteLimit = maxBodyBytes): Promise<Record<string, unknown> | null> {
   if (!request.body || request.headers.get('content-type') !== 'application/json') return null;
   const reader = request.body.getReader();
   try {
@@ -84,7 +85,7 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
     const chunks: Uint8Array[] = [];
     for (let read = await reader.read(); !read.done; read = await reader.read()) {
       length += read.value.length;
-      if (length > maxBodyBytes) return null;
+      if (length > byteLimit) return null;
       chunks.push(read.value);
     }
     const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -327,11 +328,34 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       return result.success ? json({ success: true }, 202) : failure(result.error ?? 'Queued prompt could not be sent', 409);
     }
     if (action === 'prompt') {
-      const input = await readBody(request);
+      const input = await readBody(request, maxBodyBytes + Math.ceil(browserPromptImageLimit / 3) * 4);
       const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : '';
       if (!prompt || prompt.length > 32_000) return failure('Invalid prompt', 400);
-      const { id: promptId, createdAt } = await services.queuePrompt(id, prompt);
-      return json({ success: true, receipt: { id: promptId, createdAt } }, 202);
+      const images: BrowserPromptImage[] = [];
+      if (input?.images !== undefined) {
+        if (!Array.isArray(input.images) || input.images.length > 10) return failure('Invalid images', 400);
+        let totalBytes = 0;
+        for (const image of input.images) {
+          const { filename, mimeType, base64 } = image ?? {};
+          if (typeof filename !== 'string' || !filename.trim() || filename.length > 255 ||
+              typeof mimeType !== 'string' || !/^image\/(png|jpeg|jpg|gif|webp|heic|heif)$/.test(mimeType) ||
+              typeof base64 !== 'string' || !base64.length || base64.length % 4 !== 0 ||
+              /[^A-Za-z0-9+/]/.test(base64.replace(/={1,2}$/, ''))) {
+            return failure('Invalid image attachment', 400);
+          }
+          totalBytes += Buffer.byteLength(base64, 'base64');
+          if (totalBytes > browserPromptImageLimit) return failure('Images must total 20 MB or less', 400);
+          images.push({ filename, mimeType, base64 });
+        }
+      }
+      try {
+        const { id: promptId, createdAt } = images.length
+          ? await services.queuePrompt(id, prompt, images)
+          : await services.queuePrompt(id, prompt);
+        return json({ success: true, receipt: { id: promptId, createdAt } }, 202);
+      } catch {
+        return failure('Could not queue prompt', 409);
+      }
     }
     if (action === 'draft' && services.saveDraft) {
       const input = await readBody(request);

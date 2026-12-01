@@ -76,6 +76,7 @@ export interface AIInputProps {
 
   // Attachment support (from AgenticInput)
   attachments?: ChatAttachment[];
+  prepareImageAttachment?: (file: File) => Promise<ChatAttachment>;
   onAttachmentAdd?: (attachment: ChatAttachment) => void;
   onAttachmentRemove?: (attachmentId: string) => void;
 
@@ -183,6 +184,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     placeholder = "Type your message... (Enter to send, Shift+Enter for new line, @ for files, @@ for sessions, / for commands)",
     workspacePath,
     remoteSession = false,
+    prepareImageAttachment,
     remoteFiles,
     remoteCommands,
     sessionId,
@@ -1175,6 +1177,17 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
       setProcessingAttachments(prev => [...prev, { id: processingId, filename: file.name }]);
 
       try {
+        if (prepareImageAttachment) {
+          const attachment = await prepareImageAttachment(file);
+          setProcessingAttachments(prev => prev.filter(p => p.id !== processingId));
+          pasteUndoCountRef.current.delete(processingId);
+          if (getUndoCount() === undoCountAtStart) {
+            onAttachmentAdd(attachment);
+            const currentValue = textareaRef.current?.value ?? value;
+            onChange(currentValue + (currentValue ? ' ' : '') + `@${file.name} `);
+          }
+          return;
+        }
         const validation = await window.electronAPI.invoke('attachment:validate', {
           fileSize: file.size,
           mimeType: file.type,
@@ -1227,7 +1240,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
         console.error('[AIInput] Error handling file attachment:', error);
         errorNotificationService.showError('Attachment Failed', 'Failed to attach file');
       }
-    }, [onAttachmentAdd, sessionId, value, onChange, getUndoCount]);
+    }, [onAttachmentAdd, sessionId, value, onChange, getUndoCount, prepareImageAttachment]);
 
     const attachPastedImage = usePastedImage({
       sessionId, getUndoCount, captureSnapshot, pushSnapshot, handleFileAttachment, setProcessingAttachments,
@@ -1369,7 +1382,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
       if (!pastedText) {
         // Under WSL an image copied in Windows arrives as an empty text entry
         // (WSLg passes only text to Linux apps); ask the host for the image.
-        if (onAttachmentAdd && isEmptyPaste(e.clipboardData)) {
+        if (!prepareImageAttachment && onAttachmentAdd && isEmptyPaste(e.clipboardData)) {
           e.preventDefault();
           await attachPastedImage();
         }
@@ -1377,7 +1390,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
       }
 
       // Handle large text pastes as attachments (keeps transcript clean)
-      if (onAttachmentAdd && sessionId) {
+      if (!prepareImageAttachment && onAttachmentAdd && sessionId) {
         const lineCount = pastedText.split('\n').length;
         const isLargePaste = lineCount >= LARGE_PASTE_LINE_THRESHOLD ||
                             pastedText.length >= LARGE_PASTE_CHAR_THRESHOLD;
@@ -1406,7 +1419,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
       // Note: ordinary in-line text pastes fall through to the textarea's
       // native paste, which fires onChange and is recorded by the typing
       // path (with coalescing).
-    }, [onAttachmentAdd, handleFileAttachment, attachPastedImage, provider, value, onChange, sessionId, pushSnapshot, captureSnapshot]);
+    }, [onAttachmentAdd, handleFileAttachment, attachPastedImage, prepareImageAttachment, provider, value, onChange, sessionId, pushSnapshot, captureSnapshot]);
 
     // Handle attachment removal
     const handleRemoveAttachment = useCallback((attachmentId: string) => {

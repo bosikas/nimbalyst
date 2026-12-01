@@ -14,6 +14,8 @@ import {
   sessionDraftHydratedAtom, sessionDraftInputAtom, sessionHasPendingInteractivePromptAtom, sessionListWorkspaceAtom,
   sessionRegistryAtom,
 } from '../store/atoms/sessions';
+import type { ChatAttachment } from '@nimbalyst/runtime/ai/server/types';
+import { browserPromptImageLimit } from '../../shared/browserHost';
 import type { BrowserHostInfo, BrowserHostPromptReceipt, BrowserHostSession, BrowserHostSessionHistory } from '../../shared/browserHost';
 import { getTheme, registerThemeContribution } from '@nimbalyst/runtime';
 import { applyThemeToDOM } from '../hooks/useTheme';
@@ -104,10 +106,40 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
   useEffect(() => watchBrowserDraft(id, async (draft) => { await mutate('draft', { draft }); }), [id, mutate]);
   const error = useBrowserRefresh(loadSession, updateSnapshot, 3000, refresh);
 
-  async function submit(prompt: string) {
+  async function prepareImageAttachment(file: File): Promise<ChatAttachment> {
+    if (!file.type.startsWith('image/') || !file.size || file.size > browserPromptImageLimit) {
+      throw new Error('Choose an image up to 20 MB');
+    }
+    const thumbnail = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    return {
+      id: Date.now() + '-' + Math.random().toString(36).slice(2),
+      filename: file.name,
+      filepath: '',
+      mimeType: file.type,
+      size: file.size,
+      type: 'image',
+      thumbnail,
+      addedAt: Date.now(),
+    };
+  }
+
+  async function submit(prompt: string, attachments: ChatAttachment[] = []) {
+    if (attachments.length > 10 || attachments.reduce((total, attachment) => total + attachment.size, 0) > browserPromptImageLimit) {
+      const error = 'Send up to 10 images totaling 20 MB or less';
+      setFeedback(error);
+      throw new Error(error);
+    }
     const optimisticId = showBrowserPrompt(id, prompt);
     try {
-      const response = await mutate('prompt', { prompt });
+      const images = attachments.map(({ filename, mimeType, thumbnail }) => ({
+        filename, mimeType, base64: thumbnail?.split(',', 2)[1],
+      }));
+      const response = await mutate('prompt', images.length ? { prompt, images } : { prompt });
       const { receipt } = await response.json() as { receipt?: BrowserHostPromptReceipt };
       settleBrowserPrompt(id, optimisticId, receipt);
     } catch (error) {
@@ -125,6 +157,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
         onFileClick={onOpenFile}
         browserSession={{
           submit,
+          prepareImageAttachment,
           interrupt: async () => {
             await mutate('interrupt');
             setRefresh((previous) => previous + 1);

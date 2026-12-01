@@ -584,8 +584,19 @@ export class AIService {
         return { success: true };
       },
       saveDraft: (id, draft) => this.sessionManager.saveDraftInput(id, draft, workspacePath),
-      queuePrompt: async (id, prompt) => {
-        const receipt = await this.queuePromptForSession(id, prompt);
+      queuePrompt: async (id, prompt, images) => {
+        const attachments = [];
+        if (images?.length) {
+          await remoteSessions.assertLocalExecution(id);
+          const { getAttachmentService } = await import('../../ipc/AttachmentHandlers');
+          const service = getAttachmentService(workspacePath);
+          for (const { filename, mimeType, base64 } of images) {
+            const result = await service.saveAttachment(Buffer.from(base64, 'base64'), filename, mimeType, id);
+            if (!result.success || !result.attachment) throw new Error('Could not save browser image');
+            attachments.push(result.attachment);
+          }
+        }
+        const receipt = await this.queuePromptForSession(id, prompt, attachments.length ? attachments : undefined);
         this.requestQueueDrive(id, workspacePath, 'browser-host');
         return receipt;
       },

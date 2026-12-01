@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(save?: Promise<unknown>) {
+function setup(save?: Promise<unknown>, prepareImageAttachment?: React.ComponentProps<typeof AIInput>['prepareImageAttachment']) {
   let resolveClipboard!: (image: { mimeType: string; data: Uint8Array } | null) => void;
   const clipboard = new Promise<{ mimeType: string; data: Uint8Array } | null>(resolve => { resolveClipboard = resolve; });
   const onAttachmentAdd = vi.fn();
@@ -38,7 +38,8 @@ function setup(save?: Promise<unknown>) {
   function Harness({ sessionId = 'clipboard-test' }: { sessionId?: string }) {
     const [value, setValue] = useState('original');
     return <AIInput value={value} onChange={setValue} onSend={onSend}
-      sessionId={sessionId} remoteSession onAttachmentAdd={onAttachmentAdd} />;
+      sessionId={sessionId} remoteSession onAttachmentAdd={onAttachmentAdd}
+      prepareImageAttachment={prepareImageAttachment} />;
   }
   const store = createStore();
   const view = render(<Provider store={store}><Harness /></Provider>);
@@ -50,6 +51,26 @@ function setup(save?: Promise<unknown>) {
 }
 
 describe('Windows clipboard image paste', () => {
+  it('attaches a browser clipboard image without calling desktop attachment IPC', async () => {
+    const attachment = {
+      id: 'browser-image', filename: 'clipboard.png', filepath: '', mimeType: 'image/png',
+      type: 'image' as const, size: 3, addedAt: 0,
+    };
+    const prepareImageAttachment = vi.fn(async () => attachment);
+    const { input, onAttachmentAdd, invoke } = setup(undefined, prepareImageAttachment);
+    const file = new File(['png'], 'clipboard.png', { type: 'image/png' });
+    await act(async () => {
+      fireEvent.paste(input, { clipboardData: {
+        items: [{ type: file.type, getAsFile: () => file }],
+        getData: () => '',
+      } });
+    });
+    expect(prepareImageAttachment).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }));
+    expect(onAttachmentAdd).toHaveBeenCalledWith(attachment);
+    expect(input.value).toMatch(/^original @pasted-image-/);
+    expect(invoke.mock.calls.map(([channel]) => channel)).not.toContain('attachment:save');
+  });
+
   it('cancels an image read when the paste is undone before the clipboard responds', async () => {
     const { input, onAttachmentAdd, invoke, resolveClipboard } = setup();
     fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
