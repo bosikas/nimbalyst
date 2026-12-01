@@ -56,6 +56,7 @@ type StytchAuthFlowOptions = {
 ipcRenderer.setMaxListeners(100);
 
 const subscribeToIpcChannel = createIpcSubscriber(ipcRenderer);
+let archiveProbeInstalled = false;
 
 interface ArchiveTask {
   worktreeId: string;
@@ -126,6 +127,16 @@ if (process.env.NODE_ENV !== 'production') {
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld('electronAPI', {
+  installArchiveProbe(handler: (workspace: string, nonce: string) => Promise<unknown>) {
+    if (archiveProbeInstalled) throw new Error('Archive probe is already installed');
+    archiveProbeInstalled = true;
+    ipcRenderer.on('extension:probe-archive', async (_event, { workspacePath, nonce, resultChannel }) => {
+      let proof: unknown = null;
+      try { proof = await handler(workspacePath, nonce); }
+      catch { /* A missing or unloaded companion yields no attestation. */ }
+      ipcRenderer.send(resultChannel, proof);
+    });
+  },
   onFileNew: (callback: () => void) => {
     ipcRenderer.on('file-new', callback);
     return () => ipcRenderer.removeListener('file-new', callback);

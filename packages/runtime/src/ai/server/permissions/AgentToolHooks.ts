@@ -19,6 +19,7 @@ import { getPatternDisplayName } from '../types';
 import type { TrustChecker } from '../providers/ProviderPermissionMixin';
 import { agentToolActivity } from '../agentToolActivity';
 import { claudeShellPost, claudeShellPre, isClaudeShellTrackingActive } from '../claudeShellTracking';
+import { claimOnlyPreToolDecision, isClaimOnlyGateInstalled } from './claimOnlyGate';
 import { exitPlanModeDenialReason, type ExitPlanModeResponse } from '../../exitPlanModeDeferral';
 
 /** Identifies one exact tool call so the model's retry can be matched to the approval. */
@@ -276,6 +277,12 @@ export class AgentToolHooks {
       // allow the command. This never gates the tool: a tracker failure leaves
       // the window abstaining and the command runs as before.
       if (toolName === 'Bash') await claudeShellPre(this.sessionId, toolUseID, toolInput);
+
+      // Claim-only turn: before anything else, only the bound claim call may run.
+      if (this.sessionId && isClaimOnlyGateInstalled()) {
+        const gated = await claimOnlyPreToolDecision(this.sessionId, toolName, toolInput);
+        if (gated) return gated;
+      }
 
       // TeamDelete should be validated by the SDK against active team members.
       // Do not pre-clean teammates here, or TeamDelete will incorrectly succeed.

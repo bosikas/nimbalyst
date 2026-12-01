@@ -1,4 +1,5 @@
 import { ipcMain, type BrowserWindow } from "electron";
+import { randomUUID } from "node:crypto";
 
 /**
  * One-shot main -> renderer request.
@@ -17,6 +18,8 @@ export type RendererRequestResult<TResponse> =
   | { status: "timedOut" };
 
 type RendererRequestOptions = {
+  /** Require the response to originate from the challenged top-level frame. */
+  authenticateFrame?: boolean;
   /** Per-tool budget; these differ deliberately (a directory read is not an applyDiff). */
   timeoutMs: number;
   /** Only affects the generated channel name, which is what shows up in IPC traces. */
@@ -29,9 +32,10 @@ export function requestFromRenderer<TResponse>(
   payload: Record<string, unknown>,
   options: RendererRequestOptions,
 ): Promise<RendererRequestResult<TResponse>> {
-  const resultChannel = `${options.resultChannelPrefix ?? "mcp-result"}-${Date.now()}-${Math.random()}`;
+  const resultChannel = `${options.resultChannelPrefix ?? "mcp-result"}-${randomUUID()}`;
 
   return new Promise((resolve) => {
+    const frame = options.authenticateFrame ? window.webContents.mainFrame : null;
     const timeout = setTimeout(() => {
       // The reply is registered with ipcMain.once, so it lives in the event
       // registry. removeHandler() only clears ipcMain.handle() invoke handlers
@@ -41,8 +45,12 @@ export function requestFromRenderer<TResponse>(
       resolve({ status: "timedOut" });
     }, options.timeoutMs);
 
-    ipcMain.once(resultChannel, (_event, response: TResponse) => {
+    ipcMain.once(resultChannel, (event, response: TResponse) => {
       clearTimeout(timeout);
+      if (options.authenticateFrame && (!frame || event.sender !== window.webContents || event.senderFrame !== frame)) {
+        resolve({ status: "timedOut" });
+        return;
+      }
       resolve({ status: "responded", response });
     });
 

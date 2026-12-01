@@ -835,6 +835,8 @@ export interface ThemeContribution {
  * The module interface that extensions export.
  */
 export interface ExtensionModule {
+  /** Called only on the enabled Archive companion for host-bound tree-hold attestation. */
+  probeTreeHold?: (workspacePath: string, nonce: string) => Promise<unknown>;
   /** Called when extension is activated */
   activate?: (context: ExtensionContext) => void | Promise<void>;
 

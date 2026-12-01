@@ -1511,6 +1511,9 @@ export class OpenAICodexProvider extends BaseAgentProvider {
                 type: 'complete',
                 content: item.event.content,
                 isComplete: true,
+                ...(this.transport === 'app-server' && item.event.metadata?.executionCompleted === true
+                  ? { executionCompleted: true as const }
+                  : {}),
                 usage: item.event.usage,
                 ...(item.event.contextFillTokens !== undefined ? { contextFillTokens: item.event.contextFillTokens } : {}),
                 ...(item.event.contextWindow !== undefined ? { contextWindow: item.event.contextWindow } : {}),

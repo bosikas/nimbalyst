@@ -152,6 +152,11 @@ interface AppServerSessionRaw {
   shellTracking?: CodexShellTrackingRegistration;
 }
 
+type TurnNotificationEntry =
+  | { kind: 'event'; event: ProtocolEvent }
+  | { kind: 'end'; executionCompleted: boolean }
+  | { kind: 'fail'; error: Error };
+
 export class CodexAppServerProtocol implements AgentProtocol {
   readonly platform = 'codex-app-server';
   /** Populated asynchronously by registerSkillRoots (#1253). */
@@ -274,7 +279,7 @@ export class CodexAppServerProtocol implements AgentProtocol {
 
     // Drain queue: notifications and one terminating turn event are pushed by
     // the JsonRpcClient handler; the generator below awaits them.
-    const queue: Array<{ kind: 'event'; event: ProtocolEvent } | { kind: 'end' } | { kind: 'fail'; error: Error } | { kind: 'abort' }> = [];
+    const queue: Array<TurnNotificationEntry | { kind: 'abort' }> = [];
     let waiters: Array<(v: unknown) => void> = [];
     const push = (entry: typeof queue[number]) => {
       queue.push(entry);
@@ -300,6 +305,7 @@ export class CodexAppServerProtocol implements AgentProtocol {
     // one stdout chunk. Hold turn-scoped events until the response establishes
     // which turn this generator owns.
     let turnStartResolved = false;
+    let turnStartResultId: string | null = null;
     const pendingTurnNotifications: Array<{ method: string; params: unknown }> = [];
 
     const dispatchOwnedNotification = (method: string, params: unknown) => {
@@ -324,6 +330,7 @@ export class CodexAppServerProtocol implements AgentProtocol {
           params,
           push,
           raw,
+          turnStartResultId,
           (delta) => { fullText += delta; },
           (u) => { usage = u; },
           (c) => {
@@ -379,7 +386,6 @@ export class CodexAppServerProtocol implements AgentProtocol {
     }
 
     // Start the turn. Errors from the request itself are surfaced as fail.
-    let turnStartResultId: string | null = null;
     try {
       const outputs = message.toolOutputs ?? [];
       const params: TurnStartParams = { threadId: raw.threadId, input: await this.buildInput(message) };
@@ -444,6 +450,9 @@ export class CodexAppServerProtocol implements AgentProtocol {
           yield {
             type: 'complete',
             content: fullText,
+            ...(entry.executionCompleted && !abortSignal?.aborted
+              ? { metadata: { executionCompleted: true } }
+              : {}),
             usage: usage ?? { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
             // turn/completed carries no usage on this transport, so both of
             // these come from thread/tokenUsage/updated earlier in the turn.
@@ -787,7 +796,7 @@ export class CodexAppServerProtocol implements AgentProtocol {
    * with a legitimately-pending tool call: codex blocks the turn on it.
    */
   private sweepOrphanedMcpCalls(
-    push: (entry: { kind: 'event'; event: ProtocolEvent } | { kind: 'end' } | { kind: 'fail'; error: Error }) => void,
+    push: (entry: TurnNotificationEntry) => void,
     threadId: string | undefined,
     turnId: string | undefined,
   ): void {
@@ -839,8 +848,9 @@ export class CodexAppServerProtocol implements AgentProtocol {
   private dispatchNotification(
     method: string,
     paramsUnknown: unknown,
-    push: (entry: { kind: 'event'; event: ProtocolEvent } | { kind: 'end' } | { kind: 'fail'; error: Error }) => void,
+    push: (entry: TurnNotificationEntry) => void,
     raw: AppServerSessionRaw,
+    expectedTurnId: string | null,
     appendText: (delta: string) => void,
     setUsage: (u: CodexUsage) => void,
     setContext: (c: { contextFillTokens?: number; contextWindow?: number }) => void,
@@ -920,7 +930,11 @@ export class CodexAppServerProtocol implements AgentProtocol {
           const msg = n.turn?.error?.message ?? 'turn failed';
           push({ kind: 'fail', error: new Error(msg) });
         } else {
-          push({ kind: 'end' });
+          push({
+            kind: 'end',
+            executionCompleted: n.threadId === raw.threadId
+              && !!expectedTurnId && n.turn?.id === expectedTurnId && n.turn.status === 'completed',
+          });
         }
         return;
       }

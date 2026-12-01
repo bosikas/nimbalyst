@@ -250,6 +250,7 @@ describe('OpenAICodexProvider persistence', () => {
         yield {
           type: 'complete',
           content: '',
+          metadata: { executionCompleted: true },
           usage: {
             input_tokens: 1,
             output_tokens: 1,
@@ -269,7 +270,7 @@ describe('OpenAICodexProvider persistence', () => {
 
     const provider = new OpenAICodexProvider(
       { apiKey: 'test-key' },
-      { protocol, permissionService }
+      { transport: 'app-server', protocol, permissionService }
     );
 
     await provider.initialize({
@@ -277,9 +278,11 @@ describe('OpenAICodexProvider persistence', () => {
       model: 'openai-codex:gpt-5',
     });
 
-    for await (const _chunk of provider.sendMessage('test', undefined, 'session-app-dedupe', [], process.cwd())) {
-      // drain
+    let completed = false;
+    for await (const chunk of provider.sendMessage('test', undefined, 'session-app-dedupe', [], process.cwd())) {
+      if (chunk.type === 'complete') completed = chunk.executionCompleted === true;
     }
+    expect(completed).toBe(true);
 
     const outputRows = createdMessages.filter((message) => message.direction === 'output');
     expect(outputRows).toHaveLength(3);

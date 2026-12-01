@@ -757,7 +757,22 @@ describe('CodexAppServerProtocol', () => {
 
     expect(events.filter((event) => event.type === 'text').map((event) => event.content)).toEqual(['root synthesis']);
     expect(events.filter((event) => event.type === 'complete')).toHaveLength(1);
-    expect(events[events.length - 1]).toMatchObject({ type: 'complete', content: 'root synthesis' });
+    expect(events[events.length - 1]).toMatchObject({
+      type: 'complete', content: 'root synthesis', metadata: { executionCompleted: true },
+    });
+
+    child.writtenLines.length = 0;
+    const unconfirmed = (async () => {
+      const received: ProtocolEvent[] = [];
+      for await (const event of protocol.sendMessage(session, { content: 'retry' })) received.push(event);
+      return received;
+    })();
+    const nextTurn = await nextWrittenMatching(child, 'turn/start');
+    child.emitLine({ id: nextTurn.id, result: { turn: { id: 'turn-retry' } } });
+    child.emitLine({ method: 'turn/completed', params: { threadId: 'thread-root', turn: { status: 'completed' } } });
+    const terminal = (await unconfirmed).at(-1);
+    expect(terminal).toMatchObject({ type: 'complete' });
+    expect(terminal).not.toHaveProperty('metadata.executionCompleted');
 
     protocol.cleanupSession(session);
   });

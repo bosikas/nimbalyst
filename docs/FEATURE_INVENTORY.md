@@ -481,6 +481,7 @@ Companion app; pairs with a desktop over encrypted sync. Voice mode is not inclu
 - Command terminals for backend modules (`terminals` permission): a module runs a command in a terminal tab it owns, follows the output, reads the log as plain text, sets a status dot on the tab, and stops the whole process group; the host stops the terminals when the module stops or the app quits
 - Developer-mode extensions (`requiresDeveloperMode`): panels, gutter button and agent tools exist only while developer mode is on
 - Gutter badge colors for panel buttons: default, warning, success, error
+- AWM’s permissioned backend can challenge the active Archive renderer and backend and request a workspace or owned-run inventory of callbacks, leases and operations. The host requires fresh responses from Runtime and PR Review before reporting complete coverage.
 - Extension hot reload
 - Extension developer kit with scaffolding
 - Extension marketplace (alpha)

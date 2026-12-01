@@ -39,7 +39,7 @@ export type SessionStateEvent =
 /**
  * Event listener function type
  */
-export type SessionStateListener = (event: SessionStateEvent) => void;
+export type SessionStateListener = (event: SessionStateEvent, completedQueuedPromptId?: string) => void;
 
 /**
  * Database row structure for ai_sessions table with state fields

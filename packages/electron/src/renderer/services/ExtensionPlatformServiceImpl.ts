@@ -315,6 +315,7 @@ ${exportNames.map((name) => `export const ${name} = __mod?.${name};`).join('\n')
 
         // Normalize to ExtensionModule interface
         const extensionModule: ExtensionModule = {
+          probeTreeHold: module.probeTreeHold || module.default?.probeTreeHold,
           activate: module.activate || module.default?.activate,
           deactivate: module.deactivate || module.default?.deactivate,
           components: module.components || module.default?.components || {},

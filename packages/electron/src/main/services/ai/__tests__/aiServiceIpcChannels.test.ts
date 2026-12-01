@@ -54,6 +54,7 @@ vi.mock('@nimbalyst/runtime/ai/server', async () => ({
   ModelRegistry: {},
   ProviderFactory: { getProvider },
   SessionManager: class {},
+  MCP_FIRST_PARTY_TOPOLOGY: [],
   isAskUserQuestionProvider: () => false,
 }));
 vi.mock('../../../utils/logger', () => ({ logger: { main: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } } }));

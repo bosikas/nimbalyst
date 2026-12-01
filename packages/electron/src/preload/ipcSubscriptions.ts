@@ -29,6 +29,7 @@ const HIGH_FANOUT_MAX_LISTENERS = 50;
 
 export function createIpcSubscriber(ipcRenderer: IpcRendererLike) {
   return function on(channel: string, callback: (...args: any[]) => void): () => void {
+    if (channel === 'extension:probe-archive') throw new Error('Reserved host observation channel');
     const handler = (_event: any, ...args: any[]) => callback(...args);
 
     if (channel.startsWith(HIGH_FANOUT_CHANNEL_PREFIX)) {

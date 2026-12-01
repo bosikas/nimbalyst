@@ -643,6 +643,8 @@ export interface StreamChunk {
   isCodexAuthRequired?: boolean; // True when a Codex app-server session was blocked because the user is not signed in to OpenAI
   isProcessCrash?: boolean; // True when the agent subprocess died from a native fault (#1361), so the turn must settle as errored despite the follow-up 'complete'
   isComplete?: boolean;
+  /** The provider confirmed an executed turn. Stream cleanup may also emit a plain complete. */
+  executionCompleted?: true;
   config?: unknown; // For stream_edit_start
   usage?: {
     input_tokens: number;

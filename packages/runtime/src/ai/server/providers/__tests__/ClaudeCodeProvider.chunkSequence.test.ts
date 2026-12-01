@@ -211,6 +211,7 @@ describe('ClaudeCodeProvider.sendMessage chunk sequence', () => {
       {
         type: 'complete',
         isComplete: true,
+        executionCompleted: true,
         usage: {
           input_tokens: 12,
           output_tokens: 7,
@@ -330,7 +331,7 @@ describe('ClaudeCodeProvider.sendMessage chunk sequence', () => {
       { type: 'tool_call', id: 'toolu_1', name: 'Read', isError: false },
       { type: 'tool_result', id: 'toolu_1', name: 'Read', isError: false },
       { type: 'text', content: 'done' },
-      { type: 'complete', isComplete: true },
+      { type: 'complete', isComplete: true, executionCompleted: true },
     ]);
   });
 
@@ -601,7 +602,7 @@ describe('ClaudeCodeProvider.sendMessage chunk sequence', () => {
 
     expect(normalize(chunks)).toEqual([
       { type: 'text', content: 'started the build' },
-      { type: 'complete', isComplete: true },
+      { type: 'complete', isComplete: true, executionCompleted: true },
     ]);
     expect(close).toHaveBeenCalledTimes(1);
     expect(idleMessages).toHaveLength(1);

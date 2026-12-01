@@ -233,7 +233,7 @@ export class SessionStateManager extends EventEmitter {
   /**
    * End a session (mark as idle)
    */
-  async endSession(sessionId: string): Promise<void> {
+  async endSession(sessionId: string, queuedPromptId?: string): Promise<void> {
     const state = this.activeSessions.get(sessionId);
     if (!state) {
       // Session not in memory (e.g., app restarted while session was running).
@@ -272,7 +272,7 @@ export class SessionStateManager extends EventEmitter {
       sessionId,
       workspacePath: state.workspacePath,
       timestamp: new Date(),
-    });
+    }, queuedPromptId);
   }
 
   /**
@@ -346,7 +346,7 @@ export class SessionStateManager extends EventEmitter {
   /**
    * Subscribe to state change events
    */
-  subscribe(listener: SessionStateListener): () => void {
+  subscribe(listener: SessionStateListener, options?: { includeCompletionReceipt: boolean }): () => void {
     const handler = (event: SessionStateEvent) => listener(event);
 
     const onStarted = (data: Omit<Extract<SessionStateEvent, { type: 'session:started' }>, 'type'>) =>
@@ -355,8 +355,14 @@ export class SessionStateManager extends EventEmitter {
       handler({ ...data, type: 'session:streaming' });
     const onWaiting = (data: Omit<Extract<SessionStateEvent, { type: 'session:waiting' }>, 'type'>) =>
       handler({ ...data, type: 'session:waiting' });
-    const onCompleted = (data: Omit<Extract<SessionStateEvent, { type: 'session:completed' }>, 'type'>) =>
-      handler({ ...data, type: 'session:completed' });
+    const onCompleted = (
+      data: Omit<Extract<SessionStateEvent, { type: 'session:completed' }>, 'type'>,
+      queuedPromptId?: string,
+    ) => {
+      const event = { ...data, type: 'session:completed' } as const;
+      if (options?.includeCompletionReceipt && queuedPromptId) listener(event, queuedPromptId);
+      else handler(event);
+    };
     const onError = (data: Omit<Extract<SessionStateEvent, { type: 'session:error' }>, 'type'>) =>
       handler({ ...data, type: 'session:error' });
     const onInterrupted = (data: Omit<Extract<SessionStateEvent, { type: 'session:interrupted' }>, 'type'>) =>
@@ -487,8 +493,9 @@ export class SessionStateManager extends EventEmitter {
   /**
    * Private: Emit an event
    */
-  private emitEvent(event: SessionStateEvent): void {
-    this.emit(event.type, event);
+  private emitEvent(event: SessionStateEvent, queuedPromptId?: string): void {
+    if (queuedPromptId) this.emit(event.type, event, queuedPromptId);
+    else this.emit(event.type, event);
   }
 
   private async getWorkspacePathForSession(sessionId: string): Promise<string | null> {
