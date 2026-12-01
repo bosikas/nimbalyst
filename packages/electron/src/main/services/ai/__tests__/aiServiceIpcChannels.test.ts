@@ -53,6 +53,7 @@ vi.mock('@nimbalyst/runtime/ai/server', () => ({
   ModelRegistry: {},
   ProviderFactory: { getProvider },
   SessionManager: class {},
+  MCP_FIRST_PARTY_TOPOLOGY: [],
   isAskUserQuestionProvider: () => false,
 }));
 vi.mock('../../../utils/logger', () => ({ logger: { main: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } } }));
@@ -149,6 +150,7 @@ const EXPECTED_CHANNELS: Record<string, string[]> = {
   registerTurnControlHandlers: [
     'ai:cancelRequest',
     'ai:interruptCurrentTurn',
+    'ai:sendQueuedVibePromptNow',
     'ai:compactSession',
   ],
   registerSettingsHandlers: [
@@ -208,12 +210,12 @@ describe('AIService IPC registrars', () => {
     });
   }
 
-  it('registers all 64 channels across the modules, with no duplicates', () => {
+  it('registers all 65 channels across the modules, with no duplicates', () => {
     for (const register of Object.values(REGISTRARS)) {
       register(stubContext);
     }
-    expect(registered).toHaveLength(64);
-    expect(new Set(registered).size).toBe(64);
+    expect(registered).toHaveLength(65);
+    expect(new Set(registered).size).toBe(65);
   });
 });
 
