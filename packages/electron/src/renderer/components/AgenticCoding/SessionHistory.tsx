@@ -89,6 +89,7 @@ import { createMetaAgentSession } from '../../utils/metaAgentUtils';
 import { HelpTooltip } from '../../help';
 import { AlphaBadge } from '../common/AlphaBadge';
 import { defaultAgentModelAtom } from '../../store/atoms/appSettings';
+import { resolveProviderFromModel } from '../../utils/modelUtils';
 import { runWorkspaceGuardedRequest, useResetOnWorkspaceChange } from './useResetOnWorkspaceChange';
 import { usePostHog } from 'posthog-js/react';
 import { SessionNavigationToolbar } from './SessionNavigationToolbar';
@@ -2757,6 +2758,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
 
   const renderToolbar = (children?: React.ReactNode) => <SessionNavigationToolbar
     workspacePath={workspacePath} search={searchQuery} onSearch={setSearchQuery} onNew={onNewSession}
+    newSessionProvider={resolveProviderFromModel(defaultAgentModel)}
     workFilter={workFilter} onWorkFilter={setWorkFilter} areas={summaryAreas}
     sort={sortBy} onSort={setSortBy} archived={showArchived} onArchive={toggleShowArchived}
     kanban={viewMode === 'kanban'} onKanban={() => {

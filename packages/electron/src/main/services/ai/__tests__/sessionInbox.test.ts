@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SQLiteDatabase } from "../../../database/sqlite/SQLiteDatabase";
 import { runTransactionStatements } from "../../../database/transactionStatements";
+import { checkoutTurnGate } from "../checkoutTurnGate";
+import { DEFAULT_WORKTREE_POLICY } from "../../../../shared/worktreePolicy";
 import { SessionInbox, type InboxDatabase } from "../sessionInbox";
 import { createPGLiteQueuedPromptsStore } from "../../PGLiteQueuedPromptsStore";
 
@@ -230,6 +232,30 @@ describe.each(["pglite", "sqlite"])("session inbox (%s)", (backend) => {
     expect(JSON.parse(receipt).messages).toMatchObject([{ kind, text: "finished" }]);
     expect(await f.consume()).toBe(receipt);
     await f.inbox.end(f.turn, true);
+  });
+
+  it("returns from an inbox wait when its child queues for the same checkout", async () => {
+    const f = await fixture({}, undefined, 25_000);
+    const checkout = "/parent-checkout";
+    const policy = DEFAULT_WORKTREE_POLICY;
+    const releaseParent = await checkoutTurnGate.acquire(checkout, {
+      sessionId: f.sessionId, readOnly: false, policy,
+    });
+    try {
+      const reading = f.consume();
+      await vi.waitFor(() => expect(f.turn.wake).toBeTypeOf("function"));
+      const child = checkoutTurnGate.acquire(checkout, {
+        sessionId: "child", parentId: f.sessionId, readOnly: false, policy,
+      });
+      const receipt = JSON.parse(await reading);
+      expect(receipt.messages).toEqual([]);
+      expect(receipt.boundary).toContain("A child needs access");
+      await f.inbox.end(f.turn, true);
+      releaseParent();
+      (await child)();
+    } finally {
+      releaseParent();
+    }
   });
 
   it("wakes immediately when the waiting turn is retired", async () => {

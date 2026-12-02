@@ -4,6 +4,8 @@ import { getAgentProviderRegistry } from '../../../extensions/AgentProviderRegis
 import { safeHandle } from '../../../utils/ipcRegistry';
 import { getWindowIdForWindow, resolveActiveWorkspacePathForWindowId } from '../../../window/windowState';
 import { getAgentWorkflowService } from '../../AgentWorkflowService';
+import { usesGeminiSkillWorkflows } from '../../../../shared/agentWorkflowProviders';
+import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { safeSend } from '.././aiServiceUtils';
 import { claudeCliSessionSupportsPlugins } from '.././claudeCliLauncherSingleton';
 import { isModelEnabled, resolveProviderEnabled } from '.././modelEnablementFilter';
@@ -129,7 +131,13 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
       const excludePluginCommands =
         resolvedProvider === 'claude-code-cli' && !claudeCliSessionSupportsPlugins();
 
-      const workflows = await getAgentWorkflowService(request.workspacePath).listEntries({
+      const session = usesGeminiSkillWorkflows(resolvedProvider) && request.sessionId
+        ? await AISessionsRepository.get(request.sessionId)
+        : undefined;
+      const workflowPath = session?.workspacePath === request.workspacePath && session.worktreePath
+        ? session.worktreePath
+        : request.workspacePath;
+      const workflows = await getAgentWorkflowService(workflowPath).listEntries({
         provider: resolvedProvider,
         nativeCommands: nativeCatalog.commands,
         nativeSkills: nativeCatalog.skills,

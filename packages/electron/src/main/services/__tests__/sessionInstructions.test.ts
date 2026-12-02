@@ -27,6 +27,18 @@ describe('session instruction selection at creation', () => {
     expect(snapshot.instructionSnapshot?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect((await snapshotSessionInstructions({ instructionFile: 'reviewer.md', skipDefaultInstructions: false }, dir, 'claude-code')).skipDefaultInstructions).toBe(false);
   });
+  it.each(['antigravity-acp', 'antigravity-gemini-agent'])('snapshots a selected profile for %s', async (provider) => {
+    const dir = await fixture();
+    const snapshot = await snapshotSessionInstructions({ instructionFile: 'reviewer.md' }, dir, provider);
+    expect(snapshot.skipDefaultInstructions).toBe(false);
+    expect(snapshot.instructionSnapshot?.content).toBe('Review changes. Never implement fixes.');
+  });
+
+  it('rejects ACP rule exclusion before trying to read the profile', async () => {
+    await expect(snapshotSessionInstructions({ instructionFile: 'missing.md', skipDefaultInstructions: true }, '/unused', 'antigravity-acp'))
+      .rejects.toThrow('Antigravity CLI cannot skip its default workspace rules');
+  });
+
   it('rejects unreadable files, directories, empty content and excessive UTF-8 bytes before creation', async () => {
     const dir = await fixture();
     await expect(snapshotSessionInstructions({ instructionFile: 'missing.md' }, dir, 'openai-codex')).rejects.toThrow();

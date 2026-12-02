@@ -1,3 +1,7 @@
+export function usesGeminiSkillWorkflows(provider?: string | null): boolean {
+  return provider === 'antigravity-acp' || provider === 'antigravity-gemini-agent';
+}
+
 const WORKSPACE_SLASH_WORKFLOW_PROVIDERS = new Set([
   'claude-code',
   // NIM-819: the genuine CLI runs the same workspace .claude/commands natively;
@@ -16,7 +20,7 @@ const CODEX_STYLE_WORKFLOW_PROVIDERS = new Set([
 ]);
 
 export function supportsWorkspaceSlashWorkflowProvider(provider?: string | null): boolean {
-  return provider != null && WORKSPACE_SLASH_WORKFLOW_PROVIDERS.has(provider);
+  return usesGeminiSkillWorkflows(provider) || (provider != null && WORKSPACE_SLASH_WORKFLOW_PROVIDERS.has(provider));
 }
 
 export function usesCodexStyleAgentWorkflows(provider?: string | null): boolean {

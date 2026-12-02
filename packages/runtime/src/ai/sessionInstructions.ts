@@ -1,3 +1,7 @@
+export function usesGeminiSessionProfiles(provider?: string | null): boolean {
+  return provider === 'antigravity-acp' || provider === 'antigravity-gemini-agent';
+}
+
 /** Creation-only choices. Omission preserves native repository instructions. */
 export interface SessionInstructionOptions {
   instructionFile?: string;

@@ -99,24 +99,16 @@ describe('claudeCliLauncherSingleton', () => {
       },
     }));
 
-    // Worktree resolution deps (#933 / NIM-2001). The session resolves to a
-    // worktreeId iff `worktree` is set; the store maps it to the on-disk path.
     vi.doMock('@nimbalyst/runtime/storage/repositories/AISessionsRepository', () => ({
       AISessionsRepository: {
         get: vi.fn(async () => ({ worktreeId: worktree?.id ?? null })),
       },
     }));
-    vi.doMock('../../WorktreeStore', () => ({
-      createWorktreeStore: () => ({
-        get: vi.fn(async (id: string) => (worktree && worktree.id === id ? { path: worktree.path } : null)),
-      }),
-    }));
-    vi.doMock('../../../database/initialize', () => ({
-      getDatabase: () => ({}),
-    }));
+    const resolveCheckout = vi.fn(async (_session, project) => worktree?.path ?? project);
+    vi.doMock('../sessionCheckout', () => ({ resolveSessionCheckout: resolveCheckout }));
 
     const mod = await import('../claudeCliLauncherSingleton');
-    return { ...mod, manager, stateManager, launch, launcherOptions };
+    return { ...mod, manager, stateManager, launch, launcherOptions, resolveCheckout };
   }
 
   it('coalesces concurrent ensure calls for the same session', async () => {
@@ -188,6 +180,7 @@ describe('claudeCliLauncherSingleton', () => {
       workspacePath: '/project',
       cwd: worktreePath,
     });
+    expect(h.resolveCheckout).toHaveBeenCalledWith({ worktreeId: 'wt-1' }, '/project', undefined);
   }, 20000);
 
   // #1465: `--plugin-dir` carries the injection set (extension + generated

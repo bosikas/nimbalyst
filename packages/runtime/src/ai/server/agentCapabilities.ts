@@ -243,7 +243,7 @@ const BUILTIN_SESSION_DIRECTIVE_SUPPORT: Readonly<Record<AIProviderType, boolean
   'mistral-vibe': true,
   'cursor-agent': true,
   'antigravity-gemini-agent': true,
-  'antigravity-acp': false,
+  'antigravity-acp': true,
 });
 
 /** Unknown ids (extension-contributed agents) fail closed, like `agentCapabilitiesForProviderType`. */

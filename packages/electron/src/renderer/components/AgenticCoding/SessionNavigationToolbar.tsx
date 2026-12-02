@@ -13,6 +13,7 @@ import type { WorkSummaryFilter } from '@nimbalyst/runtime/ai/sessionWorkSummary
 
 interface Props {
   workspacePath: string;
+  newSessionProvider?: string;
   search: string;
   onSearch: (value: string) => void;
   onNew: (policy?: Partial<SessionCreationValues>) => void | Promise<unknown>;
@@ -81,7 +82,7 @@ export function SessionNavigationToolbar(props: Props) {
       <RemoteMachineSelector workspacePath={props.workspacePath} />
     </div></FloatingFocusManager></FloatingPortal>}
     <SessionListCustomization open={customize} onClose={() => setCustomize(false)} />
-    <SessionCreationOptions open={creating} onClose={() => setCreating(false)} onCreate={props.onNew} />
+    <SessionCreationOptions open={creating} onClose={() => setCreating(false)} onCreate={props.onNew} provider={props.newSessionProvider} />
   </div>;
 }
 

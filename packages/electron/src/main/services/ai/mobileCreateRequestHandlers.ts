@@ -380,38 +380,10 @@ export function registerMobileCreateWorktreeHandler(
         return;
       }
       // Step 1: Create git worktree with name deduplication (same as worktree:create handler)
-      const { GitWorktreeService } = await import('../GitWorktreeService');
-      const { createWorktreeStore } = await import('../WorktreeStore');
-      const { getDatabase } = await import('../../database/initialize');
-      const { gitRefWatcher } = await import('../../file/GitRefWatcher');
-
-      const gitWorktreeService = new GitWorktreeService();
-      const db = getDatabase();
-      if (!db) throw new Error('Database not initialized');
-      const worktreeStore = createWorktreeStore(db);
-
-      // Deduplicate name across DB, filesystem, and branches (same as worktree:create)
-      const [dbNames, filesystemNames, branchNames] = await Promise.all([
-        worktreeStore.getAllNames(),
-        Promise.resolve(gitWorktreeService.getExistingWorktreeDirectories(request.projectId)),
-        gitWorktreeService.getAllBranchNames(request.projectId),
-      ]);
-      const existingNames = new Set<string>();
-      for (const n of dbNames) existingNames.add(n);
-      for (const n of filesystemNames) existingNames.add(n);
-      for (const n of branchNames) existingNames.add(n);
-      const finalName = gitWorktreeService.generateUniqueWorktreeName(existingNames);
-
-      // Create the git worktree
-      const worktree = await gitWorktreeService.createWorktree(request.projectId, { name: finalName });
-
-      // Store in WorktreeStore (same as worktree:create)
-      await worktreeStore.create(worktree);
-
-      // Start git ref watcher (same as worktree:create)
-      gitRefWatcher.start(worktree.path, undefined, request.projectId).catch((err: Error) => {
-        logger.main.error('[MobileSync] Failed to start GitRefWatcher for worktree:', err);
-      });
+      const { provisionWorktree } = await import('../provisionWorktree');
+      const result = await provisionWorktree(request.projectId, { watchWhenClosed: true });
+      if (!result.success || !result.worktree) throw new Error(result.error ?? 'Could not create the mobile checkout.');
+      const worktree = result.worktree;
 
       logger.main.info('[MobileSync] Worktree created from mobile:', worktree.id, 'name:', worktree.name, 'branch:', worktree.branch);
 

@@ -28,10 +28,9 @@ import {
 } from './metaAgentSessionQueries';
 import { toMillis } from '../utils/timestampUtils';
 import { createWorktreeStore } from './WorktreeStore';
-import { GitWorktreeService } from './GitWorktreeService';
+import { provisionWorktree } from './provisionWorktree';
 import { database as databaseWorker } from '../database/PGLiteDatabaseWorker';
 import { getDatabase } from '../database/initialize';
-import { gitRefWatcher } from '../file/GitRefWatcher';
 import { AIService } from './ai/AIService';
 import { setMetaAgentToolFns } from '../mcp/metaAgentServer';
 import { computeNotificationSignature } from './metaAgentNotificationSignature';
@@ -644,24 +643,9 @@ export class MetaAgentService {
           throw new Error('Worktree store not initialized');
         }
 
-        const gitWorktreeService = new GitWorktreeService();
-        const [dbNames, filesystemNames, branchNames] = await Promise.all([
-          worktreeStore.getAllNames(),
-          Promise.resolve(gitWorktreeService.getExistingWorktreeDirectories(workspaceKey)),
-          gitWorktreeService.getAllBranchNames(workspaceKey),
-        ]);
-        const existingNames = new Set<string>();
-        for (const name of dbNames) existingNames.add(name);
-        for (const name of filesystemNames) existingNames.add(name);
-        for (const name of branchNames) existingNames.add(name);
-        const finalName = gitWorktreeService.generateUniqueWorktreeName(existingNames);
-        // As-opened spelling, so the new worktree's projectPath matches the key
-        // the window and its sessions use.
-        const worktree = await gitWorktreeService.createWorktree(workspaceKey, { name: finalName });
-        await worktreeStore.create(worktree);
-        gitRefWatcher.start(worktree.path, undefined, workspaceId).catch((error: Error) => {
-          console.error('[MetaAgentService] Failed to start GitRefWatcher for meta-agent worktree:', error);
-        });
+        const result = await provisionWorktree(workspaceKey, { watchWhenClosed: true });
+        if (!result.success || !result.worktree) throw new Error(result.error ?? 'Could not create the worker checkout.');
+        const worktree = result.worktree;
         worktreeId = worktree.id;
         worktreePath = worktree.path;
       }

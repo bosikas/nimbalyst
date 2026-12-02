@@ -4,7 +4,7 @@ import { isAbsolute } from 'path';
 /**
  * Dependencies for {@link registerSessionWorktreeAssetRoot}. Injected so the
  * decision unit-tests without Electron, the protocol module's global root set,
- * or the filesystem -- the same shape as `resolveClaudeCliWorktreeCwd`.
+ * or the filesystem.
  */
 export interface SessionWorktreeAssetRootDeps {
   /** Add an allowed `nim-asset://` root. Idempotent on the protocol side. */

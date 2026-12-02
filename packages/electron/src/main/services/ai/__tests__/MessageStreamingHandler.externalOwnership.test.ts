@@ -222,7 +222,12 @@ vi.mock("../../externalSessions/ExternalSessionService", () => ({
 vi.mock("../sessionAutoNameSingleton", () => ({
   maybeAutoNameSessionProduction: vi.fn(async () => undefined),
 }));
-vi.mock("../ensureVibeWorktree", () => ({ ensureVibeWorktree: vi.fn(async () => undefined) }));
+vi.mock("../sessionCheckout", () => ({ resolveSessionCheckout: vi.fn(async (_session, workspacePath) => workspacePath) }));
+vi.mock("../checkoutTurnGate", () => ({ checkoutTurnGate: { acquire: vi.fn(async () => () => {}) } }));
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:fs/promises")>(),
+  realpath: vi.fn(async (value) => value),
+}));
 
 import { MessageStreamingHandler } from "../MessageStreamingHandler";
 import { maybeAutoNameSessionProduction } from "../sessionAutoNameSingleton";

@@ -15,6 +15,8 @@ import {
   sessionListWorkspaceAtom,
   sessionRegistryAtom,
   sessionChildrenAtom,
+  sessionCheckoutStatusAtom,
+  sessionStoreAtom,
   sessionParentIdAtom,
   activeSessionIdAtom,
 } from '../atoms/sessions';
@@ -66,6 +68,19 @@ export function initSessionListListeners(): () => void {
   // Handle targeted session metadata updates (e.g., phase/tags from MCP tools)
   // Updates the registry entry directly without a full refresh
   const handleSessionUpdated = (sessionId: string, updates: Record<string, unknown>) => {
+    if (updates.checkoutStatus === null || updates.checkoutStatus === 'waiting' || updates.checkoutStatus === 'read-only') {
+      store.set(sessionCheckoutStatusAtom(sessionId), updates.checkoutStatus);
+    }
+    if (typeof updates.worktreePath === 'string') {
+      const session = store.get(sessionStoreAtom(sessionId));
+      if (session) {
+        store.set(sessionStoreAtom(sessionId), {
+          ...session,
+          worktreePath: updates.worktreePath,
+          worktreeId: typeof updates.worktreeId === 'string' ? updates.worktreeId : session.worktreeId,
+        });
+      }
+    }
     // console.log('[sessionListListeners] session-updated received:', sessionId, updates);
     // Live-only drain state; it is not a registry field, so a list refresh cannot drop it.
     if (Array.isArray(updates.backgroundTasks)) {

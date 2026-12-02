@@ -1,3 +1,4 @@
+import { checkoutTurnGate } from './checkoutTurnGate';
 import { randomUUID } from "node:crypto";
 import type { TransactionStatement } from "../../database/transactionStatements";
 
@@ -144,12 +145,15 @@ export class SessionInbox {
        WHERE session_id = $1 AND status = 'pending' ORDER BY created_at, id LIMIT $2`,
       [turn.sessionId, MAX_ROWS + 1]
     );
-    if (waitMs === 0) return read();
+    if (waitMs === 0 || checkoutTurnGate.blocksChild(turn.sessionId)) return read();
 
     // Subscribe before reading so an enqueue racing the empty response wakes the turn.
     const available = new Promise<void>((resolve) => { turn.wake = resolve; });
     const wake = () => turn.wake?.();
     const timer = setTimeout(wake, waitMs);
+    const detachCheckout = checkoutTurnGate.onChildWaiting(turn.sessionId, () => {
+      if (checkoutTurnGate.blocksChild(turn.sessionId)) wake();
+    });
     signal?.addEventListener("abort", wake, { once: true });
     try {
       const pending = await read();
@@ -160,6 +164,7 @@ export class SessionInbox {
       return await read();
     } finally {
       signal?.removeEventListener("abort", wake);
+      detachCheckout();
       clearTimeout(timer);
       turn.wake = undefined;
     }
@@ -196,7 +201,9 @@ export class SessionInbox {
       kind: string;
       text: string;
     }> = [];
-    let boundary: string | null = null;
+    let boundary: string | null = checkoutTurnGate.blocksChild(turn.sessionId)
+      ? 'A child needs access to this checkout. Finish this turn so it can run.'
+      : null;
     const deliveryId = randomUUID();
     const envelope = () =>
       JSON.stringify({

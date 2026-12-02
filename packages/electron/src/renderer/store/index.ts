@@ -130,6 +130,7 @@ export {
   sessionCurrentTeammatesAtom,
   sessionCurrentTodosAtom,
   sessionWorktreePathAtom,
+  sessionCheckoutStatusAtom,
   sessionDocumentContextAtom,
   sessionEffortLevelRawAtom,
   sessionThinkingModeRawAtom,

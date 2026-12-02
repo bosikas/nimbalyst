@@ -2,11 +2,11 @@ import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
-import type { SessionInstructionOptions, SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
+import { usesGeminiSessionProfiles, type SessionInstructionOptions, type SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
 
 export function supportsSessionInstructionProfiles(provider: string, sessionType?: string): boolean {
-  return ['openai-codex', 'openai-codex-acp', 'claude-code', 'mistral-vibe'].includes(provider)
-    && sessionType !== 'claude-code-cli';
+  return sessionType !== 'claude-code-cli'
+    && (usesGeminiSessionProfiles(provider) || ['openai-codex', 'openai-codex-acp', 'claude-code', 'mistral-vibe'].includes(provider));
 }
 
 /** Resolve before inserting a session or creating a worktree. Never truncate instructions. */
@@ -23,8 +23,11 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
   if (provider === 'opencode' && skipDefaultInstructions) {
     throw new Error('OpenCode cannot skip its default instructions.');
   }
+  if (provider === 'antigravity-acp' && skipDefaultInstructions) {
+    throw new Error('Antigravity CLI cannot skip its default workspace rules. Clear “Skip default instruction files” to add a profile.');
+  }
   if ((file || skipDefaultInstructions) && provider !== 'opencode' && !supportsSessionInstructionProfiles(provider, sessionType)) {
-    throw new Error('Custom session instructions are supported by Codex, Claude Agent, and Mistral Vibe.');
+    throw new Error('Custom session instructions are supported by Codex, Claude Agent, Mistral Vibe, and both Gemini integrations.');
   }
   const selection = {
     skipDefaultInstructions,

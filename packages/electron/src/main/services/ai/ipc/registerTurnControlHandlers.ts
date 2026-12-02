@@ -16,6 +16,7 @@ import {
 import { agentCapabilitiesForProviderType } from '@nimbalyst/runtime/ai/server/agentCapabilities';
 import { safeSend } from '../aiServiceUtils';
 import { cancelTurnSetup } from '../turnSetupStages';
+import { checkoutTurnGate } from '../checkoutTurnGate';
 import type { AIServiceContext } from './AIServiceContext';
 
 /**
@@ -42,6 +43,8 @@ export function registerTurnControlHandlers(ctx: AIServiceContext): void {
       console.warn(`[AIService] Cancel failed - session not found: ${sessionId}`);
       return { success: false, error: 'Session not found' };
     }
+
+    if (checkoutTurnGate.cancelWaiting(sessionId)) return { success: true };
 
     // A turn still in setup has no provider stream to abort yet. Without this
     // it went on to call the provider after the user had cancelled.

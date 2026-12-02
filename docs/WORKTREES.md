@@ -13,7 +13,9 @@ Git worktrees allow you to have multiple working directories from a single git r
 - **Regular AI Sessions**: Run in the main workspace directory and operate on the current branch
 - **Worktree Sessions**: Run in a separate directory with their own branch, isolated from the main workspace
 
-Mistral Vibe sessions in Git projects automatically use a worktree. Nimbalyst creates one before the first prompt that needs it, including when resuming a session created without one. Later turns reuse the linked checkout.
+New independent coding sessions receive a worktree from the execution host when the repository and a committed HEAD are available. The host records the assignment before running the provider. A resumed or imported session keeps its checkout, and a managed child shares its parent’s checkout unless the launch explicitly supplied a separate assignment.
+
+Project Settings → Worktrees exposes three default-on controls. **Automatically isolate new tasks** applies to new standalone tasks. **Lock shared checkout writes** queues managed writer turns in the same folder and leaves provider permissions and Git locks in force. **Allow read-only workers to run in parallel** lets a worker with enforced read-only tools inspect a checkout during a write. Native terminal input and external processes run outside the managed turn queue. A parent holding the write slot receives a nonblocking inbox response when its child needs that slot. It can finish the turn and receive the child’s next completion report.
 
 ### Relationship Model
 

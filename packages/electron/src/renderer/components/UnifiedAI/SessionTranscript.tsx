@@ -75,6 +75,7 @@ import {
   sessionCurrentTeammatesAtom,
   sessionCurrentTodosAtom,
   sessionWorktreePathAtom,
+  sessionCheckoutStatusAtom,
   sessionDocumentContextAtom,
   sessionEffortLevelRawAtom,
   sessionThinkingModeRawAtom,
@@ -445,6 +446,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   const metadataTeammates = useAtomValue(sessionCurrentTeammatesAtom(sessionId));
   const currentTodos = useAtomValue(sessionCurrentTodosAtom(sessionId)) as Todo[];
   const sessionWorktreePath = useAtomValue(sessionWorktreePathAtom(sessionId));
+  const checkoutStatus = useAtomValue(sessionCheckoutStatusAtom(sessionId));
   const sessionDocumentContext = useAtomValue(sessionDocumentContextAtom(sessionId));
   const rawEffortLevel = useAtomValue(sessionEffortLevelRawAtom(sessionId));
   const rawThinkingMode = useAtomValue(sessionThinkingModeRawAtom(sessionId));
@@ -2593,6 +2595,14 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
       data-chat-density={chatDensity}
       data-session-id={sessionId}
     >
+      {(sessionWorktreePath || checkoutStatus) && (
+        <div className="session-checkout-status flex items-center gap-2 px-4 py-1 text-xs text-[var(--nim-text-muted)]">
+          {sessionWorktreePath && <span className="truncate select-text" title={sessionWorktreePath}>
+            Checkout {sessionWorktreePath.split(/[\\/]/).at(-1)}
+          </span>}
+          {checkoutStatus && <span role="status">{checkoutStatus === 'waiting' ? 'Waiting for checkout access' : 'Read-only checkout access'}</span>}
+        </div>
+      )}
       {/* NIM-852: install notice at the top of the transcript when the genuine
           `claude` CLI isn't installed. Shown in every layout (outside the
           collapse gate); the raw-terminal drawer below is replaced with the

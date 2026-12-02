@@ -6,11 +6,18 @@ import {
   ANTIGRAVITY_AUTH_MESSAGE, AntigravityACPProtocol,
 } from '../AntigravityACPProtocol';
 import type { MCPServerConfig, ProtocolEvent } from '../ProtocolInterface';
+import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
+import { AntigravityACPProvider } from '../../providers/AntigravityACPProvider';
 import type { AcpFormElicitationHandler } from '../GrokACPProtocol';
 
 const fixture = fileURLToPath(new URL('./fixtures/mockAntigravityAcpAgent.mjs', import.meta.url));
 const options = { workspacePath: process.cwd(), mcpServers: {} };
 const protocols: AntigravityACPProtocol[] = [];
+
+registerSessionStoreFixture(async id => id === 'with-profile' ? {
+  id, provider: 'antigravity-acp', messages: [], createdAt: 0, updatedAt: 0,
+  metadata: { instructionSnapshot: { path: '/project/reviewer.md', content: 'Apply the frozen reviewer profile.' } },
+} : null);
 
 function createProtocol(apiKey?: string, onFormElicitation?: AcpFormElicitationHandler) {
   const permission = vi.fn(async () => ({ decision: 'allow', scope: 'once' } as const));
@@ -68,6 +75,27 @@ describe('Google Antigravity CLI ACP', () => {
     await expect(restarted.resumeSession('missing', options)).rejects.toThrow('Unknown fixture session');
     await expect(restarted.resumeSession(original.id, { ...options, model: 'antigravity-acp:removed' }))
       .rejects.toThrow('did not offer model "removed"');
+  });
+
+  it('delivers the persisted profile as prompt guidance on native resume', async () => {
+    class ProfileProvider extends AntigravityACPProvider {
+      profilePrompt() {
+        return this.buildSessionSystemPrompt(undefined, 'with-profile');
+      }
+    }
+    const provider = new ProfileProvider();
+    const { protocol } = createProtocol('fixture-key');
+    const original = await protocol.createSession(options);
+    protocol.destroy();
+
+    const systemPrompt = await provider.profilePrompt();
+    const { protocol: restarted } = createProtocol('fixture-key');
+    const resumed = await restarted.resumeSession(original.id, { ...options, systemPrompt });
+    const events = await Array.fromAsync(restarted.sendMessage(resumed, { content: 'report fixture guidance' }));
+    expect(events).toContainEqual(expect.objectContaining({
+      type: 'text',
+      content: expect.stringContaining('Session instruction file: /project/reviewer.md\nApply the frozen reviewer profile.'),
+    }));
   });
 
   it('cancels an active turn through ACP', async () => {

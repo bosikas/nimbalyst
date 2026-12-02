@@ -1,5 +1,8 @@
 import { stat } from 'node:fs/promises';
-import { describeUnusableWorkspacePath } from '@nimbalyst/runtime/ai/server/providers/workspacePreconditions';
+import { realpath } from 'node:fs/promises';
+import { checkoutTurnGate } from './checkoutTurnGate';
+import { resolveSessionCheckout } from './sessionCheckout';
+import { getWorktreePolicy } from '../../utils/store';
 import { turnPromptAuthorship } from "./turnPromptAuthorship";
 import { claimExternalSessionForLocalExecution } from '../externalSessions/ExternalSessionService';
 import { warnIfUnpublished } from '@nimbalyst/runtime/sync/pushOutcome';
@@ -115,6 +118,7 @@ import { openPrompt, resolvePrompt, hasOpenPrompts } from './openPromptRegistry'
 import { isSessionBlockedOnUser, onSessionUnblocked } from './idleWakeSignals';
 import { createHeldIdleWakeRelease, deferIdleWakeMessage } from './idleWakeGating';
 import { getAgentWorkflowService } from '../AgentWorkflowService';
+import { usesGeminiSkillWorkflows } from '../../../shared/agentWorkflowProviders';
 import { repairOrphanedSessionMetaCall } from './repairOrphanedSessionMetaCall';
 import {
   shouldShowCommunityPopup,
@@ -462,8 +466,18 @@ export class MessageStreamingHandler {
     installScopedProviderListener(this.providerListeners, provider, event, listener);
   }
 
-  handle: SendMessageHandler = async (
-    event,
+  handle: SendMessageHandler = async (...args) => {
+    let releaseCheckout: (() => void) | undefined;
+    try {
+      return await this.handleInCheckout(release => { releaseCheckout = release; }, ...args);
+    } finally {
+      releaseCheckout?.();
+    }
+  };
+
+  private handleInCheckout = async (
+    retainCheckout: (release: () => void) => void,
+    event: Parameters<SendMessageHandler>[0],
     message: string,
     documentContext?: DocumentContext,
     sessionId?: string,
@@ -561,31 +575,46 @@ export class MessageStreamingHandler {
       await this.disableParentNotificationsAfterDirectTakeover(session);
     }
 
-    if (session.provider === 'mistral-vibe') {
-      try {
-        const { ensureVibeWorktree } = await import('./ensureVibeWorktree');
-        const worktree = await ensureVibeWorktree(session.id, workspacePath, event.sender);
-        if (worktree) {
-          session.worktreeId = worktree.id;
-          session.worktreePath = worktree.path;
-          session.worktreeProjectPath = worktree.projectPath;
-        }
-      } catch (error) {
-        if (queuedPromptId) this.svc.processingQueuedPromptIds.delete(queuedPromptId);
-        throw error;
+    const previousWorktreeId = session.worktreeId;
+    const projectPath = session.workspacePath ?? workspacePath;
+    // The Connect-RPC bridge allowlists its tools for this turn. Other agents
+    // can still write through a shell, native tools, or MCP despite a read hint.
+    const readOnlyCheckout = session.provider === 'antigravity-gemini-agent'
+      && session.agentRole !== 'meta-agent' && session.metadata?.toolScope === 'read';
+    let effectiveWorkspacePath: string;
+    try {
+      effectiveWorkspacePath = await resolveSessionCheckout(session, workspacePath, documentContext?.filePath);
+      if (previousWorktreeId !== session.worktreeId) {
+        safeSend(event, 'sessions:session-updated', session.id, {
+          worktreeId: session.worktreeId,
+          worktreePath: session.worktreePath,
+        });
+        safeSend(event, 'sessions:refresh-list', { workspacePath: projectPath, sessionId: session.id });
       }
-    }
-    if (session.worktreeId && session.provider !== 'mistral-vibe') {
-      const error = describeUnusableWorkspacePath(session.worktreePath);
-      if (error) {
-        if (queuedPromptId) this.svc.processingQueuedPromptIds.delete(queuedPromptId);
-        throw new Error(`Cannot use the assigned worktree (${session.worktreeId}). ${error}`);
+      if (isAgentProvider(session.provider)) {
+        const path = await realpath(effectiveWorkspacePath);
+        const description = { worktreePath: session.worktreePath, checkoutStatus: readOnlyCheckout ? 'read-only' : undefined };
+        const release = await checkoutTurnGate.acquire(path, {
+          sessionId: session.id,
+          parentId: session.createdBySessionId,
+          readOnly: readOnlyCheckout,
+          policy: getWorktreePolicy(projectPath),
+        }, () => safeSend(event, 'sessions:session-updated', session.id, {
+          ...description, checkoutStatus: 'waiting',
+        }));
+        retainCheckout(() => {
+          release();
+          safeSend(event, 'sessions:session-updated', session.id, { checkoutStatus: null });
+        });
+        safeSend(event, 'sessions:session-updated', session.id, {
+          ...description, checkoutStatus: readOnlyCheckout ? 'read-only' : null,
+        });
       }
+    } catch (error) {
+      if (queuedPromptId) this.svc.processingQueuedPromptIds.delete(queuedPromptId);
+      safeSend(event, 'sessions:session-updated', session.id, { checkoutStatus: null });
+      throw error;
     }
-
-    // CRITICAL: If session has a worktree, use its path instead of workspace path
-    // This ensures Claude Code runs in the worktree directory
-    let effectiveWorkspacePath = session.worktreePath || workspacePath;
 
     // #1343: a worktree is a sibling of the workspace root, so it never matches
     // the root registered at window creation and `nim-asset://` 403s every image
@@ -1494,7 +1523,11 @@ export class MessageStreamingHandler {
 
       // Attach @ mentioned files for non-agent providers
       const { enhancedMessage, attachedFiles } = await setup.stage('mentions', () => attachMentionedFiles(message, workspacePath, provider));
-      const messageToSend = enhancedMessage;
+      const skillWorkspace = effectiveWorkspacePath;
+      const messageToSend = usesGeminiSkillWorkflows(session.provider) && skillWorkspace
+        ? await setup.stage('gemini-skill', () => getAgentWorkflowService(skillWorkspace)
+          .expandGeminiSkillInvocation(enhancedMessage, session.provider))
+        : enhancedMessage;
 
       if (attachedFiles.length > 0) {
         logger.main.info(`[AIService] Attached ${attachedFiles.length} files via @ mentions`, {
@@ -1570,7 +1603,12 @@ export class MessageStreamingHandler {
 
         // Pre-built prompts from DocumentContextService (for user message additions)
         documentContextPrompt: userMessageAdditions.documentContextPrompt,
-        editingInstructions: userMessageAdditions.editingInstructions,
+        editingInstructions: [
+          userMessageAdditions.editingInstructions,
+          session.worktreePath && `Your assigned Git checkout is ${session.worktreePath}. Make task edits in this checkout.`,
+          session.createdBySessionId && 'If this checkout is shared with the parent, its uncommitted changes are visible here.',
+          readOnlyCheckout && 'This session has read-only access to the checkout.',
+        ].filter(Boolean).join('\n') || undefined,
 
         // Origin of this message (e.g. 'wakeup_resume' for ScheduleWakeup-triggered prompts).
         // The transcript parser uses this to render wakeup resumes as a system marker
@@ -1633,7 +1671,10 @@ export class MessageStreamingHandler {
       setup.finish();
       // Awaited so it can never cancel the resume this same turn schedules on its own limit error.
       await cancelUsageLimitResume(session.id).catch(error => logger.main.error('[AIService] Failed to cancel usage-limit resume:', error));
-      const stream = provider.sendMessage(messageToSend, contextWithSession, session.id, sessionMessages, effectiveWorkspacePath, attachments, toolLoopTools, toolLoopSystemPrompt);
+      const systemPrompt = isToolLoopSession && readOnlyCheckout
+        ? `${toolLoopSystemPrompt ?? ''}\nThis session has read-only access to ${effectiveWorkspacePath}.`
+        : toolLoopSystemPrompt;
+      const stream = provider.sendMessage(messageToSend, contextWithSession, session.id, sessionMessages, effectiveWorkspacePath, attachments, toolLoopTools, systemPrompt);
       if (provider instanceof MistralVibeProvider) {
         provider.setNativeWaitListener(id => this.svc.requestVibeWaitWake(id));
       }

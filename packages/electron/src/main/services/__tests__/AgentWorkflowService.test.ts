@@ -47,6 +47,33 @@ describe('AgentWorkflowService', () => {
     });
   });
 
+  it('browses and expands Gemini skills from the active Git workspace and native home directories', async () => {
+    const worktree = path.join(workspacePath, 'worktree');
+    const nested = path.join(worktree, 'subproject');
+    fs.mkdirSync(nested, { recursive: true });
+    fs.writeFileSync(path.join(worktree, '.git'), 'gitdir: /fixture');
+    const writeSkill = (root: string, name: string, body: string, userInvocable = true) => {
+      const dir = path.join(root, name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Skill description\nuser-invocable: ${userInvocable}\n---\n${body}`);
+    };
+    writeSkill(path.join(worktree, '.agents', 'skills'), 'review', 'Check the patch.');
+    writeSkill(path.join(worktree, '.agents', 'skills'), 'hidden', 'Internal only.', false);
+    writeSkill(path.join(workspacePath, '.agents', 'skills'), 'outside', 'Outside the containing Git root.');
+    writeSkill(path.join(userHomePath, '.gemini', 'config', 'skills'), 'shared', 'Shared details.');
+    writeSkill(path.join(userHomePath, '.gemini', 'antigravity-cli', 'skills'), 'cli-only', 'CLI details.');
+
+    const service = new AgentWorkflowService(nested, { userHomePath });
+    const acp = 'antigravity-acp';
+    const rpc = 'antigravity-gemini-agent';
+    expect((await service.listEntries({ provider: acp })).map(skill => skill.name).sort()).toEqual(['cli-only', 'review', 'shared']);
+    expect((await service.listEntries({ provider: rpc })).map(skill => skill.name).sort()).toEqual(['review', 'shared']);
+    for (const provider of [acp, rpc]) {
+      await expect(service.expandGeminiSkillInvocation('/review patch 42', provider)).resolves.toContain('Check the patch.\n\nUser request:\npatch 42');
+      await expect(service.expandGeminiSkillInvocation('/missing example', provider)).resolves.toBe('/missing example');
+    }
+  });
+
   it('loads extension agentWorkflows into the picker and exports them for Claude and Codex', async () => {
     const extensionPath = path.join(extensionsDir, 'repair-tools');
     const workflowsPath = path.join(extensionPath, 'agent-workflows');

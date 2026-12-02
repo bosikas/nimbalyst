@@ -1026,6 +1026,8 @@ export const sessionCurrentTodosAtom = atomFamily((sessionId: string) =>
   })
 );
 
+export const sessionCheckoutStatusAtom = atomFamily(() => atom<'waiting' | 'read-only' | null>(null));
+
 export const sessionWorktreePathAtom = atomFamily((sessionId: string) =>
   atom((get) => get(sessionStoreAtom(sessionId))?.worktreePath ?? null)
 );

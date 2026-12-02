@@ -17,7 +17,7 @@ import {
   getReleaseChannel,
   type ReleaseChannel,
 } from '../utils/store';
-import { usesCodexStyleAgentWorkflows } from '../../shared/agentWorkflowProviders';
+import { usesCodexStyleAgentWorkflows, usesGeminiSkillWorkflows } from '../../shared/agentWorkflowProviders';
 import { createTtlCache } from '../utils/asyncCache';
 import { logger } from '../utils/logger';
 import { resolveClaudeConfigDir } from '@nimbalyst/runtime/ai/server/providers/claudeCode/claudeConfigDir';
@@ -29,6 +29,7 @@ export type AgentWorkflowSourceType =
   | 'workspace-claude-skill'
   | 'extension-workflow'
   | 'legacy-claude-plugin'
+  | 'gemini-skill'
   | 'provider-native';
 
 export interface WorkflowDiagnostic {
@@ -551,6 +552,7 @@ export class AgentWorkflowService {
   // buildSnapshot() resolves each race into their own full filesystem scan.
   // See nimbalyst-local/investigations/startup-contention.md.
   private snapshotCache = createTtlCache<'snapshot', RegistrySnapshot>(DEFAULT_CACHE_TTL_MS);
+  private readonly geminiSkillsCache = createTtlCache<string, AgentWorkflowEntry[]>(DEFAULT_CACHE_TTL_MS);
   private codexExportSyncPromise: Promise<void> | null = null;
   private claudePluginSyncPromise: Promise<string[]> | null = null;
 
@@ -570,10 +572,14 @@ export class AgentWorkflowService {
 
   clearCache(): void {
     this.snapshotCache.invalidate();
+    this.geminiSkillsCache.invalidate();
   }
 
   async listEntries(options: AgentWorkflowQueryOptions = {}): Promise<AgentWorkflowEntry[]> {
     const provider = options.provider ?? 'claude-code';
+    if (usesGeminiSkillWorkflows(provider)) {
+      return this.geminiSkillsCache.get(provider, () => this.listGeminiSkills(provider));
+    }
     const snapshot = await this.getSnapshot();
     const exportSettings = getAgentWorkflowExportSettings();
 
@@ -610,6 +616,60 @@ export class AgentWorkflowService {
       seenNames.add(entry.name);
       return true;
     });
+  }
+
+  private async listGeminiSkills(provider: string): Promise<AgentWorkflowEntry[]> {
+    const geminiHome = path.join(this.userHomePath, '.gemini');
+    const userRoots = provider === 'antigravity-acp'
+      ? [path.join(geminiHome, 'antigravity-cli', 'skills'), path.join(geminiHome, 'skills')]
+      : [];
+    userRoots.push(path.join(geminiHome, 'config', 'skills'));
+
+    // Walk toward the containing repository root. Outside Git, scan the
+    // selected workspace only.
+    const workspaceFolders = [path.resolve(this.workspacePath)];
+    let folder = workspaceFolders[0];
+    while (!fs.existsSync(path.join(folder, '.git')) && path.dirname(folder) !== folder) {
+      folder = path.dirname(folder);
+      workspaceFolders.push(folder);
+    }
+    const projectFolders = fs.existsSync(path.join(folder, '.git')) ? workspaceFolders : workspaceFolders.slice(0, 1);
+    const roots = [
+      ...userRoots.map(root => ({ root, source: 'user' as const })),
+      ...projectFolders.map(folder => ({ root: path.join(folder, '.agents', 'skills'), source: 'project' as const })),
+    ];
+
+    const skills = new Map<string, AgentWorkflowEntry>();
+    for (const { root, source } of roots) {
+      const entries = await fsp.readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return [];
+        throw error;
+      });
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        const file = path.join(root, entry.name, 'SKILL.md');
+        const stat = await fsp.lstat(file).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+          throw error;
+        });
+        if (!stat?.isFile() || stat.size > 24_000) continue;
+        const skill = parseSkillFile(file, source);
+        if (!skill?.content || skill.userInvocable === false || !validateCommand(skill) || skills.has(skill.name)) continue;
+        skills.set(skill.name, { ...skill, id: `gemini-skill:${file}`, sourceType: 'gemini-skill' });
+      }
+    }
+    return [...skills.values()];
+  }
+
+  async expandGeminiSkillInvocation(message: string, provider: string): Promise<string> {
+    const invocation = /^\/([a-zA-Z0-9_:.\-]+)(?:\s|$)/.exec(message);
+    if (!invocation) return message;
+    const skill = await this.getEntryByName(invocation[1], { provider });
+    if (skill?.sourceType !== 'gemini-skill') return message;
+    const task = message.slice(invocation[0].length).trim();
+    return [`Run the ${skill.name} skill from ${skill.filePath}.`, skill.content, task && `User request:\n${task}`]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   async getEntryByName(name: string, options: AgentWorkflowQueryOptions = {}): Promise<AgentWorkflowEntry | null> {

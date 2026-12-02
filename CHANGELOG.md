@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- New coding tasks can start in their own Git worktree. Child sessions share the parent checkout, with project settings for automatic worktrees and concurrent access.
 - Agent shells on Linux and macOS prepare local Node dependencies from the lockfile before building or testing in a linked worktree.
 - Send Now can steer an active Mistral Vibe turn from the desktop app or browser on compatible Vibe installs.
 - The browser host uses the desktop session header and tabs, offers automatic sign-in through a trusted local tunnel, and puts extension panels, PDF Viewer, and Automations in an icon rail.
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Session summaries can include a short outcome, a write-up linked to source messages, and durable next actions for Work Overview.
 - Workspaces can define a PR reviewer preset that starts a Codex review from just a diff and brief, with its own model, instructions, permissions and starting skills, kept separate from global and repository instructions.
 - Extensions can set an auto-archive interval for sessions they own at creation or once the work is finished.
+- Both Gemini integrations can browse workspace skills and use a saved instruction profile for each session.
 - Extensions can start their own sessions with a saved instruction profile, skip repository defaults, and start work in an existing workspace worktree.
 - Session headers and board cards link to the session coordinating their work, and final results can wake an idle coordinator.
 - Session scope summaries show the area of work and remaining steps, accept updates from the working agent with background fallback, and support search filters, per-session generation controls and recorded native usage when available

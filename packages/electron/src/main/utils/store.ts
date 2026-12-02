@@ -1,4 +1,5 @@
 import type { StoredProjectAppearance } from '../../shared/projectAppearance';
+import { DEFAULT_WORKTREE_POLICY, type WorktreePolicy } from '../../shared/worktreePolicy';
 import { normalizeAIProviderOverrides } from './normalizeAIProviderOverrides';
 export { normalizeAIProviderOverrides } from './normalizeAIProviderOverrides';
 import { getProviderCredentials, subscribeProviderCredentialChanges } from '../services/credentials/providerCredentials';
@@ -713,6 +714,7 @@ export interface WorkspaceState {
   // Default base for new worktrees created without an explicit base (#1958).
   // Unset means 'remote-default'. See services/worktreeBaseBranch.ts.
   worktreeDefaultBase?: WorktreeDefaultBaseSetting;
+  worktreePolicy?: Partial<WorktreePolicy>;
   // Privileged extension capability grants scoped to this workspace.
   // Global-scope grants live on AppStoreSchema.extensionPermissionGrantsGlobal.
   // See packages/electron/src/main/extensions/permissionGrantStore.ts for the
@@ -1774,6 +1776,17 @@ export function savePrReviewGhAccountOverride(workspacePath: string, login: stri
   updateWorkspaceState(workspacePath, workspace => {
     workspace.prReviewGhAccountOverride = login;
   });
+}
+
+export function getWorktreePolicy(workspacePath: string): WorktreePolicy {
+  return { ...DEFAULT_WORKTREE_POLICY, ...getWorkspaceState(workspacePath).worktreePolicy };
+}
+
+export function setWorktreePolicy(workspacePath: string, key: keyof WorktreePolicy, value: boolean): WorktreePolicy {
+  updateWorkspaceState(workspacePath, workspace => {
+    workspace.worktreePolicy = { ...workspace.worktreePolicy, [key]: value };
+  });
+  return getWorktreePolicy(workspacePath);
 }
 
 export function getWorktreeDefaultBase(workspacePath: string): WorktreeDefaultBaseSetting | undefined {

@@ -35,7 +35,10 @@ async function collect(stream: AsyncIterableIterator<StreamChunk>): Promise<Stre
   return out;
 }
 
-registerSessionStoreFixture();
+registerSessionStoreFixture(async id => id === 'with-profile' ? {
+  id, provider: 'antigravity-gemini-agent', messages: [], createdAt: 0, updatedAt: 0,
+  metadata: { instructionSnapshot: { path: '/project/reviewer.md', content: 'Apply the frozen reviewer profile.' } },
+} : null);
 
 describe('GeminiAntigravityProvider.sendMessage', () => {
   // vi.MockInstance with the explicit method signature. The unparameterized
@@ -81,6 +84,13 @@ describe('GeminiAntigravityProvider.sendMessage', () => {
     // Model called exactly once -> single no-tool round -> no spawn occurred.
     expect(getModelResponse).toHaveBeenCalledTimes(1);
     expect(executor).not.toHaveBeenCalled();
+  });
+
+  it('sends the stored instruction beside host guidance on a restored session', async () => {
+    getModelResponse.mockResolvedValue('Reviewed.');
+    await collect(provider.sendMessage('Review this', undefined, 'with-profile', [], undefined, undefined, [], 'Host guidance.'));
+    expect(getModelResponse.mock.calls[0]?.[0]).toContain('Host guidance.');
+    expect(getModelResponse.mock.calls[0]?.[0]).toContain('Session instruction file: /project/reviewer.md\nApply the frozen reviewer profile.');
   });
 
   it('yields a tool_call with its result before text+complete when the model requests a tool', async () => {

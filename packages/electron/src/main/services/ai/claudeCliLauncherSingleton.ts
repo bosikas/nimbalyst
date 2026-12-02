@@ -23,7 +23,8 @@ import { getTerminalSessionManager } from '../TerminalSessionManager';
 import { getEnhancedPath, getShellEnvironment } from '../shellEnvironment';
 import { ClaudeCliSessionLauncher } from './ClaudeCliSessionLauncher';
 import { HooklessAgentFileWatcher } from './HooklessAgentFileWatcher';
-import { resolveClaudeCliWorktreeCwd } from './resolveClaudeCliWorktreeCwd';
+import { resolveSessionCheckout } from './sessionCheckout';
+import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { resolveClaudeCliEffort } from './claudeCliEffort';
 import { resolveClaudeExecutablePath, isClaudeExecutableInstalled } from './claudeExecutableResolver';
 import { resolveClaudeCliSupportsPluginDir } from './claudeCliPluginSupport';
@@ -301,31 +302,9 @@ export async function ensureClaudeCliSession(
       // the CLI still works).
       const additionalDirectories = prepareAttachmentsAllowDir(input.workspacePath);
 
-      // #933 / NIM-2001: a worktree session MUST spawn in its worktree so the
-      // CLI's edits land on the worktree branch, not the parent's checked-out
-      // branch. The interactive strip only knows the parent workspace path (it
-      // passes it as `input.cwd`), so resolve the worktree authoritatively from
-      // the session's `worktreeId` here — mirroring the SDK path
-      // (MessageStreamingHandler `effectiveWorkspacePath`) and the queued CLI
-      // path (AIService.dispatchQueuedPromptToClaudeCliSession). Falls back to
-      // `input.cwd` for non-worktree sessions / stale records / lookup errors.
-      const resolvedCwd = await resolveClaudeCliWorktreeCwd(input.sessionId, input.cwd, {
-        getSessionWorktreeId: async (sessionId) => {
-          const { AISessionsRepository } = await import(
-            '@nimbalyst/runtime/storage/repositories/AISessionsRepository'
-          );
-          const session = await AISessionsRepository.get(sessionId);
-          return session?.worktreeId ?? null;
-        },
-        getWorktreePath: async (worktreeId) => {
-          const { createWorktreeStore } = await import('../WorktreeStore');
-          const { getDatabase } = await import('../../database/initialize');
-          const db = getDatabase();
-          const worktree = db ? await createWorktreeStore(db).get(worktreeId) : null;
-          return worktree?.path ?? null;
-        },
-        logWarn: (message, err) => console.warn(message, err),
-      });
+      const session = await AISessionsRepository.get(input.sessionId);
+      if (!session) throw new Error('The Claude Code CLI session no longer exists.');
+      const resolvedCwd = await resolveSessionCheckout(session, input.workspacePath, session.documentContext?.filePath);
 
       // #844: the Agent SDK path forwards the selected effort as
       // CLAUDE_CODE_EFFORT_LEVEL; the CLI path never did, so the selector had no

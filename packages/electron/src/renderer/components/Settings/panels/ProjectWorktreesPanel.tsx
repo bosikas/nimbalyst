@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { WorktreePolicy } from '../../../../shared/worktreePolicy';
 
 type Mode = 'remote-default' | 'current-branch' | 'custom';
 
@@ -36,6 +37,7 @@ interface ProjectWorktreesPanelProps {
 
 export function ProjectWorktreesPanel({ workspacePath, workspaceName }: ProjectWorktreesPanelProps) {
   const [info, setInfo] = useState<ResolveResult | null>(null);
+  const [policy, setPolicy] = useState<WorktreePolicy | null>(null);
   const [branches, setBranches] = useState<string[]>([]);
   // The radio can sit on 'custom' before a branch is chosen; nothing is saved
   // until one is.
@@ -45,11 +47,13 @@ export function ProjectWorktreesPanel({ workspacePath, workspaceName }: ProjectW
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [resolved, branchList] = await Promise.all([
+    const [resolved, branchList, worktreePolicy] = await Promise.all([
       window.electronAPI.invoke('worktree:resolve-default-base', workspacePath) as Promise<ResolveResult>,
       window.electronAPI.invoke('git:branches', workspacePath).catch(() => ({ branches: [] })) as Promise<{ branches?: string[] }>,
+      window.electronAPI.invoke('worktree:get-policy', workspacePath) as Promise<WorktreePolicy>,
     ]);
     setInfo(resolved);
+    setPolicy(worktreePolicy);
     setMode(resolved.setting?.mode ?? 'remote-default');
     // `git branch -a` lists remotes as `remotes/origin/x`; refs are `origin/x`.
     const refs = (branchList.branches ?? [])
@@ -74,6 +78,18 @@ export function ProjectWorktreesPanel({ workspacePath, workspaceName }: ProjectW
       setSaving(false);
     }
   }, [load, workspacePath]);
+
+  async function savePolicy(key: keyof WorktreePolicy, value: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      setPolicy(await window.electronAPI.invoke('worktree:set-policy', workspacePath, key, value));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const chooseMode = (next: Mode) => {
     setMode(next);
@@ -110,6 +126,31 @@ export function ProjectWorktreesPanel({ workspacePath, workspaceName }: ProjectW
           from when none is picked. New worktree branches never track the base branch.
         </p>
       </div>
+
+      <fieldset className="worktree-session-policy flex flex-col gap-3 border-none p-0 m-0" disabled={saving || !policy}>
+        <legend className="mb-2 text-[12px] font-semibold uppercase tracking-wider">Session checkouts</legend>
+        <p className="text-sm text-[var(--nim-text-muted)]">
+          A worktree is another folder for the same Git repository. The session header shows which folder the agent uses.
+        </p>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" checked={policy?.isolateNewTasks ?? false} onChange={event => void savePolicy('isolateNewTasks', event.target.checked)} />
+          <span><strong>Automatically isolate new tasks</strong><br />
+            Start new standalone tasks in their own worktree when a Git repository is available. Children share the parent’s folder. A new worktree starts with committed files. Existing sessions keep their folder.
+          </span>
+        </label>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" checked={policy?.lockWriters ?? false} onChange={event => void savePolicy('lockWriters', event.target.checked)} />
+          <span><strong>Lock shared checkout writes</strong><br />
+            Let one managed agent turn write to a checkout at a time. Turning this off allows simultaneous writes that can overwrite each other’s changes. Git locks and permissions still apply.
+          </span>
+        </label>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" checked={policy?.parallelReaders ?? false} onChange={event => void savePolicy('parallelReaders', event.target.checked)} />
+          <span><strong>Allow read-only workers to run in parallel</strong><br />
+            Let workers with enforced read-only access inspect files while another session edits. They may see edits as they happen.
+          </span>
+        </label>
+      </fieldset>
 
       {info && !info.success && (
         <div className="text-[13px] text-[var(--nim-text-muted)] select-text">

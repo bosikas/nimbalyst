@@ -109,6 +109,7 @@ import { publishQueuedPromptsToSync } from './queuedPromptSyncPublisher';
 import { onWorkspaceWindowAvailable } from '../../window/workspaceWindowAvailability';
 import { dispatchQueuedPromptToClaudeCli } from './claudeCliQueueDispatch';
 import { publishQueuedPromptClaim } from './queuedPromptClaimEvents';
+import { checkoutTurnGate } from './checkoutTurnGate';
 import { steerQueuedPrompt } from './steerQueuedPrompt';
 import { isChildCompletionPrompt, steerQueueWhileVibeWaits } from './vibeWaitQueueWake';
 import { MistralVibeProvider } from '@nimbalyst/runtime/ai/server/providers/MistralVibeProvider';
@@ -649,6 +650,8 @@ export class AIService {
     if (!session) {
       return { success: false, error: 'Session not found' };
     }
+
+    if (checkoutTurnGate.cancelWaiting(sessionId)) return { success: true };
 
     if (session.provider === 'claude-code-cli') {
       const terminalManager = getTerminalSessionManager();

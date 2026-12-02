@@ -10,9 +10,9 @@ import { DEFAULT_SESSION_LIST_APPEARANCE } from '../../../../shared/sessionListA
 vi.mock('../../RemoteMachineSelector', () => ({ RemoteMachineSelector: () => null }));
 vi.mock('@nimbalyst/runtime/ui/icons/MaterialSymbol', () => ({ MaterialSymbol: () => null }));
 afterEach(cleanup);
-function setup() {
+function setup(newSessionProvider?: string) {
   const props = {
-    workspacePath: '/project', search: '', onSearch: vi.fn(), onNew: vi.fn(),
+    workspacePath: '/project', newSessionProvider, search: '', onSearch: vi.fn(), onNew: vi.fn(),
     sort: 'updated' as const, onSort: vi.fn(), archived: false, onArchive: vi.fn(),
     kanban: false, onKanban: vi.fn(), compact: false, onCompact: vi.fn(), context: false, onContext: vi.fn(), count: 27,
     workFilter: 'all' as const, onWorkFilter: vi.fn(), areas: ['Navigation', 'Builds'],
@@ -105,4 +105,17 @@ it('creates a review-style session with explicit policies without changing defau
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Auto-archive minutes' }), { target: { value: '30' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
   await waitFor(() => expect(props.onNew).toHaveBeenCalledWith({ generateSummary: false, autoArchiveAfterMinutes: 30, instructionFile: '', skipDefaultInstructions: false }));
+});
+
+it.each(['antigravity-acp', 'antigravity-gemini-agent'])('submits the Gemini profile without enabling rule exclusion for %s', async provider => {
+  const props = setup(provider);
+  fireEvent.click(screen.getByRole('button', { name: 'Session options' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'New session with options…' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /Instruction file/ }), { target: { value: 'reviewer.md' } });
+  expect((screen.getByRole('checkbox', { name: 'Skip default instruction files' }) as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+  await waitFor(() => expect(props.onNew).toHaveBeenCalledWith(expect.objectContaining({
+    instructionFile: 'reviewer.md',
+    skipDefaultInstructions: false,
+  })));
 });

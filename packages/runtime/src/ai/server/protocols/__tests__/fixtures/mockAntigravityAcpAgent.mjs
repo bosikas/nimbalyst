@@ -89,6 +89,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     const text = prompt.find((block) => block.type === 'text')?.text;
+    if (text === 'report fixture guidance') {
+      const guidance = prompt.find(block => block.type === 'resource' && block.resource.uri === 'nimbalyst://system-instructions');
+      update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: guidance?.resource.text ?? '' } });
+      finish(id, 'end_turn');
+      continue;
+    }
     if (['ask fixture form', 'ask fixture request form', 'ask fixture stale form'].includes(text)) {
       if (!formSupported) {
         fail(id, -32602, 'Client did not advertise form elicitation');
