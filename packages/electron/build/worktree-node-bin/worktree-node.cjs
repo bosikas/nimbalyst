@@ -99,11 +99,12 @@ async function prepare(binary, manager, project, worktree) {
   const marker = path.join(cache, key);
   const fingerprint = createHash('sha256').update(fs.readFileSync(lock)).update(fs.readFileSync(manifest)).digest('hex');
   const npmEntries = manager === 'npm' ? JSON.parse(fs.readFileSync(lock, 'utf8')).packages : undefined;
+  const npmNeedsModules = npmEntries && Object.keys(npmEntries).some(name => name.startsWith('node_modules/'));
   const localTree = () => checkLocalModules(dir, worktree.root);
   const ready = () => {
     const local = localTree();
     if (npmEntries) {
-      return local && npmTreeMatchesLock(dir, npmEntries);
+      return (!npmNeedsModules || local) && npmTreeMatchesLock(dir, npmEntries);
     }
     return (local || (manager === 'yarn' && fs.existsSync(path.join(dir, '.pnp.cjs')))) &&
       fs.existsSync(marker) && fs.readFileSync(marker, 'utf8') === fingerprint;

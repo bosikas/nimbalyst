@@ -50,4 +50,7 @@ fi
   fs.rmSync(path.join(modules, 'react'), { recursive: true });
   assert.equal(execFileSync('npm', ['--prefix', 'nested', 'test'], { cwd: checkout, env, encoding: 'utf8' }),
     'ci --prefer-offline --include=dev\n--prefix nested test\n');
+  fs.rmSync(modules, { recursive: true });
+  fs.writeFileSync(path.join(project, 'package-lock.json'), '{"packages":{"":{}}}');
+  assert.equal(npm(project), 'test\n');
 });
