@@ -6,7 +6,7 @@ import { usesGeminiSessionProfiles, type SessionInstructionOptions, type Session
 
 export function supportsSessionInstructionProfiles(provider: string, sessionType?: string): boolean {
   return sessionType !== 'claude-code-cli'
-    && (usesGeminiSessionProfiles(provider) || ['openai-codex', 'openai-codex-acp', 'claude-code', 'mistral-vibe'].includes(provider));
+    && (usesGeminiSessionProfiles(provider) || ['openai-codex', 'openai-codex-acp', 'claude-code', 'mistral-vibe', 'opencode'].includes(provider));
 }
 
 /** Resolve before inserting a session or creating a worktree. Never truncate instructions. */
@@ -20,14 +20,11 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
   if (typeof skipDefaultInstructions !== 'boolean') throw new Error('skipDefaultInstructions must be a boolean.');
   if (instructionFile !== undefined && typeof instructionFile !== 'string') throw new Error('instructionFile must be a string.');
   const file = instructionFile?.trim();
-  if (provider === 'opencode' && skipDefaultInstructions) {
-    throw new Error('OpenCode cannot skip its default instructions.');
-  }
   if (provider === 'antigravity-acp' && skipDefaultInstructions) {
     throw new Error('Antigravity CLI cannot skip its default workspace rules. Clear “Skip default instruction files” to add a profile.');
   }
-  if ((file || skipDefaultInstructions) && provider !== 'opencode' && !supportsSessionInstructionProfiles(provider, sessionType)) {
-    throw new Error('Custom session instructions are supported by Codex, Claude Agent, Mistral Vibe, and both Gemini integrations.');
+  if ((file || skipDefaultInstructions) && !supportsSessionInstructionProfiles(provider, sessionType)) {
+    throw new Error('Custom session instructions are supported by Codex, Claude Agent, Mistral Vibe, OpenCode, and both Gemini integrations.');
   }
   const selection = {
     skipDefaultInstructions,

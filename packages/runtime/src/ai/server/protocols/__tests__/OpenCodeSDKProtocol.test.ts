@@ -633,6 +633,28 @@ describe('OpenCodeSDKProtocol', () => {
     expect(OpenCodeServerManager.getInstance().isRunning).toBe(false);
   });
 
+  it('starts a separate server for sessions that replace project instructions', async () => {
+    OpenCodeServerManager.resetForTests();
+    const { spawn } = await import('child_process');
+    const launches = vi.mocked(spawn);
+    const { loadSdkModule } = createMockSdkModule([]);
+    const ordinary = new OpenCodeSDKProtocol(loadSdkModule);
+    const custom = new OpenCodeSDKProtocol(loadSdkModule);
+    const count = launches.mock.calls.length;
+    const regular = await ordinary.createSession({ workspacePath: '/tmp/test' });
+    const replacement = await custom.createSession({ workspacePath: '/tmp/test', raw: { skipDefaultInstructions: true } });
+    try {
+      expect(launches.mock.calls).toHaveLength(count + 2);
+      expect(OpenCodeServerManager.getInstance()).not.toBe(OpenCodeServerManager.getInstance(true));
+      expect(launches.mock.calls[count + 1][2]).toMatchObject({
+        env: { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' },
+      });
+    } finally {
+      custom.cleanupSession(replacement);
+      ordinary.cleanupSession(regular);
+    }
+  });
+
   it('releases the OpenCode server reference when the provider is destroyed', async () => {
     // Nothing calls the provider's own cleanup hooks; destroy() is what
     // ProviderFactory reaches, so it has to be the point where live protocol

@@ -132,6 +132,7 @@ function isAbortError(error: unknown): boolean {
  */
 export class OpenCodeServerManager {
   private static instance: OpenCodeServerManager | null = null;
+  private static replacementInstance: OpenCodeServerManager | null = null;
 
   /**
    * Test hook: overrides the startup health-check deadline (ms). Leave null in
@@ -156,16 +157,15 @@ export class OpenCodeServerManager {
   /** Rolling tail of server stderr lines, included in startup failure messages. */
   private stderrTail: string[] = [];
 
-  private constructor() {
+  private constructor(private readonly replaceProjectInstructions = false) {
     // Kill any spawned server when the host process exits so `opencode serve`
     // doesn't outlive the app and accumulate as a zombie. Registered once.
     if (!processCleanupRegistered) {
       processCleanupRegistered = true;
       process.once('exit', () => {
-        const proc = OpenCodeServerManager.instance?.serverProcess;
-        if (proc) {
+        for (const manager of [OpenCodeServerManager.instance, OpenCodeServerManager.replacementInstance]) {
           try {
-            proc.kill('SIGKILL');
+            manager?.serverProcess?.kill('SIGKILL');
           } catch {
             // best-effort; process is exiting anyway
           }
@@ -174,7 +174,10 @@ export class OpenCodeServerManager {
     }
   }
 
-  static getInstance(): OpenCodeServerManager {
+  static getInstance(replaceProjectInstructions = false): OpenCodeServerManager {
+    if (replaceProjectInstructions) {
+      return OpenCodeServerManager.replacementInstance ??= new OpenCodeServerManager(true);
+    }
     if (!OpenCodeServerManager.instance) {
       OpenCodeServerManager.instance = new OpenCodeServerManager();
     }
@@ -184,7 +187,9 @@ export class OpenCodeServerManager {
   /** Test-only: tear down and drop the singleton so each test starts clean. */
   static resetForTests(): void {
     OpenCodeServerManager.instance?.killServerProcess();
+    OpenCodeServerManager.replacementInstance?.killServerProcess();
     OpenCodeServerManager.instance = null;
+    OpenCodeServerManager.replacementInstance = null;
   }
 
   private getStartupTimeoutMs(): number {
@@ -252,6 +257,9 @@ export class OpenCodeServerManager {
     const serverEnv: Record<string, string> = {
       ...process.env as Record<string, string>,
       ...(env || {}),
+      // OpenCode discovers project AGENTS.md as part of project config. Flags
+      // are read on server startup, so a replacement session has its own server.
+      ...(this.replaceProjectInstructions ? { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' } : {}),
     };
 
     this.lastSpawnError = null;
@@ -589,7 +597,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
    * fall back to zero and the `opencode serve` child outlived the app's use of
    * it (#574).
    */
-  private readonly serverRefsBySessionId = new Set<string>();
+  private readonly serverRefsBySessionId = new Map<string, OpenCodeServerManager>();
   private readonly resolvedModelBySessionId = new Map<
     string,
     { providerID: string; modelID: string }
@@ -627,7 +635,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
    * Create a new session
    */
   async createSession(options: SessionOptions): Promise<ProtocolSession> {
-    const serverManager = OpenCodeServerManager.getInstance();
+    const serverManager = OpenCodeServerManager.getInstance(options.raw?.skipDefaultInstructions === true);
     let acquisitionOutstanding = true;
     try {
       await serverManager.ensureRunning(options.workspacePath, options.env);
@@ -641,7 +649,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
 
       const sessionId = result.data?.id ?? (result as any).id;
       console.log('[OPENCODE-PROTOCOL] Session created:', sessionId);
-      this.retainServerReference(sessionId);
+      this.retainServerReference(sessionId, serverManager);
       acquisitionOutstanding = false;
 
       return {
@@ -661,7 +669,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
    * Resume an existing session
    */
   async resumeSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
-    const serverManager = OpenCodeServerManager.getInstance();
+    const serverManager = OpenCodeServerManager.getInstance(options.raw?.skipDefaultInstructions === true);
     let acquisitionOutstanding = true;
     try {
       await serverManager.ensureRunning(options.workspacePath, options.env);
@@ -670,7 +678,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       await this.registerMcpServers(client, options);
 
       console.log('[OPENCODE-PROTOCOL] Resuming session:', sessionId);
-      this.retainServerReference(sessionId);
+      this.retainServerReference(sessionId, serverManager);
       acquisitionOutstanding = false;
 
       return {
@@ -698,7 +706,8 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
    */
   async listSlashCommands(session: ProtocolSession): Promise<string[]> {
     const directory = (session.raw?.options as SessionOptions | undefined)?.workspacePath;
-    const key = `${OpenCodeServerManager.getInstance().serverGeneration}:${directory ?? ''}`;
+    const server = this.serverRefsBySessionId.get(session.id) ?? OpenCodeServerManager.getInstance();
+    const key = `${session.raw?.baseUrl}:${server.serverGeneration}:${directory ?? ''}`;
 
     const cached = this.slashCommandCache;
     if (cached?.key === key) {
@@ -752,12 +761,14 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
    * has already incremented the count for this call; a session that already
    * holds a reference hands the surplus one straight back.
    */
-  private retainServerReference(sessionId: string): void {
-    if (this.serverRefsBySessionId.has(sessionId)) {
-      OpenCodeServerManager.getInstance().release();
+  private retainServerReference(sessionId: string, manager: OpenCodeServerManager): void {
+    const previous = this.serverRefsBySessionId.get(sessionId);
+    if (previous === manager) {
+      manager.release();
       return;
     }
-    this.serverRefsBySessionId.add(sessionId);
+    previous?.release();
+    this.serverRefsBySessionId.set(sessionId, manager);
   }
 
   private async getActiveSessionClient(session: ProtocolSession): Promise<OpenCodeClientLike> {
@@ -765,7 +776,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     if (!baseUrl) {
       throw new Error('Invalid session: missing baseUrl');
     }
-    if (!OpenCodeServerManager.getInstance().isRunning) {
+    if (!(this.serverRefsBySessionId.get(session.id) ?? OpenCodeServerManager.getInstance()).isRunning) {
       throw new Error('Cannot use OpenCode session RPCs: the server is not running.');
     }
     return this.getClient(baseUrl);
@@ -1186,10 +1197,10 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
   abortSession(session: ProtocolSession): void {
     this.aborted.add(session.id);
     // Also call the server abort endpoint
-    this.getClientIfReady()?.session.abort({
+    void this.getActiveSessionClient(session).then(client => client.session.abort({
       path: { id: session.id },
       query: { directory: (session.raw?.options as SessionOptions)?.workspacePath },
-    }).catch(() => {});
+    })).catch(() => {});
   }
 
   /**
@@ -1199,9 +1210,8 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
   cleanupSession(session: ProtocolSession): void {
     this.aborted.delete(session.id);
     this.resolvedModelBySessionId.delete(session.id);
-    if (this.serverRefsBySessionId.delete(session.id)) {
-      OpenCodeServerManager.getInstance().release();
-    }
+    this.serverRefsBySessionId.get(session.id)?.release();
+    this.serverRefsBySessionId.delete(session.id);
   }
 
   /**
@@ -1456,12 +1466,6 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     return this.client;
   }
 
-  /**
-   * Get the client if already initialized (non-async, for abort)
-   */
-  private getClientIfReady(): OpenCodeClientLike | null {
-    return this.client;
-  }
 }
 
 function toTokenCount(value: unknown): number {

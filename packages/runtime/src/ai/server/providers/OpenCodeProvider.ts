@@ -244,6 +244,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
       workspacePath: options.workspacePath,
       model: this.config?.model || 'default',
       env: OpenCodeProvider.buildOpenCodeEnvironment(),
+      raw: { skipDefaultInstructions: await this.sessionDirectives.skipsDefaults(sessionId) },
     });
     this.liveProtocolSessions.set(sessionId, session);
     return session;
@@ -318,7 +319,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
       return;
     }
 
-    const { directive, startupSkills } = await this.sessionDirectives.selection(sessionId);
+    const { directive, startupSkills, skipDefaultInstructions } = await this.sessionDirectives.selection(sessionId);
     const reviewSkills = startupSkills?.length ? `Load and follow these review skills: ${startupSkills.join(', ')}.` : undefined;
     const systemPrompt = this.buildSystemPrompt(
       documentContext, [directive, reviewSkills].filter(Boolean).join('\n\n') || undefined,
@@ -368,6 +369,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
         env,
         raw: {
           systemPrompt,
+          skipDefaultInstructions,
           abortSignal: abortController.signal,
           openCodeVariant: this.config?.effortLevel,
           openCodeQuestionHost: sessionId ? this.createQuestionHost(sessionId) : undefined,

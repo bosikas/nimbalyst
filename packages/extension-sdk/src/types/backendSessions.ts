@@ -120,10 +120,10 @@ export interface CreateOwnedSessionOptions {
   directive?: string;
   /**
    * Markdown instruction profile, absolute or relative to the workspace root.
-   * Snapshotted at creation (up to 24,000 UTF-8 bytes). Codex and Claude Agent only.
+   * Snapshotted at creation (up to 24,000 UTF-8 bytes).
    */
   instructionFile?: string;
-  /** Skip automatic repository instructions on Codex or Claude Agent. */
+  /** Skip automatic repository instructions on providers that support replacement. */
   skipDefaultInstructions?: boolean;
   nativeMultiAgent?: boolean;
   /** Run in this existing, active worktree of the workspace. Path may be absolute or workspace-relative. */

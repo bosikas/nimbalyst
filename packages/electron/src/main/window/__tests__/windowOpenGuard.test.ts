@@ -5,12 +5,18 @@ vi.mock('electron', () => ({
   shell: { openExternal: vi.fn() },
 }));
 
-import { decideWindowOpen } from '../windowOpenGuard';
+import { decideWindowOpen, isAwmRoleProfilePopup } from '../windowOpenGuard';
 
 const DEV_OPENER = 'http://localhost:5273/index.html';
 const PROD_OPENER = 'file:///Applications/Nimbalyst.app/out/renderer/index.html';
 
 describe('decideWindowOpen', () => {
+  it('reserves the blank role profile window without allowing arbitrary popups', () => {
+    expect(isAwmRoleProfilePopup('about:blank', 'nimbalyst-awm-role-profile-1')).toBe(true);
+    expect(isAwmRoleProfilePopup('about:blank', '_blank')).toBe(false);
+    expect(isAwmRoleProfilePopup('https://example.com', 'nimbalyst-awm-role-profile-1')).toBe(false);
+  });
+
   it('denies a relative file link leaked against the dev-server origin', () => {
     // `window.open('./samples/motor-cradle.replicad.ts')` resolves to the
     // renderer origin — the NIM-1487 white-window repro.

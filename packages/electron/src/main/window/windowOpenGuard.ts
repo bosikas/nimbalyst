@@ -18,12 +18,16 @@
  * this one — its behavior is unchanged.
  */
 
-import { app } from 'electron';
+import { app, BrowserWindow } from 'electron';
 
 import { routeConsoleLink } from '../services/consoleLinks/consoleLinkHandlers';
 import { openExternalInBackground } from '../utils/systemShell';
 
 export type WindowOpenDecision = 'allow' | 'open-external' | 'deny';
+
+export function isAwmRoleProfilePopup(url: string, frameName: string): boolean {
+  return url === 'about:blank' && /^nimbalyst-awm-role-profile-\d+$/.test(frameName);
+}
 
 export function decideWindowOpen(url: string, openerUrl: string | null): WindowOpenDecision {
   if (url.startsWith('collab-asset://')) {
@@ -62,7 +66,22 @@ export function decideWindowOpen(url: string, openerUrl: string | null): WindowO
 
 export function installWindowOpenGuard(): void {
   app.on('web-contents-created', (_event, contents) => {
-    contents.setWindowOpenHandler(({ url }) => {
+    contents.setWindowOpenHandler(({ url, frameName }) => {
+      const parent = BrowserWindow.fromWebContents(contents);
+      if (parent && isAwmRoleProfilePopup(url, frameName)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            parent,
+            width: 1120,
+            height: 820,
+            minWidth: 560,
+            minHeight: 450,
+            autoHideMenuBar: true,
+            webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: undefined },
+          },
+        };
+      }
       const decision = decideWindowOpen(url, contents.getURL() || null);
       if (decision === 'allow') {
         return { action: 'allow' };
