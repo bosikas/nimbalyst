@@ -265,6 +265,10 @@
     ],
     "extraResources": [
       {
+        "from": "build/worktree-node-bin",
+        "to": "worktree-node-bin"
+      },
+      {
         "from": "../cloudflare-sandbox/dist",
         "to": "cloudflare-sandbox",
         "filter": [

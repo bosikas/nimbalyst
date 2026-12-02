@@ -214,6 +214,8 @@ interface WorktreeSingleProps {
 
 ### Installing Node dependencies
 
+On Linux and macOS, agent shells using Nimbalyst's managed PATH prepare linked worktrees before standard npm, pnpm, Yarn, and Bun build and test commands. The package manager uses the project's lockfile and its normal package cache. Each worktree keeps its own installed dependencies. A whole-directory `node_modules` symlink must be moved aside before setup can run.
+
 The root and Electron build commands check dependencies in linked worktrees on macOS and Linux. Use your normal build command. If pnpm finds missing or stale dependencies, the build installs them first with the frozen lockfile. CI and official builds continue to use their explicit setup.
 
 To install dependencies directly, run `python3 scripts/install-worktree-deps.py` from the worktree root. New worktrees reuse the primary checkout's writable pnpm store. If the sandbox restricts that store, the installer asks pnpm for its fallback from the primary checkout so the fallback is shared too. Existing dependency trees keep their recorded store. Set `NIMBALYST_PNPM_STORE_DIR` to an absolute shared store path for fresh installs when agents have a designated writable cache. Windows uses `pnpm install`.

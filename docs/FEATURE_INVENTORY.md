@@ -185,6 +185,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 ## Git Worktrees
 
 - Create isolated worktrees for AI coding sessions (Cmd+Alt+W)
+- Prepare Node dependencies from the repository lockfile before standard build and test commands in linked worktrees, using the managed agent PATH on Linux and macOS.
 - Automatically use an isolated worktree for Mistral Vibe sessions in Git projects, including resumed sessions. When Vibe already trusts the primary checkout, it can load `AGENTS.md`, project skills and hooks natively in its registered worktree.
 - In desktop and browser Vibe sessions, Send Now can deliver a queued message to the active turn on compatible Python-based Vibe installs. Other Vibe installs use interrupt-and-send.
 - Vibe sessions automatically stop a turn when streamed reasoning repeats heavily without new output or tool activity. The session shows a recovery message and retains the work already written.

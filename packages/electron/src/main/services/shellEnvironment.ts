@@ -1,4 +1,5 @@
 import { exec } from 'child_process';
+import { app } from 'electron';
 import * as fsSync from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -533,6 +534,12 @@ export function getEnhancedPath(): string {
     return [...new Set(windowsPaths)].join(';');
   }
 
+  const worktreeNodeBin = app.isPackaged
+    ? path.join(process.resourcesPath, 'worktree-node-bin')
+    : path.join(app.getAppPath(), 'build', 'worktree-node-bin');
+  if (fsSync.existsSync(path.join(worktreeNodeBin, 'npm'))) {
+    paths.unshift(worktreeNodeBin);
+  }
   return dedupePathEntries(paths, ':');
 }
 

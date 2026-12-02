@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- Agent shells on Linux and macOS prepare local Node dependencies from the lockfile before building or testing in a linked worktree.
 - Send Now can steer an active Mistral Vibe turn from the desktop app or browser on compatible Vibe installs.
 - The browser host uses the desktop session header and tabs, offers automatic sign-in through a trusted local tunnel, and puts extension panels, PDF Viewer, and Automations in an icon rail.
 - Mistral Vibe uses your signed-in CLI's model catalog in the session picker and offers the thinking controls each model supports.
