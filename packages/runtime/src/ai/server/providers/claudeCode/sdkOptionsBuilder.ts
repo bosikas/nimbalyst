@@ -42,6 +42,8 @@ export interface BuildSdkOptionsDeps {
     sessionId?: string;
     workspacePath: string;
     profile?: 'standard' | 'meta-agent';
+    /** MCP server config keys the session may use; absent means all. */
+    allowlist?: string[];
   }) => Promise<Record<string, any>>;
   createCanUseToolHandler: (sessionId?: string, workspacePath?: string, permissionsPath?: string) => any;
   toolHooksService: {
@@ -81,6 +83,13 @@ export interface BuildSdkOptionsParams {
   mcpConfigWorkspacePath?: string;
   isMetaAgent?: boolean;
   skipDefaultInstructions?: boolean;
+  /**
+   * Extension-created session startup limits. `mcpServers` keeps only these
+   * server config keys (plus core) and turns off Claude Code's own MCP
+   * discovery; `skills` limits the skill listing to these names.
+   */
+  mcpServerAllowlist?: string[];
+  skillAllowlist?: string[];
 }
 
 /**
@@ -291,7 +300,10 @@ export async function buildSdkOptions(
       ? { extraArgs: { chrome: null } }
       : {}),
     // Headless provisioned servers must not be merged with repository or user discovery.
-    ...(explicitOnly && !mcpLockdown ? { strictMcpConfig: true } : {}),
+    // An MCP allowlist is meaningless if Claude Code adds its own discovered servers back.
+    ...((explicitOnly || params.mcpServerAllowlist) && !mcpLockdown ? { strictMcpConfig: true } : {}),
+    // A context filter, not a sandbox: unlisted skills leave the listing and the Skill tool.
+    ...(params.skillAllowlist ? { skills: params.skillAllowlist } : {}),
     // NIM-1988: this is the provider-owned, first-build snapshot, not a live
     // config read. The SDK rebuilds the API tool prefix on resumed turns, so a
     // server appearing/disappearing here would force a tools_changed miss over
@@ -312,6 +324,7 @@ export async function buildSdkOptions(
           sessionId,
           workspacePath: mcpConfigWorkspacePath || workspacePath,
           profile: isMetaAgent ? 'meta-agent' : 'standard',
+          ...(params.mcpServerAllowlist ? { allowlist: params.mcpServerAllowlist } : {}),
         }),
     cwd: workspacePath,
     abortController,
@@ -332,7 +345,8 @@ export async function buildSdkOptions(
     // When plan tracking is enabled, direct plan files to the project's plans folder
     // (relative to cwd). This applies whenever the agent enters plan mode, even mid-session.
     settings: {
-      ...(params.skipDefaultInstructions ? { claudeMdExcludes: ['**'] } : {}),
+      // Auto-memory is an instruction source too: skipping defaults skips it.
+      ...(params.skipDefaultInstructions ? { claudeMdExcludes: ['**'], autoMemoryEnabled: false } : {}),
       ...(ClaudeCodeDeps.planTrackingEnabled && { plansDirectory: 'nimbalyst-local/plans' }),
       // Nimbalyst renders its own AskUserQuestion widget and waits for a real
       // human answer, so the CLI's idle auto-continue -- which fills in

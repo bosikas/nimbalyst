@@ -196,3 +196,35 @@ describe('buildSdkOptions Claude in Chrome', () => {
     expect(options.extraArgs?.chrome).toBeUndefined();
   });
 });
+
+describe('buildSdkOptions extension session startup limits', () => {
+  afterEach(() => { setHostEnvironment(null); });
+  beforeEach(() => { __resetEnterpriseManagedMcpConfigCache(); });
+
+  it('turns off auto-memory with the default instruction files', async () => {
+    const skipped = await buildSdkOptions(makeDeps(), makeParams({ skipDefaultInstructions: true }));
+    expect(skipped.options.settings).toMatchObject({ claudeMdExcludes: ['**'], autoMemoryEnabled: false });
+    const normal = await buildSdkOptions(makeDeps(), makeParams());
+    expect(normal.options.settings).not.toHaveProperty('autoMemoryEnabled');
+  });
+
+  it('passes the MCP allowlist to the snapshot and turns off Claude Code discovery', async () => {
+    const getMcpServersSnapshot = vi.fn(async () => ({ nimbalyst: {}, 'nimbalyst-awm': {} }));
+    const { options } = await buildSdkOptions(
+      makeDeps({ getMcpServersSnapshot }),
+      makeParams({ mcpServerAllowlist: ['nimbalyst-awm'] }),
+    );
+    expect(getMcpServersSnapshot).toHaveBeenCalledWith(expect.objectContaining({ allowlist: ['nimbalyst-awm'] }));
+    expect(options.strictMcpConfig).toBe(true);
+  });
+
+  it('limits the skill listing only when an allowlist is given', async () => {
+    const limited = await buildSdkOptions(makeDeps(), makeParams({ skillAllowlist: ['deliver'] }));
+    expect(limited.options.skills).toEqual(['deliver']);
+    const none = await buildSdkOptions(makeDeps(), makeParams({ skillAllowlist: [] }));
+    expect(none.options.skills).toEqual([]);
+    const normal = await buildSdkOptions(makeDeps(), makeParams());
+    expect(normal.options).not.toHaveProperty('skills');
+    expect(normal.options.strictMcpConfig).toBeUndefined();
+  });
+});

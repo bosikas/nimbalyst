@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { appendSessionDirective, buildClaudeCodeSystemPrompt, buildMetaAgentSystemPrompt, buildDevAgentSystemPrompt } from '../prompt';
+import { buildCompactAgentSystemPrompt } from '../server/providers/compactAgentSystemPrompt';
 
 describe('buildClaudeCodeSystemPrompt', () => {
   it('can disable built-in commit guidance without removing a human session directive', () => {
@@ -275,5 +276,41 @@ describe('authorization, questions and deferred procedures', () => {
     const custom = buildClaudeCodeSystemPrompt({ guidanceSettings: {}, guidanceText: { 'context-discovery': 'My delegation policy.' } });
     expect(custom).toContain('My delegation policy.');
     expect(custom).not.toContain(line);
+  });
+});
+
+describe('worker guidance profile', () => {
+  const full = {
+    hasSessionNaming: true, worktreePath: '/repo/wt', gitContext: 'Current branch: main',
+    planTrackingEnabled: true, sessionDirective: 'Worker brief.',
+  };
+
+  it('drops the user-facing sections and keeps identity, files, discovery, worktree and repository context', () => {
+    const lean = buildClaudeCodeSystemPrompt({ ...full, guidanceProfile: 'worker' });
+    const normal = buildClaudeCodeSystemPrompt(full);
+    for (const text of ['AskUserQuestion', 'display_to_user', 'update_session_meta', 'developer_git_commit_proposal']) {
+      expect(normal).toContain(text);
+      expect(lean).not.toContain(text);
+    }
+    for (const text of ['## File References', '/repo/wt', 'Current branch: main', 'Worker brief.', 'Delegation tools']) {
+      expect(lean).toContain(text);
+    }
+    expect(lean.length).toBeLessThan(normal.length / 2);
+  });
+
+  it('leaves the prompt unchanged without a profile', () => {
+    expect(buildClaudeCodeSystemPrompt({ ...full, guidanceProfile: undefined })).toBe(buildClaudeCodeSystemPrompt(full));
+  });
+
+  it('applies to the compact Codex and Vibe prompts', () => {
+    for (const provider of ['openai-codex', 'mistral-vibe'] as const) {
+      const options = { provider, hasOutOfBandNaming: false, hasSessionNaming: true, documentContext: { worktreePath: '/repo/wt' } as any };
+      const normal = buildCompactAgentSystemPrompt(options);
+      const lean = buildCompactAgentSystemPrompt({ ...options, guidanceProfile: 'worker' });
+      expect(normal).toContain('update_session_meta');
+      expect(lean).not.toContain('update_session_meta');
+      expect(lean).not.toContain('AskUserQuestion');
+      expect(lean).toContain('/repo/wt');
+    }
   });
 });

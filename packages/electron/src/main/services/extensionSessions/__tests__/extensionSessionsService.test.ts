@@ -314,6 +314,47 @@ describe('extension session broker scoping', () => {
     ]);
   });
 
+  it('records lean startup limits under the keys spawn_session uses', async () => {
+    const base = { ownerKey: 'ada', name: 'n' };
+    await dispatchExtensionSessionsOp(scope, 'create', {
+      ...base, provider: 'openai-codex', model: 'gpt-5.5', guidance: 'worker',
+      mcpServers: ['nimbalyst-awm', 'context-mode', 'nimbalyst-awm'], startupSkills: ['pr-review'], skills: ['deliver', 'pr-review'],
+      permissions: 'read-only', generateSummary: false,
+    });
+    await dispatchExtensionSessionsOp(scope, 'create', { ...base, provider: 'claude-code', model: 'opus', skills: [] });
+    await dispatchExtensionSessionsOp(scope, 'create', { ...base, provider: 'claude-code', model: 'opus' });
+    const [lean, noSkills, plain] = vi.mocked(AISessionsRepository.create).mock.calls.map((c) => (c[0] as any).metadata);
+    expect(lean).toMatchObject({
+      guidanceProfile: 'worker',
+      mcpServerAllowlist: ['nimbalyst-awm', 'context-mode'],
+      startupSkills: ['pr-review'],
+      skillAllowlist: ['pr-review', 'deliver'],
+      codexPermissions: 'read-only',
+      generateSummary: false,
+    });
+    expect(noSkills.skillAllowlist).toEqual([]);
+    for (const key of ['guidanceProfile', 'mcpServerAllowlist', 'startupSkills', 'skillAllowlist', 'codexPermissions', 'generateSummary']) {
+      expect(plain).not.toHaveProperty(key);
+    }
+  });
+
+  it.each([
+    [{ guidance: 'owner' }, /guidance must be one of: worker/],
+    [{ mcpServers: 'nimbalyst-awm' }, /mcpServers must be an array/],
+    [{ mcpServers: [''] }, /mcpServers must be an array/],
+    [{ startupSkills: [3] }, /startupSkills must be an array/],
+    [{ skills: {} }, /skills must be an array/],
+    [{ permissions: 'admin' }, /permissions must be/],
+    [{ permissions: 'read-only' }, /cannot enforce read-only/],
+    [{ generateSummary: 'no' }, /generateSummary must be a boolean/],
+  ])('rejects invalid startup limits %o before creating a session', async (args, error) => {
+    await expect(dispatchExtensionSessionsOp(scope, 'create', {
+      ownerKey: 'ada', name: 'n', provider: 'claude-code', model: 'opus', prompt: 'hi', ...args,
+    })).rejects.toThrow(error);
+    expect(AISessionsRepository.create).not.toHaveBeenCalled();
+    expect(queue.queuePromptForSession).not.toHaveBeenCalled();
+  });
+
   it('merges owner metadata into the bag without touching the rest of the row metadata', async () => {
     sessions.set('mine', { ...sessions.get('mine'), metadata: { ...owner(ME), ownerMetadata: { chapter: 1, stale: true }, phase: 'x' } });
     const res = await dispatchExtensionSessionsOp(scope, 'updateOwnerMetadata', {

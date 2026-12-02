@@ -16,6 +16,7 @@
  */
 
 import path from 'path';
+import type { GuidanceProfile } from '../../builtInGuidance';
 import { BaseAgentProvider } from './BaseAgentProvider';
 import { buildUserMessageAddition } from './documentContextUtils';
 import { describeUnusableWorkspacePath } from './workspacePreconditions';
@@ -289,7 +290,7 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
     const sessionDirective = selection.directive;
     const systemPrompt = this.buildSystemPrompt(
       documentContext, isMetaAgent, workflowPreset, sessionDirective, this.isNamedOutOfBand(sessionId, documentContext),
-      readSessionPolicy(sessionRecord?.metadata).generateSummary,
+      readSessionPolicy(sessionRecord?.metadata).generateSummary, selection.guidanceProfile,
     );
     const { userMessageAddition, messageWithContext } = buildUserMessageAddition(message, documentContext);
     const unsupportedAttachmentHints = attachments?.filter(
@@ -358,6 +359,7 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
         sessionId,
         workspacePath: mcpConfigWorkspacePath,
         profile: isMetaAgent ? 'meta-agent' : 'standard',
+        allowlist: selection.mcpServers,
       });
 
       const resolvedModel = await this.getConfiguredModel();
@@ -532,9 +534,10 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
     sessionDirective?: string,
     hasOutOfBandNaming: boolean = false,
     generateSummary: boolean = true,
+    guidanceProfile?: GuidanceProfile,
   ): string {
     return buildCodexSystemPrompt({
-      documentContext, isMetaAgent, workflowPreset, sessionDirective, hasOutOfBandNaming, generateSummary,
+      documentContext, isMetaAgent, workflowPreset, sessionDirective, hasOutOfBandNaming, generateSummary, guidanceProfile,
       provider: 'openai-codex-acp', model: this.config?.model ?? undefined,
     });
   }

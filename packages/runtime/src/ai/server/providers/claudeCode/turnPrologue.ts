@@ -186,8 +186,15 @@ export interface TurnQueryHost {
   getWorkflowPreset(sessionId?: string): Promise<MetaAgentWorkflowPreset>;
   /** Resolves and freezes the git snapshot; must be awaited before buildSystemPrompt (#1177). */
   ensureGitContext(workspacePath?: string): Promise<void>;
-  /** Resolves and freezes `metadata.sessionDirective`; must be awaited before buildSystemPrompt. */
-  ensureSessionDirective(sessionId?: string): Promise<boolean | void>;
+  /**
+   * Resolves and freezes `metadata.sessionDirective` and the startup selection;
+   * must be awaited before buildSystemPrompt. A boolean is skipDefaultInstructions.
+   */
+  ensureSessionDirective(sessionId?: string): Promise<boolean | void | {
+    skipDefaultInstructions: boolean;
+    mcpServers?: string[];
+    skillAllowlist?: string[];
+  }>;
   buildSystemPrompt(
     documentContext: DocumentContext | undefined,
     enableAgentTeams: boolean,
@@ -213,6 +220,8 @@ export interface TurnQueryHost {
     sessionId?: string;
     workspacePath: string;
     profile?: 'standard' | 'meta-agent';
+    /** MCP server config keys the session may use; absent means all. */
+    allowlist?: string[];
   }): Promise<Record<string, any>>;
   createCanUseToolHandler(sessionId?: string, workspacePath?: string, permissionsPath?: string): any;
   toolHooksService: BuildSdkOptionsDeps['toolHooksService'];
@@ -314,7 +323,9 @@ export async function buildTurnQuery(
   // workspacePath is the CLI's cwd (see buildSdkOptions), so it is also the
   // repo the suppressed CLI block would have described.
   await host.ensureGitContext(workspacePath);
-  const skipDefaultInstructions = await host.ensureSessionDirective(sessionId) === true;
+  const startup = await host.ensureSessionDirective(sessionId);
+  const skipDefaultInstructions = typeof startup === 'object' ? startup.skipDefaultInstructions : startup === true;
+  const startupLimits = typeof startup === 'object' ? startup : undefined;
   const systemPrompt = host.buildSystemPrompt(documentContext, enableAgentTeams, isMetaAgent, workflowPreset);
 
   // Note: Attachments (images/documents) are NOT added to the message text.
@@ -378,6 +389,8 @@ export async function buildTurnQuery(
       mcpConfigWorkspacePath: paths.mcpConfigWorkspacePath,
       isMetaAgent,
       skipDefaultInstructions,
+      mcpServerAllowlist: startupLimits?.mcpServers,
+      skillAllowlist: startupLimits?.skillAllowlist,
     }
   );
   host.publishSdkResult(sdkResult);

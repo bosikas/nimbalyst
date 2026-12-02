@@ -37,6 +37,7 @@ import type { PromptProvenance } from '@nimbalyst/runtime/ai/server/types';
 import { ModelIdentifier } from '@nimbalyst/runtime/ai/server/types';
 import { EFFORT_LEVELS, clampEffortLevel } from '@nimbalyst/runtime/ai/server/effortLevels';
 import { providerAppliesSessionDirective } from '@nimbalyst/runtime/ai/server/agentCapabilities';
+import { GUIDANCE_PROFILES, isGuidanceProfile } from '@nimbalyst/runtime/ai/builtInGuidance';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { getSessionStateManager } from '@nimbalyst/runtime/ai/server/SessionStateManager';
 import { canonicalJson, setClaimOnlyGateLoader, type ClaimOnlyGate } from '@nimbalyst/runtime/ai/server/permissions/claimOnlyGate';
@@ -264,6 +265,49 @@ function resolveModel(provider: string, model: string): string {
   return combined;
 }
 
+function optionalNameList(args: Args, key: string): string[] | undefined {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string' && entry.trim())) {
+    throw new Error(`${key} must be an array of non-empty strings`);
+  }
+  return [...new Set(value.map((entry: string) => entry.trim()))];
+}
+
+/** Providers whose turns apply `codexPermissions: 'read-only'` as a sandbox. */
+const READ_ONLY_PROVIDERS = new Set(['openai-codex']);
+
+/**
+ * Startup limits for a lean, extension-owned session, written to the same
+ * metadata keys spawn_session and the PR-review preset use. Absent options
+ * write nothing, so the session keeps the default startup context.
+ */
+function startupLimits(args: Args, provider: string): Record<string, unknown> {
+  const guidance = args.guidance;
+  if (guidance !== undefined && !isGuidanceProfile(guidance)) {
+    throw new Error(`guidance must be one of: ${GUIDANCE_PROFILES.join(', ')}`);
+  }
+  const permissions = args.permissions;
+  if (permissions !== undefined && permissions !== 'read-only' && permissions !== 'workspace') {
+    throw new Error('permissions must be "read-only" or "workspace"');
+  }
+  // Fail fast: read-only on a provider that never sandboxes would run with write access.
+  if (permissions === 'read-only' && !READ_ONLY_PROVIDERS.has(provider)) {
+    throw new Error(`Provider ${provider} cannot enforce read-only permissions; use openai-codex or omit permissions`);
+  }
+  const mcpServers = optionalNameList(args, 'mcpServers');
+  const startupSkills = optionalNameList(args, 'startupSkills');
+  const skills = optionalNameList(args, 'skills');
+  const skillAllowlist = startupSkills || skills ? [...new Set([...(startupSkills ?? []), ...(skills ?? [])])] : undefined;
+  return {
+    ...(guidance ? { guidanceProfile: guidance } : {}),
+    ...(mcpServers ? { mcpServerAllowlist: mcpServers } : {}),
+    ...(startupSkills ? { startupSkills } : {}),
+    ...(skillAllowlist ? { skillAllowlist } : {}),
+    ...(permissions ? { codexPermissions: permissions } : {}),
+  };
+}
+
 function ownerFor(scope: ExtensionSessionScope, key: string, route: unknown): SessionOwner {
   // The extension id comes from the host scope, never from the module's args.
   return { extensionId: scope.extensionId, key, ...(route === true ? { routeChildUpdatesToOwner: true } : {}) };
@@ -283,6 +327,7 @@ async function createOwnedSession(
     throw new Error(`Provider ${provider} does not apply session directives; use an agent provider or omit directive`);
   }
   const instructionSelection = await snapshotSessionInstructions(options, scope.workspacePath, provider);
+  const startupSelection = startupLimits(args, provider);
   const model = resolveModel(provider, requireString(args, 'model'));
 
   let effortLevel: string | undefined;
@@ -314,7 +359,8 @@ async function createOwnedSession(
     [SESSION_OWNER_KEY]: ownerFor(scope, ownerKey, options.routeChildUpdatesToOwner),
     [OWNER_METADATA_KEY]: plainObject(options.ownerMetadata) ?? {},
     ...instructionSelection,
-    ...sessionPolicyPatch({ autoArchiveAfterMinutes: options.autoArchiveAfterMinutes }),
+    ...startupSelection,
+    ...sessionPolicyPatch({ autoArchiveAfterMinutes: options.autoArchiveAfterMinutes, generateSummary: options.generateSummary }),
     ...(directive ? { [SESSION_DIRECTIVE_KEY]: directive } : {}),
     ...(effortLevel ? { effortLevel } : {}),
   };

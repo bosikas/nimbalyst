@@ -219,6 +219,7 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
         sessionId,
         workspacePath: options.permissionsPath ?? workspacePath,
         profile: 'standard',
+        allowlist: (await this.sessionDirectives.selection(sessionId)).mcpServers,
       });
       const session = await this.protocol.resumeSession(providerSessionId, {
         workspacePath,

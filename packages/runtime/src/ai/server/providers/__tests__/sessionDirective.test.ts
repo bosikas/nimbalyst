@@ -29,4 +29,17 @@ describe('frozen instruction selection', () => {
     expect(await frozen.skipsDefaults('review')).toBe(true);
     expect(await frozen.skipsDefaults()).toBe(false);
   });
+  it('reads the startup limits and ignores malformed ones', async () => {
+    getSession.mockResolvedValue({ metadata: {
+      guidanceProfile: 'worker', mcpServerAllowlist: ['nimbalyst-awm', 7], skillAllowlist: ['deliver'],
+    } } as any);
+    expect(await new FrozenSessionDirectives().selection('lean')).toMatchObject({
+      guidanceProfile: 'worker', mcpServers: ['nimbalyst-awm'], skillAllowlist: ['deliver'],
+    });
+    getSession.mockResolvedValue({ metadata: { guidanceProfile: 'owner', mcpServerAllowlist: 'all' } } as any);
+    const plain = await new FrozenSessionDirectives().selection('plain');
+    expect(plain.guidanceProfile).toBeUndefined();
+    expect(plain.mcpServers).toBeUndefined();
+    expect(plain.skillAllowlist).toBeUndefined();
+  });
 });

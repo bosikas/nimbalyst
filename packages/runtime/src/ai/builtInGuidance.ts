@@ -37,7 +37,29 @@ export interface CodexBaseInstructionsSource {
   text?: string;
   error?: string;
 }
+/**
+ * Built-in guidance profiles a session can select at creation. `worker` is for
+ * extension-owned sessions with no user in the loop: it keeps identity, file
+ * references, context discovery, worktree and repository context, and drops
+ * the user-facing sections. A profile only turns sections off; it never turns
+ * on a section the user disabled.
+ */
+export const GUIDANCE_PROFILES = ['worker'] as const;
+export type GuidanceProfile = typeof GUIDANCE_PROFILES[number];
+const PROFILE_DISABLED: Record<GuidanceProfile, readonly BuiltInGuidanceId[]> = {
+  worker: [
+    'interactive-input', 'visual-communication', 'git-commits', 'trackers', 'plan-tracking',
+    'session-metadata', 'session-summary', 'session-naming-reminder', 'voice-mode',
+  ],
+};
+
+export function isGuidanceProfile(value: unknown): value is GuidanceProfile {
+  return typeof value === 'string' && (GUIDANCE_PROFILES as readonly string[]).includes(value);
+}
+
 export interface GuidanceRenderOptions {
+  /** Session guidance profile; absent means the full built-in guidance. */
+  guidanceProfile?: GuidanceProfile;
   guidanceSettings?: BuiltInGuidanceSettings;
   guidanceText?: BuiltInGuidanceText;
   /** Collect provider-default fragments for Settings, including disabled/replaced sections. */
@@ -99,8 +121,10 @@ export function validateBuiltInGuidanceUpdates(value: unknown): BuiltInGuidanceS
 export function createGuidanceRenderer(options: GuidanceRenderOptions = {}) {
   const settings = normalizeBuiltInGuidanceSettings(options.guidanceSettings ?? settingsLoader?.());
   const customText = normalizeBuiltInGuidanceText(options.guidanceText ?? textLoader?.());
+  const profileDisabled = new Set<BuiltInGuidanceId>(options.guidanceProfile ? PROFILE_DISABLED[options.guidanceProfile] : []);
   return (id: BuiltInGuidanceId, text: string): string => {
     options.onGuidance?.(id, text);
+    if (profileDisabled.has(id)) return '';
     return settings[id] === false ? '' : customText[id] === undefined ? text : `\n\n${customText[id]}\n\n`;
   };
 }

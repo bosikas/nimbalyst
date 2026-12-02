@@ -1,12 +1,23 @@
 import { AISessionsRepository } from '../../../storage/repositories/AISessionsRepository';
+import { isGuidanceProfile, type GuidanceProfile } from '../../builtInGuidance';
 
-interface Selection {
+export interface Selection {
   directive?: string;
   skipDefaultInstructions: boolean;
   codexSourceHome?: string;
   nativeMultiAgent?: boolean;
   readOnly?: boolean;
   startupSkills?: string[];
+  /** Built-in guidance profile chosen at creation (`metadata.guidanceProfile`). */
+  guidanceProfile?: GuidanceProfile;
+  /** MCP server config keys the session may use (`metadata.mcpServerAllowlist`); absent means all. */
+  mcpServers?: string[];
+  /** Skills listed to the agent (`metadata.skillAllowlist`); absent means the provider default. */
+  skillAllowlist?: string[];
+}
+
+function stringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((s): s is string => typeof s === 'string') : undefined;
 }
 
 /**
@@ -42,6 +53,9 @@ export class FrozenSessionDirectives {
             nativeMultiAgent: metadata?.nativeMultiAgent === true,
             readOnly: metadata?.codexPermissions === 'read-only',
             startupSkills: Array.isArray(metadata?.startupSkills) ? metadata.startupSkills.filter((s): s is string => typeof s === 'string') : undefined,
+            guidanceProfile: isGuidanceProfile(metadata?.guidanceProfile) ? metadata.guidanceProfile : undefined,
+            mcpServers: stringList(metadata?.mcpServerAllowlist),
+            skillAllowlist: stringList(metadata?.skillAllowlist),
           };
         })
         .catch((error) => { this.frozen.delete(sessionId); throw error; });

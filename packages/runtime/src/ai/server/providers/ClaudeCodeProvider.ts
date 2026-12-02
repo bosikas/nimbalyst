@@ -58,6 +58,7 @@ import { AgentMessagesRepository } from '../../../storage/repositories/AgentMess
 import { TranscriptMigrationRepository } from '../../../storage/repositories/TranscriptMigrationRepository';
 import { TeammateManager, type TeammateToLeadMessage } from './TeammateManager';
 import path from 'path';
+import type { GuidanceProfile } from '../../builtInGuidance';
 import { buildClaudeCodeSystemPrompt, buildMetaAgentSystemPrompt, type MetaAgentWorkflowPreset } from '../../prompt';
 
 import { SessionManager } from '../SessionManager';
@@ -224,6 +225,8 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
   // `metadata.sessionDirective`, frozen by BaseAgentProvider.getSessionDirective
   // and copied here because buildSystemPrompt is synchronous.
   private frozenSessionDirective: string | undefined = undefined;
+  /** `metadata.guidanceProfile`, frozen with the directive for prompt-cache stability. */
+  private frozenGuidanceProfile: GuidanceProfile | undefined = undefined;
 
   private markMessagesAsHidden: boolean = false; // Flag to mark next messages as hidden
   private helperMethod: 'native' | 'custom' = 'native';
@@ -443,6 +446,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
     sessionId?: string;
     workspacePath: string;
     profile?: 'standard' | 'meta-agent';
+    allowlist?: string[];
   }): Promise<Record<string, any>> {
     if (!this.mcpServersSnapshotJsonPromise) {
       this.mcpServersSnapshotJsonPromise = this.mcpConfigService
@@ -760,8 +764,14 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
           getWorkflowPreset: (sid) => this.getWorkflowPreset(sid),
           ensureGitContext: (wp) => this.ensureGitContext(wp),
           ensureSessionDirective: async (sid) => {
-            this.frozenSessionDirective = await this.getSessionDirective(sid);
-            return this.skipsDefaultInstructions(sid);
+            const selection = await this.sessionDirectives.selection(sid);
+            this.frozenSessionDirective = selection.directive;
+            this.frozenGuidanceProfile = selection.guidanceProfile;
+            return {
+              skipDefaultInstructions: selection.skipDefaultInstructions,
+              mcpServers: selection.mcpServers,
+              skillAllowlist: selection.skillAllowlist,
+            };
           },
           buildSystemPrompt: (dc, teams, meta, preset) => this.buildSystemPrompt(dc, teams, meta, preset),
           emit: (event, payload) => { this.emit(event, payload); },
@@ -3710,6 +3720,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
       worktreePath,
       gitContext: this.frozenGitContext,
       sessionDirective: this.frozenSessionDirective,
+      guidanceProfile: this.frozenGuidanceProfile,
       isVoiceMode,
       voiceModeCodingAgentPrompt,
       enableAgentTeams,

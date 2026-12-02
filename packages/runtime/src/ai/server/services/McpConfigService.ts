@@ -22,6 +22,20 @@ import {
 } from './mcpTopology';
 import { getHostEnvironment } from '../../../host/hostEnvironment';
 
+/**
+ * Keep only the allowlisted server config keys. The core `nimbalyst` server is
+ * always kept: session glue (permissions, prompts, edits) runs through it.
+ * No allowlist keeps every server.
+ */
+export function filterMcpServersByAllowlist<T>(
+  config: Record<string, T>,
+  allowlist: readonly string[] | undefined
+): Record<string, T> {
+  if (!allowlist) return config;
+  const allowed = new Set([MCP_CORE, ...allowlist]);
+  return Object.fromEntries(Object.entries(config).filter(([name]) => allowed.has(name)));
+}
+
 function requireLiteralConfig(serverName: string, value: unknown, key = ''): void {
   if (typeof value === 'string' && /\$\{[^}]+\}/.test(value)) {
     // Report the field, never its potentially sensitive contents.
@@ -118,7 +132,7 @@ export class McpConfigService {
    * @returns Merged MCP server configuration object
    */
   async getMcpServersConfig(
-    options: { sessionId?: string; workspacePath?: string; profile?: 'standard' | 'meta-agent' }
+    options: { sessionId?: string; workspacePath?: string; profile?: 'standard' | 'meta-agent'; allowlist?: string[] }
   ): Promise<Record<string, any>> {
     const { sessionId, workspacePath, profile = 'standard' } = options;
     const config: any = {};
@@ -293,7 +307,7 @@ export class McpConfigService {
       await this.loadWorkspaceMcpServers(workspacePath, config);
     }
 
-    return config;
+    return filterMcpServersByAllowlist(config, options.allowlist);
   }
 
   /**

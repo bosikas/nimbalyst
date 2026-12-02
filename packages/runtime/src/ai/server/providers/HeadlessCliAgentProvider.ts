@@ -306,6 +306,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         sessionId,
         workspacePath: documentContext?.mcpConfigWorkspacePath || workspacePath,
         profile: 'standard',
+        allowlist: (await this.sessionDirectives.selection(sessionId)).mcpServers,
       });
 
       const existingSessionId = this.sessions.getSessionId(sessionId || '');
@@ -523,7 +524,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
     documentContext?: DocumentContext,
     sessionId?: string,
   ): Promise<string> {
-    const { directive: sessionDirective, startupSkills } = await this.sessionDirectives.selection(sessionId);
+    const { directive: sessionDirective, startupSkills, guidanceProfile } = await this.sessionDirectives.selection(sessionId);
     const hasOutOfBandNaming = this.isNamedOutOfBand(sessionId, documentContext);
     if (this.descriptor.providerName === 'mistral-vibe') {
       const session = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
@@ -534,6 +535,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         hasOutOfBandNaming,
         startupSkills,
         generateSummary: readSessionPolicy(session?.metadata).generateSummary,
+        guidanceProfile,
       });
     }
 
@@ -543,6 +545,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
       toolReferenceStyle: 'codex',
       worktreePath: documentContext?.worktreePath,
       sessionDirective,
+      guidanceProfile,
       isVoiceMode: false,
       enableAgentTeams: false,
       trackersEnabled: areTrackerToolsEnabled(resolveTrackersWorkspacePath(documentContext)),

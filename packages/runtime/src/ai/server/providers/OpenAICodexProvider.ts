@@ -1068,7 +1068,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     const workflowPreset = isMetaAgent ? await this.getWorkflowPreset(sessionId) : 'default';
     const selection = await this.sessionDirectives.selection(sessionId);
     const systemPrompt = buildCodexSystemPrompt({
-      generateSummary, startupSkills: selection.startupSkills,
+      generateSummary, startupSkills: selection.startupSkills, guidanceProfile: selection.guidanceProfile,
       documentContext, isMetaAgent, workflowPreset, model: this.config?.model ?? undefined,
       sessionDirective: selection.directive,
       hasOutOfBandNaming: this.isNamedOutOfBand(sessionId, documentContext),
@@ -1219,6 +1219,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
         sessionId,
         workspacePath: mcpConfigWorkspacePath,
         profile: isMetaAgent ? 'meta-agent' : 'standard',
+        allowlist: selection.mcpServers,
       });
       // update_session_meta folds into the eager core `nimbalyst` server (MCP
       // consolidation Phase 5); the naming reminder fires when it's present.

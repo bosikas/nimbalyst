@@ -123,9 +123,40 @@ export interface CreateOwnedSessionOptions {
    * Snapshotted at creation (up to 24,000 UTF-8 bytes).
    */
   instructionFile?: string;
-  /** Skip automatic repository instructions on providers that support replacement. */
+  /**
+   * Skip automatic repository instructions on providers that support replacement.
+   * On `claude-code` this also turns off Claude Code auto-memory.
+   */
   skipDefaultInstructions?: boolean;
   nativeMultiAgent?: boolean;
+  /**
+   * Built-in guidance profile. `worker` keeps identity, file references,
+   * context discovery, worktree and repository context, and drops the
+   * user-facing sections (interactive input, visual communication, session
+   * metadata and summary, trackers, plan tracking, git commits, voice).
+   * Omitted: full guidance.
+   */
+  guidance?: 'worker';
+  /**
+   * MCP server config keys the session gets, e.g. `['nimbalyst-awm', 'context-mode']`.
+   * The core `nimbalyst` server is always kept. On `claude-code` Claude Code's
+   * own MCP discovery is also turned off. Omitted: every configured server.
+   */
+  mcpServers?: string[];
+  /** Skills the session is told to load first (same as spawn_session's PR-review preset). */
+  startupSkills?: string[];
+  /**
+   * Further skills the session may see. When `startupSkills` or `skills` is
+   * given, `claude-code` lists only their union (empty hides all skills).
+   */
+  skills?: string[];
+  /**
+   * `read-only` runs the session in a read-only sandbox. Only `openai-codex`
+   * enforces it; `create` rejects it for other providers.
+   */
+  permissions?: 'read-only' | 'workspace';
+  /** Background session summaries. Defaults to true. */
+  generateSummary?: boolean;
   /** Run in this existing, active worktree of the workspace. Path may be absolute or workspace-relative. */
   cwd?: string;
   /** Idle minutes after a finished turn before automatic archival. Defaults to 0 (off). */

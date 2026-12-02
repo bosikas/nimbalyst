@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setHostEnvironment } from '../../../../host/hostEnvironment';
-import { McpConfigService, McpConfigServiceDeps } from '../McpConfigService';
+import { McpConfigService, McpConfigServiceDeps, filterMcpServersByAllowlist } from '../McpConfigService';
 
 describe('McpConfigService', () => {
   afterEach(() => { setHostEnvironment(null); vi.unstubAllEnvs(); });
@@ -581,5 +581,17 @@ describe('McpConfigService', () => {
       expect(consoleWarnSpy).toHaveBeenCalledTimes(2);
       consoleWarnSpy.mockRestore();
     });
+  });
+});
+
+describe('filterMcpServersByAllowlist', () => {
+  const config = { nimbalyst: 1, 'nimbalyst-host': 2, 'nimbalyst-awm': 3, 'context-mode': 4 };
+  it('keeps the allowlisted servers and always the core server', () => {
+    expect(filterMcpServersByAllowlist(config, ['nimbalyst-awm', 'context-mode', 'missing']))
+      .toEqual({ nimbalyst: 1, 'nimbalyst-awm': 3, 'context-mode': 4 });
+    expect(filterMcpServersByAllowlist(config, [])).toEqual({ nimbalyst: 1 });
+  });
+  it('keeps every server without an allowlist', () => {
+    expect(filterMcpServersByAllowlist(config, undefined)).toBe(config);
   });
 });

@@ -21,6 +21,7 @@ export function buildCodexSystemPrompt(options: CodexSystemPromptOptions): strin
       sessionDirective: options.sessionDirective,
       generateSummary: options.generateSummary,
       hasOutOfBandNaming: options.hasOutOfBandNaming,
+      guidanceProfile: options.guidanceProfile,
       guidanceSettings: options.guidanceSettings,
       guidanceText: options.guidanceText,
       onGuidance: options.onGuidance,
