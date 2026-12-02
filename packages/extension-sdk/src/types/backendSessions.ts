@@ -283,6 +283,11 @@ export interface BackendSessionsService {
     request: Record<string, unknown>; complete: boolean; hostEpoch?: string; sessionId?: string; tools: string[];
     receipts: { seq: number; at: string; tool: string; args: Record<string, unknown>; isError: boolean; text: string; answer?: unknown }[];
   }>;
+  /** The calling backend's own workspace worktrees, read from the host (no panel needed). */
+  listWorktrees?(): Promise<{
+    workspacePath: string; observedAt: string;
+    worktrees: { id: string; path: string; branch: string | null; isArchived: boolean; sessionCount: number | null; projectPath?: string }[];
+  }>;
   /** Consume a watch token to queue one prompt for its calling session, without ownership or read access.
    * Consumption occurs before queuing; a failed delivery cannot be retried with the same token.
    */

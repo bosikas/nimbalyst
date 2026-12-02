@@ -461,6 +461,7 @@ function buildSessionsService(
     probeArchive: (workspacePath, nonce) => call('probeArchive', { workspacePath, nonce }),
     observeResources: (request) => call('observeResources', request),
     observeClaimTool: (request) => call('observeClaimTool', request),
+    listWorktrees: () => call('listWorktrees', {}),
     createWorkstream: (options) => call('createWorkstream', options),
     wake: (token, prompt) => call('wake', { token, prompt }),
     revokeWake: (token) => call('revokeWake', { token }),

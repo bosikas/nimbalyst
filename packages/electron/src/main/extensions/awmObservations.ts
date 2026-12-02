@@ -10,6 +10,8 @@ import type { BackendRuntimeContext } from './extensionBackendRpc';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { readSessionOwner } from '../services/extensionSessions/sessionOwnership';
 import { backlogToolsFor, claimReceiptsFor, type ClaimToolReceipt } from './awmClaimReceipts';
+import { createWorktreeStore } from '../services/WorktreeStore';
+import { getDatabase } from '../database/initialize';
 
 type Request = Record<string, unknown>;
 type Inventory = {
@@ -103,6 +105,21 @@ async function observeClaimTool(ctx: BackendRuntimeContext, request: Request) {
   } catch {
     return unknown;
   }
+}
+
+/**
+ * The workspace's worktree rows, as the renderer's `worktree:list` reads them,
+ * so a backend can check its worktrees without an open panel. Scope is the
+ * runtime's own workspace, never a path from the payload.
+ */
+export async function listWorkspaceWorktrees(ctx: BackendRuntimeContext) {
+  if (!ctx.workspacePath) throw new Error('Worktree list needs a workspace-bound backend');
+  const db = getDatabase();
+  if (!db) throw new Error('Database not initialized');
+  const rows = await createWorktreeStore(db).list(ctx.workspacePath);
+  return { workspacePath: ctx.workspacePath, observedAt: new Date().toISOString(),
+    worktrees: rows.map(w => ({ id: w.id, path: w.path, branch: w.branch ?? null, isArchived: Boolean(w.isArchived),
+      sessionCount: (w as { sessionCount?: number | null }).sessionCount ?? null, projectPath: w.projectPath })) };
 }
 
 export async function observeAwm(ctx: BackendRuntimeContext, op: string, request: Request, readPeer?: PeerReader) {
