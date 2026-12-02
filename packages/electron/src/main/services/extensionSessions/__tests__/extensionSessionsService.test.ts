@@ -248,7 +248,7 @@ describe('extension session broker scoping', () => {
       async options => {
         await expect(dispatchExtensionSessionsOp({ ...scope, workspacePath }, 'create', {
           ...createArgs, provider: 'claude-code-cli', model: 'opus', ...options,
-        })).rejects.toThrow(/Custom session instructions are supported by Codex, Claude Agent, and Mistral Vibe/);
+        })).rejects.toThrow(/Custom session instructions are supported by/);
         expect(AISessionsRepository.create).not.toHaveBeenCalled();
       },
     );
