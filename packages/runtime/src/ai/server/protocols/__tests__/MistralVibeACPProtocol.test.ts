@@ -38,7 +38,14 @@ describe('Mistral Vibe ACP', () => {
     } });
     try {
       const first = { ...options, systemPrompt: 'First host instruction' };
-      const changed = { ...options, systemPrompt: 'Updated host instruction' };
+      const changed = {
+        ...options,
+        systemPrompt: 'Updated host instruction',
+        mcpServers: {
+          ...options.mcpServers,
+          'nimbalyst-awm': { command: '', type: 'http' as const, url: 'http://localhost:7000/mcp/ext/awm' },
+        },
+      };
       const created = await protocol.createSession(first);
       for (const turnOptions of [first, changed]) {
         const session = await protocol.resumeSession(created.id, turnOptions);
@@ -48,10 +55,15 @@ describe('Mistral Vibe ACP', () => {
         }
       }
       const calls = (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-      expect(calls.filter(([method]) => method === '_nimbalyst/startup_instructions').map(([, text]) => text))
-        .toEqual(native ? [first.systemPrompt, changed.systemPrompt] : [first.systemPrompt]);
-      expect(calls.filter(([method]) => method === 'session/prompt').map(([, blocks]) => blocks.map(({ type }: { type: string }) => type)))
+      const startup = calls.filter(([method]) => method === '_nimbalyst/startup_instructions').map(([, text]) => text);
+      expect(startup[0]).toBe(first.systemPrompt);
+      const prompts = calls.filter(([method]) => method === 'session/prompt').map(([, blocks]) => blocks);
+      expect(prompts.map((blocks) => blocks.map(({ type }: { type: string }) => type)))
         .toEqual(native ? [['text'], ['text']] : [['resource', 'text'], ['resource', 'text']]);
+      const changedGuidance = native ? startup[1] : JSON.stringify(prompts[1][0]);
+      for (const text of [changed.systemPrompt, 'mcp_nimbalyst_awm', 'search_tool_functions', 'run_typescript']) {
+        expect(changedGuidance).toContain(text);
+      }
       expect(readVibePreparedContext('native-guidance-test')?.request).toMatchObject({
         attachments: 0,
         categories: expect.arrayContaining([expect.objectContaining({

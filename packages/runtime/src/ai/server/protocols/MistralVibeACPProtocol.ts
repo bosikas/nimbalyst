@@ -6,6 +6,7 @@ import path from 'path';
 import { EFFORT_LEVELS, parseEffortLevel, selectSupportedEffortLevel } from '../effortLevels';
 import type { AIModel } from '../types';
 import { recordVibePreparedContext } from '../providers/vibeContextInspection';
+import { extensionServerConfigKey } from '../services/mcpTopology';
 import { AcpStdioAgentProtocol, type GrokACPProtocolDeps } from './GrokACPProtocol';
 import type { ProtocolMessage, ProtocolSession, SessionOptions } from './ProtocolInterface';
 import { resolveVibeSteeringLaunch } from './headless/vibeSteeringLauncher';
@@ -16,6 +17,10 @@ export const MISTRAL_VIBE_EXECUTABLE = process.platform === 'win32' ? 'vibe-acp.
 export const MISTRAL_VIBE_INSTALL_PATHS = ['.local/bin/' + MISTRAL_VIBE_EXECUTABLE];
 const MODEL_PREFIX = 'mistral-vibe:';
 const execFileAsync = promisify(execFile);
+const AWM_MCP_GUIDANCE =
+  'When an AWM assignment asks you to call a tool such as awm_design_report, use the direct tool if available. ' +
+  'Otherwise use search_tool_functions for the exact tool name and call the function from the mcp_nimbalyst_awm group via run_typescript. ' +
+  'Check the tool result to confirm AWM accepted the report.';
 
 export interface MistralVibeAccountUsage {
   utilization: number;
@@ -215,7 +220,12 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
     await this.prepareWorktree(options);
     let connection = await this.getConnection();
     let guidance = this.guidanceByConnection.get(connection);
-    const text = options.systemPrompt ?? guidance?.text ?? '';
+    const text = options.systemPrompt === undefined && guidance
+      ? guidance.text
+      : [
+          options.systemPrompt,
+          options.mcpServers?.[extensionServerConfigKey('awm')] ? AWM_MCP_GUIDANCE : undefined,
+        ].filter(Boolean).join('\n\n');
     if (guidance?.native && guidance.text !== text) {
       // Vibe builds the native instructions on load. Reuse the saved session
       // ID with a new ACP connection when the host guidance changes.
@@ -234,7 +244,7 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
       guidance = { text, native };
       this.guidanceByConnection.set(connection, guidance);
     }
-    return { ...options, raw: { ...options.raw, vibeNativeInstructions: guidance.native } };
+    return { ...options, systemPrompt: text || undefined, raw: { ...options.raw, vibeNativeInstructions: guidance.native } };
   }
 
   private async prepareWorktree(options: SessionOptions): Promise<void> {
