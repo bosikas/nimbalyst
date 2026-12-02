@@ -24,7 +24,7 @@ import BrowserFileView from './BrowserFileView';
 import type { BrowserPanelBridge, RegisterBrowserPanelBridge } from './BrowserPanel';
 import { useBrowserRefresh } from './useBrowserRefresh';
 import {
-  applyBrowserActivity, applyBrowserTranscript, nextBrowserObservation, selectBrowserSession,
+  applyBrowserActivity, applyBrowserTranscript, hydrateBrowserTranscript, nextBrowserObservation, selectBrowserSession,
   settleBrowserPrompt, showBrowserPrompt, watchBrowserDraft,
 } from './browserSessionState';
 import '../index.css';
@@ -79,7 +79,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
       snapshot: {
         ...data,
         workspacePath,
-        messages: data.messages.map((message) => ({ ...message, createdAt: new Date(message.createdAt) })),
+        messages: hydrateBrowserTranscript(data.messages),
       },
     };
   }, [token, path, workspacePath]);

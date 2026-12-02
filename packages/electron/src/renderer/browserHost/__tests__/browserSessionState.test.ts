@@ -4,9 +4,27 @@ import type { BrowserHostSession } from '../../../shared/browserHost';
 import { sessionQueuedPromptsAtom } from '../../store/atoms/sessionTranscript';
 import { sessionDraftHydratedAtom, sessionDraftInputAtom, sessionProcessingAtom, sessionStoreAtom } from '../../store/atoms/sessions';
 import {
-  applyBrowserActivity, applyBrowserTranscript, nextBrowserObservation, selectBrowserSession,
+  applyBrowserActivity, applyBrowserTranscript, hydrateBrowserTranscript, nextBrowserObservation, selectBrowserSession,
   settleBrowserPrompt, showBrowserPrompt, watchBrowserDraft,
 } from '../browserSessionState';
+
+it('hydrates timestamps on nested subagent tool events from browser session JSON', () => {
+  const messages = JSON.parse(JSON.stringify([{
+    createdAt: new Date(1_000),
+    subagent: {
+      childEvents: [{
+        createdAt: new Date(2_000),
+        subagent: { childEvents: [{ createdAt: new Date(3_000) }] },
+      }],
+    },
+  }])) as BrowserHostSession['messages'];
+
+  const [parent] = hydrateBrowserTranscript(messages);
+  const [child] = parent.subagent!.childEvents;
+  expect(parent.createdAt.getTime()).toBe(1_000);
+  expect(child.createdAt.getTime()).toBe(2_000);
+  expect(child.subagent!.childEvents[0].createdAt.getTime()).toBe(3_000);
+});
 
 function session(id: string): BrowserHostSession & { workspacePath: string } {
   return {

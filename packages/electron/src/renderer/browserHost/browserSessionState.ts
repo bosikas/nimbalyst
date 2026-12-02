@@ -7,6 +7,19 @@ import {
 } from '../store/atoms/sessions';
 import { reconcileTranscriptMessages } from '../store/transcriptReconciliation';
 
+export function hydrateBrowserTranscript(messages: TranscriptViewMessage[]): TranscriptViewMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    createdAt: new Date(message.createdAt),
+    ...(message.subagent && {
+      subagent: {
+        ...message.subagent,
+        childEvents: hydrateBrowserTranscript(message.subagent.childEvents),
+      },
+    }),
+  }));
+}
+
 let observation = 0;
 const activityObservations = new Map<string, number>();
 const draftWrites = new Map<string, Promise<void>>();
