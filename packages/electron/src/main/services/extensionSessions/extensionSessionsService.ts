@@ -274,8 +274,12 @@ function optionalNameList(args: Args, key: string): string[] | undefined {
   return [...new Set(value.map((entry: string) => entry.trim()))];
 }
 
-/** Providers whose turns apply `codexPermissions: 'read-only'` as a sandbox. */
-const READ_ONLY_PROVIDERS = new Set(['openai-codex']);
+/**
+ * Providers that enforce `permissions: 'read-only'`: the Codex sandbox (SDK and
+ * ACP read-only mode, escalations denied), OpenCode session deny rules, and the
+ * Gemini Connect-RPC tool loop, which withholds write tools for `toolScope: 'read'`.
+ */
+const READ_ONLY_PROVIDERS = new Set(['openai-codex', 'openai-codex-acp', 'opencode', 'antigravity-gemini-agent']);
 
 /**
  * Startup limits for a lean, extension-owned session, written to the same
@@ -293,7 +297,7 @@ function startupLimits(args: Args, provider: string): Record<string, unknown> {
   }
   // Fail fast: read-only on a provider that never sandboxes would run with write access.
   if (permissions === 'read-only' && !READ_ONLY_PROVIDERS.has(provider)) {
-    throw new Error(`Provider ${provider} cannot enforce read-only permissions; use openai-codex or omit permissions`);
+    throw new Error(`Provider ${provider} cannot enforce read-only permissions; use one of ${[...READ_ONLY_PROVIDERS].join(', ')} or omit permissions`);
   }
   const mcpServers = optionalNameList(args, 'mcpServers');
   const startupSkills = optionalNameList(args, 'startupSkills');
@@ -305,6 +309,8 @@ function startupLimits(args: Args, provider: string): Record<string, unknown> {
     ...(startupSkills ? { startupSkills } : {}),
     ...(skillAllowlist ? { skillAllowlist } : {}),
     ...(permissions ? { codexPermissions: permissions } : {}),
+    // The Gemini tool loop reads the spawn_session tool scope, not codexPermissions.
+    ...(permissions === 'read-only' && provider === 'antigravity-gemini-agent' ? { toolScope: 'read' } : {}),
   };
 }
 

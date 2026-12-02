@@ -34,6 +34,7 @@ import { PermissionMode, TrustChecker, PermissionPatternSaver, PermissionPattern
 import { CodexSdkModuleLike, loadCodexSdkModule } from './codex/codexSdkLoader';
 import { resolvePackagedCodexBinaryPath } from './codex/codexBinaryPath';
 import { buildCodexContextDelivery } from './codex/codexContextDelivery';
+import { codexServersOutsideAllowlist, readCodexConfigMcpServerNames } from './codex/codexMcpAllowlist';
 import { measureCodexContext, recordCodexContext } from './codex/codexContextInspection';
 import { codexToolExposure } from './codex/codexToolExposure';
 import { isolatedCodexHome, nativeCodexDelegation } from './codex/codexSessionHome';
@@ -1259,8 +1260,11 @@ export class OpenAICodexProvider extends BaseAgentProvider {
           abortSignal: abortController.signal,
           agentVerified: permissionDecision.agentVerified === true,
           codexConfigOverrides: {
-            ...this.buildCodexConfigOverrides(mcpServers),
-            ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0 } : {}),
+            ...this.buildCodexConfigOverrides(mcpServers, codexServersOutsideAllowlist(
+              selection.mcpServers ? readCodexConfigMcpServerNames(selection.codexSourceHome) : [], selection.mcpServers,
+            )),
+            // Skipping default instructions skips AGENTS.md and Codex memories.
+            ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0, 'features.memories': false } : {}),
             ...(nativeMultiAgent !== undefined ? {
               'features.multi_agent': nativeMultiAgent,
               // Models with native V2 collaboration expose tools independently of the V1 feature.
@@ -2211,7 +2215,8 @@ export class OpenAICodexProvider extends BaseAgentProvider {
   }
 
   private buildCodexConfigOverrides(
-    mcpServers: Record<string, unknown>
+    mcpServers: Record<string, unknown>,
+    disabledConfigServers: readonly string[] = [],
   ): Record<string, unknown> | undefined {
     const codexMcpServers: Record<string, Record<string, unknown>> = {};
     const usedServerNames = new Set<string>();
@@ -2222,6 +2227,10 @@ export class OpenAICodexProvider extends BaseAgentProvider {
         const codexServerName = this.toCodexServerName(serverName, usedServerNames);
         codexMcpServers[codexServerName] = { ...converted, ...codexToolExposure(serverName, serverConfig as Record<string, unknown>) };
       }
+    }
+    // An MCP allowlist also switches off the servers Codex loads from its own config.toml.
+    for (const name of disabledConfigServers) {
+      codexMcpServers[name] ??= { enabled: false };
     }
 
     const configOverrides: Record<string, unknown> = {

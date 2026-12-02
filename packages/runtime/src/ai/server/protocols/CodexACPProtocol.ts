@@ -218,6 +218,8 @@ export class CodexACPProtocol implements AgentProtocol {
   private connection: ACPClientConnection | null = null;
   private initializationPromise: Promise<void> | null = null;
   private readonly activeTurns = new Map<string, ActiveTurnState>();
+  /** ACP session ids opened with the read-only mode; their escalations are denied. */
+  private readonly readOnlySessions = new Set<string>();
   private readonly sessionTools = new Map<string, Map<string, SessionToolState>>();
   private readonly knownSessionIds = new Set<string>();
   private processExitError: Error | null = null;
@@ -617,7 +619,11 @@ export class CodexACPProtocol implements AgentProtocol {
       },
     });
 
-    const decision = this.onPermissionRequest
+    // A read-only session never escalates: the sandbox preset would otherwise
+    // let an approval (or an allow-all trust mode) lift it for one command.
+    const decision = this.readOnlySessions.has(params.sessionId)
+      ? { decision: 'deny' as const, scope: 'once' as const }
+      : this.onPermissionRequest
       ? await this.onPermissionRequest({
           requestId,
           sessionId: params.sessionId,
@@ -1062,7 +1068,12 @@ export class CodexACPProtocol implements AgentProtocol {
     // Codex modes: "read-only" (model refuses writes), "auto" (asks for risky
     // ops via requestPermission callback), "full-access" (no approval needed).
     let modeValue: string;
-    if (permissionMode === 'allow-all' || permissionMode === 'bypass-all') {
+    const readOnly = permissionMode === 'read-only';
+    if (readOnly) {
+      // A read-only session (extension `permissions: 'read-only'`) uses Codex's own sandbox preset.
+      modeValue = 'read-only';
+      this.readOnlySessions.add(sessionId);
+    } else if (permissionMode === 'allow-all' || permissionMode === 'bypass-all') {
       modeValue = 'full-access';
     } else {
       // "ask" and any other mode → "auto" so Codex fires requestPermission
@@ -1084,6 +1095,8 @@ export class CodexACPProtocol implements AgentProtocol {
         });
       } catch (modeError) {
         console.warn('[CodexACPProtocol] Failed to set session mode:', modeError);
+        // Running a read-only session in the default mode would grant writes.
+        if (readOnly) throw new Error('Codex ACP could not apply the read-only mode; the turn was not started.');
       }
     }
   }

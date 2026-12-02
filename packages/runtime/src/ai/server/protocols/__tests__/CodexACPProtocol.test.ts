@@ -92,6 +92,26 @@ describe('CodexACPProtocol', () => {
     }
   }, 15000);
 
+  it('denies every escalation in a read-only session without asking', async () => {
+    const workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-acp-protocol-read-only-'));
+    let asked = 0;
+    const protocol = new CodexACPProtocol('test-key', {
+      command: process.execPath,
+      args: [fixturePath()],
+      onPermissionRequest: async () => { asked += 1; return { decision: 'allow', scope: 'session' }; },
+    });
+
+    try {
+      const session = await protocol.createSession({ workspacePath, permissionMode: 'read-only' });
+      for await (const _event of protocol.sendMessage(session, { content: 'Apply the ACP edit' })) { /* drain */ }
+      expect(asked).toBe(0);
+      expect(fs.existsSync(path.join(workspacePath, 'acp-target.txt'))).toBe(false);
+    } finally {
+      protocol.destroy();
+      fs.rmSync(workspacePath, { recursive: true, force: true });
+    }
+  }, 15000);
+
   it('delivers the configured OPENAI_API_KEY and no other key the shell happens to hold', async () => {
     const workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-acp-env-'));
     const configuredAudit = path.join(workspacePath, 'configured.ndjson');

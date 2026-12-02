@@ -17,6 +17,7 @@
 
 import path from 'path';
 import type { GuidanceProfile } from '../../builtInGuidance';
+import { codexServersOutsideAllowlist, readCodexConfigMcpServerNames } from './codex/codexMcpAllowlist';
 import { BaseAgentProvider } from './BaseAgentProvider';
 import { buildUserMessageAddition } from './documentContextUtils';
 import { describeUnusableWorkspacePath } from './workspacePreconditions';
@@ -290,7 +291,7 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
     const sessionDirective = selection.directive;
     const systemPrompt = this.buildSystemPrompt(
       documentContext, isMetaAgent, workflowPreset, sessionDirective, this.isNamedOutOfBand(sessionId, documentContext),
-      readSessionPolicy(sessionRecord?.metadata).generateSummary, selection.guidanceProfile,
+      readSessionPolicy(sessionRecord?.metadata).generateSummary, selection.guidanceProfile, selection.startupSkills,
     );
     const { userMessageAddition, messageWithContext } = buildUserMessageAddition(message, documentContext);
     const unsupportedAttachmentHints = attachments?.filter(
@@ -365,12 +366,19 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
       const resolvedModel = await this.getConfiguredModel();
       const nativeDelegation = await nativeCodexDelegation(mcpConfigWorkspacePath, selection.nativeMultiAgent);
       let protocol = this.protocol;
-      if (nativeDelegation !== undefined || selection.skipDefaultInstructions) {
+      const disabledConfigServers = codexServersOutsideAllowlist(
+        selection.mcpServers ? readCodexConfigMcpServerNames(selection.codexSourceHome) : [], selection.mcpServers,
+      );
+      if (nativeDelegation !== undefined || selection.skipDefaultInstructions || selection.startupSkills
+        || disabledConfigServers.length > 0) {
         const home = selection.skipDefaultInstructions && selection.codexSourceHome
           ? await isolatedCodexHome(selection.codexSourceHome) : undefined;
-        const config = {
+        const config: Record<string, boolean | number> = {
           ...(nativeDelegation !== undefined ? { 'features.multi_agent': nativeDelegation } : {}),
-          ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0 } : {}),
+          // Skipping default instructions skips AGENTS.md and Codex memories.
+          ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0, 'features.memories': false } : {}),
+          ...(selection.startupSkills ? { 'skills.include_instructions': false } : {}),
+          ...Object.fromEntries(disabledConfigServers.map(name => [`mcp_servers.${name}.enabled`, false])),
         };
         const hookTrust = home && selection.codexSourceHome
           ? await isolatedHookTrust(selection.codexSourceHome, home) : undefined;
@@ -382,7 +390,9 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
       const sessionOptions = {
         workspacePath,
         model: resolvedModel,
-        ...(permissionDecision.permissionMode ? { permissionMode: permissionDecision.permissionMode } : {}),
+        // Read-only selects Codex's own read-only sandbox preset over the trust mode.
+        ...(selection.readOnly ? { permissionMode: 'read-only' }
+          : permissionDecision.permissionMode ? { permissionMode: permissionDecision.permissionMode } : {}),
         mcpServers,
         ...(isMetaAgent ? {
           allowedTools: BaseAgentProvider.META_AGENT_ALLOWED_TOOLS,
@@ -535,9 +545,11 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
     hasOutOfBandNaming: boolean = false,
     generateSummary: boolean = true,
     guidanceProfile?: GuidanceProfile,
+    startupSkills?: string[],
   ): string {
     return buildCodexSystemPrompt({
       documentContext, isMetaAgent, workflowPreset, sessionDirective, hasOutOfBandNaming, generateSummary, guidanceProfile,
+      startupSkills,
       provider: 'openai-codex-acp', model: this.config?.model ?? undefined,
     });
   }

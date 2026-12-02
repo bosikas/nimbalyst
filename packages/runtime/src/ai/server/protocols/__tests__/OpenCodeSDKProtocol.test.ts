@@ -647,7 +647,7 @@ describe('OpenCodeSDKProtocol', () => {
       expect(launches.mock.calls).toHaveLength(count + 2);
       expect(OpenCodeServerManager.getInstance()).not.toBe(OpenCodeServerManager.getInstance(true));
       expect(launches.mock.calls[count + 1][2]).toMatchObject({
-        env: { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' },
+        env: { OPENCODE_DISABLE_PROJECT_CONFIG: 'true', OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: 'true' },
       });
     } finally {
       custom.cleanupSession(replacement);
@@ -762,6 +762,38 @@ describe('OpenCodeSDKProtocol', () => {
       variant: 'high',
       parts: [{ type: 'text', text: 'hello world' }],
     });
+  });
+
+  it('serializes session tool rules as the prompt tools field', async () => {
+    const { loadSdkModule } = createMockSdkModule([
+      { type: 'session.idle', properties: { sessionID: 'oc-session-1' } },
+    ]);
+    const wireFetch = vi.fn(async (_request: Request) => Response.json({}));
+    const protocol = new OpenCodeSDKProtocol(async () => {
+      const { createOpencodeClient: createMockClient } = await loadSdkModule();
+      return {
+        createOpencodeClient: ({ baseUrl }) => {
+          const mockClient = createMockClient();
+          const sdk = createOpencodeClient({ baseUrl, fetch: wireFetch });
+          mockClient.session.prompt = (options) =>
+            sdk.session.prompt(options as Parameters<typeof sdk.session.prompt>[0]);
+          return mockClient;
+        },
+      };
+    });
+    const session = await protocol.resumeSession('oc-session-1', {
+      workspacePath: '/tmp/test',
+      model: 'opencode:anthropic/claude-sonnet-4-6',
+      raw: { openCodeToolRules: { 'extra_*': false, edit: false, bash: false } },
+    });
+
+    for await (const _event of protocol.sendMessage(session, { content: 'hello world' })) {
+      // drain
+    }
+
+    const [[request]] = wireFetch.mock.calls;
+    const body = await request.json();
+    expect(body.tools).toEqual({ 'extra_*': false, edit: false, bash: false });
   });
 
   it.each(['reply', 'reject', 'interrupt'] as const)(

@@ -257,9 +257,13 @@ export class OpenCodeServerManager {
     const serverEnv: Record<string, string> = {
       ...process.env as Record<string, string>,
       ...(env || {}),
-      // OpenCode discovers project AGENTS.md as part of project config. Flags
-      // are read on server startup, so a replacement session has its own server.
-      ...(this.replaceProjectInstructions ? { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' } : {}),
+      // OpenCode discovers project AGENTS.md as part of project config, and
+      // CLAUDE.md (project and ~/.claude) unless the Claude Code prompt is off.
+      // Flags are read on server startup, so a replacement session has its own
+      // server. The global ~/.config/opencode/AGENTS.md has no switch.
+      ...(this.replaceProjectInstructions
+        ? { OPENCODE_DISABLE_PROJECT_CONFIG: 'true', OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: 'true' }
+        : {}),
     };
 
     this.lastSpawnError = null;
@@ -908,6 +912,11 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       const systemPrompt = sessionOptions?.raw?.systemPrompt;
       if (typeof systemPrompt === 'string' && systemPrompt) {
         promptBody.system = systemPrompt;
+      }
+      // Per-session tool rules (MCP allowlist, read-only); see openCodeSessionToolRules.
+      const toolRules = sessionOptions?.raw?.openCodeToolRules;
+      if (toolRules && typeof toolRules === 'object') {
+        promptBody.tools = toolRules as Record<string, boolean>;
       }
       const variant = sessionOptions?.raw?.openCodeVariant;
       if (typeof variant === 'string' && variant) {

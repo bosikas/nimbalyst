@@ -339,6 +339,17 @@ describe('extension session broker scoping', () => {
   });
 
   it.each([
+    ['openai-codex-acp', 'gpt-5.5', undefined],
+    ['opencode', 'anthropic/claude-sonnet-4-6', undefined],
+    ['antigravity-gemini-agent', 'gemini-3-pro', 'read'],
+  ])('accepts read-only on %s, which enforces it', async (provider, model, toolScope) => {
+    await dispatchExtensionSessionsOp(scope, 'create', { ownerKey: 'ada', name: 'n', provider, model, permissions: 'read-only' });
+    const [metadata] = vi.mocked(AISessionsRepository.create).mock.calls.map((c) => (c[0] as any).metadata);
+    expect(metadata.codexPermissions).toBe('read-only');
+    expect(metadata.toolScope).toBe(toolScope);
+  });
+
+  it.each([
     [{ guidance: 'owner' }, /guidance must be one of: worker/],
     [{ mcpServers: 'nimbalyst-awm' }, /mcpServers must be an array/],
     [{ mcpServers: [''] }, /mcpServers must be an array/],

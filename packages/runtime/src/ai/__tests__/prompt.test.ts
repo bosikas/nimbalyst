@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { appendSessionDirective, buildClaudeCodeSystemPrompt, buildMetaAgentSystemPrompt, buildDevAgentSystemPrompt } from '../prompt';
 import { buildCompactAgentSystemPrompt } from '../server/providers/compactAgentSystemPrompt';
+import { instructionTemplate } from '../instructionTemplates';
 
 describe('buildClaudeCodeSystemPrompt', () => {
   it('can disable built-in commit guidance without removing a human session directive', () => {
@@ -296,6 +297,16 @@ describe('worker guidance profile', () => {
       expect(lean).toContain(text);
     }
     expect(lean.length).toBeLessThan(normal.length / 2);
+  });
+
+  it('drops only the work-summary guidance when generateSummary is false', () => {
+    const summaryText = instructionTemplate('session-metadata.work-summary');
+    const normal = buildClaudeCodeSystemPrompt(full);
+    const noSummary = buildClaudeCodeSystemPrompt({ ...full, generateSummary: false });
+    expect(normal).toContain(summaryText);
+    expect(noSummary).not.toContain(summaryText);
+    expect(noSummary).toContain('update_session_meta');
+    expect(buildClaudeCodeSystemPrompt({ ...full, generateSummary: true })).toBe(normal);
   });
 
   it('leaves the prompt unchanged without a profile', () => {

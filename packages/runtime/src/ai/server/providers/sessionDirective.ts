@@ -1,5 +1,6 @@
 import { AISessionsRepository } from '../../../storage/repositories/AISessionsRepository';
 import { isGuidanceProfile, type GuidanceProfile } from '../../builtInGuidance';
+import { readSessionPolicy } from '../../sessionPolicy';
 
 export interface Selection {
   directive?: string;
@@ -14,6 +15,8 @@ export interface Selection {
   mcpServers?: string[];
   /** Skills listed to the agent (`metadata.skillAllowlist`); absent means the provider default. */
   skillAllowlist?: string[];
+  /** The session's summary policy as frozen for the prompt; absent means on. */
+  generateSummary?: boolean;
 }
 
 function stringList(value: unknown): string[] | undefined {
@@ -56,6 +59,7 @@ export class FrozenSessionDirectives {
             guidanceProfile: isGuidanceProfile(metadata?.guidanceProfile) ? metadata.guidanceProfile : undefined,
             mcpServers: stringList(metadata?.mcpServerAllowlist),
             skillAllowlist: stringList(metadata?.skillAllowlist),
+            generateSummary: readSessionPolicy(metadata).generateSummary,
           };
         })
         .catch((error) => { this.frozen.delete(sessionId); throw error; });

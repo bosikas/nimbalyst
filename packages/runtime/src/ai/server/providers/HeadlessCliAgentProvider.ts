@@ -526,26 +526,31 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   ): Promise<string> {
     const { directive: sessionDirective, startupSkills, guidanceProfile } = await this.sessionDirectives.selection(sessionId);
     const hasOutOfBandNaming = this.isNamedOutOfBand(sessionId, documentContext);
+    const session = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
+    const generateSummary = readSessionPolicy(session?.metadata).generateSummary;
     if (this.descriptor.providerName === 'mistral-vibe') {
-      const session = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
       return buildCompactAgentSystemPrompt({
         provider: 'mistral-vibe',
         documentContext,
         sessionDirective,
         hasOutOfBandNaming,
         startupSkills,
-        generateSummary: readSessionPolicy(session?.metadata).generateSummary,
+        generateSummary,
         guidanceProfile,
       });
     }
 
+    // Same startup-skills line as OpenCode: these CLIs have no skill-listing
+    // control, so the prompt names the skills to load.
+    const reviewSkills = startupSkills?.length ? `Load and follow these review skills: ${startupSkills.join(', ')}.` : undefined;
     return buildClaudeCodeSystemPrompt({
       hasSessionNaming: isInternalMcpServerEnabled(),
       hasOutOfBandNaming,
       toolReferenceStyle: 'codex',
       worktreePath: documentContext?.worktreePath,
-      sessionDirective,
+      sessionDirective: [sessionDirective, reviewSkills].filter(Boolean).join('\n\n') || undefined,
       guidanceProfile,
+      generateSummary,
       isVoiceMode: false,
       enableAgentTeams: false,
       trackersEnabled: areTrackerToolsEnabled(resolveTrackersWorkspacePath(documentContext)),

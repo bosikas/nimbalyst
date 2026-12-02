@@ -227,6 +227,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
   private frozenSessionDirective: string | undefined = undefined;
   /** `metadata.guidanceProfile`, frozen with the directive for prompt-cache stability. */
   private frozenGuidanceProfile: GuidanceProfile | undefined = undefined;
+  private frozenGenerateSummary: boolean | undefined = undefined;
 
   private markMessagesAsHidden: boolean = false; // Flag to mark next messages as hidden
   private helperMethod: 'native' | 'custom' = 'native';
@@ -767,6 +768,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
             const selection = await this.sessionDirectives.selection(sid);
             this.frozenSessionDirective = selection.directive;
             this.frozenGuidanceProfile = selection.guidanceProfile;
+            this.frozenGenerateSummary = selection.generateSummary;
             return {
               skipDefaultInstructions: selection.skipDefaultInstructions,
               mcpServers: selection.mcpServers,
@@ -3721,6 +3723,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
       gitContext: this.frozenGitContext,
       sessionDirective: this.frozenSessionDirective,
       guidanceProfile: this.frozenGuidanceProfile,
+      generateSummary: this.frozenGenerateSummary,
       isVoiceMode,
       voiceModeCodingAgentPrompt,
       enableAgentTeams,

@@ -125,7 +125,9 @@ export interface CreateOwnedSessionOptions {
   instructionFile?: string;
   /**
    * Skip automatic repository instructions on providers that support replacement.
-   * On `claude-code` this also turns off Claude Code auto-memory.
+   * On `claude-code` this also turns off Claude Code auto-memory; on Codex
+   * (SDK and ACP) AGENTS.md and Codex memories; on `opencode` project
+   * AGENTS.md and CLAUDE.md (its global AGENTS.md has no switch).
    */
   skipDefaultInstructions?: boolean;
   nativeMultiAgent?: boolean;
@@ -140,19 +142,26 @@ export interface CreateOwnedSessionOptions {
   /**
    * MCP server config keys the session gets, e.g. `['nimbalyst-awm', 'context-mode']`.
    * The core `nimbalyst` server is always kept. On `claude-code` Claude Code's
-   * own MCP discovery is also turned off. Omitted: every configured server.
+   * own MCP discovery is also turned off; Codex also disables other servers
+   * in its config.toml; `opencode` denies the tools of other servers Nimbalyst
+   * provisions (servers in the user's own OpenCode config stay). Omitted:
+   * every configured server.
    */
   mcpServers?: string[];
   /** Skills the session is told to load first (same as spawn_session's PR-review preset). */
   startupSkills?: string[];
   /**
    * Further skills the session may see. When `startupSkills` or `skills` is
-   * given, `claude-code` lists only their union (empty hides all skills).
+   * given, `claude-code` lists only their union (empty hides all skills) and
+   * Codex lists no skills.
    */
   skills?: string[];
   /**
-   * `read-only` runs the session in a read-only sandbox. Only `openai-codex`
-   * enforces it; `create` rejects it for other providers.
+   * `read-only` runs the session without write access: the Codex sandbox
+   * (`openai-codex`; `openai-codex-acp` read-only mode with escalations
+   * denied), OpenCode deny rules for edit, bash and subagents, or the Gemini
+   * tool loop without write tools (`antigravity-gemini-agent`). `create`
+   * rejects it for other providers.
    */
   permissions?: 'read-only' | 'workspace';
   /** Background session summaries. Defaults to true. */

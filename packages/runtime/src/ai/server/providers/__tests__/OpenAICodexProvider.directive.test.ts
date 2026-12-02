@@ -141,6 +141,29 @@ describe('OpenAICodexProvider session-stable system prompt', () => {
     expect(createSession.mock.calls[0][0]).toMatchObject({ raw: { codexConfigOverrides: { project_doc_max_bytes: 0 } } });
   });
 
+  it('applies lean worker options: worker guidance, MCP allowlist over config.toml, memories off, no skill listing', async () => {
+    const home = await mkdtemp(path.join(tmpdir(), 'codex-lean-'));
+    try {
+      await writeFile(path.join(home, 'config.toml'), '[mcp_servers.allowed]\ncommand = "a"\n[mcp_servers.other]\ncommand = "b"\n');
+      vi.spyOn(AISessionsRepository, 'get').mockImplementation(async () => ({ metadata: {
+        skipDefaultInstructions: true, codexSourceHome: home, guidanceProfile: 'worker',
+        mcpServerAllowlist: ['allowed'], startupSkills: ['pr-review'], generateSummary: false,
+      } }) as any);
+      const provider = new OpenAICodexProvider({ apiKey: 'test-key' });
+      await provider.initialize({ model: 'openai-codex:gpt-5.5', apiKey: 'test-key' });
+      const create = vi.spyOn((provider as any).protocol, 'createSession').mockRejectedValue(new Error('captured options'));
+      for await (const _event of provider.sendMessage('inspect', undefined, 'lean', [], process.cwd())) { /* drain */ }
+      const { raw } = create.mock.calls[0][0] as { raw: { systemPrompt: string; codexConfigOverrides: Record<string, any> } };
+      expect(raw.codexConfigOverrides).toMatchObject({
+        project_doc_max_bytes: 0, 'features.memories': false, 'skills.include_instructions': false,
+      });
+      expect(raw.codexConfigOverrides.mcp_servers.other).toEqual({ enabled: false });
+      expect(raw.codexConfigOverrides.mcp_servers.allowed).toBeUndefined();
+      expect(raw.systemPrompt).not.toContain('update_session_meta');
+      expect(raw.systemPrompt).not.toContain('update_session_summary');
+    } finally { await rm(home, { recursive: true, force: true }); }
+  });
+
   // A session titled by its caller (spawn_session, an extension-owned session)
   // must not be told to name itself, or the agent's update_session_meta call
   // replaces that title. Frozen at the first turn like claude-code's decision:

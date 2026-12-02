@@ -21,7 +21,8 @@ function formatMcpToolReference(server: string, tool: string, style: ToolReferen
 function buildSessionNamingSection(
   style: ToolReferenceStyle = 'claude',
   hasOutOfBandNaming: boolean = false,
-  preferredAgentLanguage?: string
+  preferredAgentLanguage?: string,
+  generateSummary: boolean = true,
 ): string {
   // update_session_meta folds into the eager core `nimbalyst` server (MCP
   // consolidation Phase 5).
@@ -40,7 +41,7 @@ function buildSessionNamingSection(
     ? ''
     : instructionTemplate('session-metadata.name-guidelines', [languageGuidance]);
 
-  return instructionTemplate('session-metadata.section', [toolReference, SESSION_WORK_SUMMARY_GUIDANCE, firstTurnSection, nameGuidelines]);
+  return instructionTemplate('session-metadata.section', [toolReference, generateSummary ? SESSION_WORK_SUMMARY_GUIDANCE : '', firstTurnSection, nameGuidelines]);
 }
 
 /**
@@ -104,6 +105,11 @@ export interface ClaudeCodePromptOptions extends GuidanceRenderOptions {
    * existing behavior.
    */
   trackersEnabled?: boolean;
+  /**
+   * When false, omits the work-summary guidance from the session-metadata
+   * section (the session's `generateSummary` policy is off). Defaults to true.
+   */
+  generateSummary?: boolean;
   // Legacy fields - kept for backward compatibility but no longer used in prompt building
   /** @deprecated No longer used - prompt is now static for all session types */
   sessionType?: string;
@@ -135,6 +141,7 @@ export function buildClaudeCodeSystemPrompt(options: ClaudeCodePromptOptions): s
     voiceModeCodingAgentPrompt,
     planTrackingEnabled = false,
     trackersEnabled = true,
+    generateSummary = true,
   } = options;
   const effectiveToolReferenceStyle = sessionNamingInstructionStyle ?? toolReferenceStyle;
   // These are all core tools on the `nimbalyst` server, always-loaded so their
@@ -181,7 +188,7 @@ export function buildClaudeCodeSystemPrompt(options: ClaudeCodePromptOptions): s
   // through every provider's buildSystemPrompt path.
   if (hasSessionNaming) {
     const effectiveLanguage = preferredAgentLanguage ?? getPreferredAgentLanguage();
-    prompt += guidance('session-metadata', buildSessionNamingSection(effectiveToolReferenceStyle, hasOutOfBandNaming, effectiveLanguage));
+    prompt += guidance('session-metadata', buildSessionNamingSection(effectiveToolReferenceStyle, hasOutOfBandNaming, effectiveLanguage, generateSummary));
   }
 
   // Add voice mode context if applicable

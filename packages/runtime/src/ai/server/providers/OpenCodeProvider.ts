@@ -17,6 +17,11 @@ import { BaseAgentProvider } from './BaseAgentProvider';
 import { buildUserMessageAddition } from './documentContextUtils';
 import { describeUnusableWorkspacePath } from './workspacePreconditions';
 import { buildClaudeCodeSystemPrompt } from '../../prompt';
+import type { GuidanceProfile } from '../../builtInGuidance';
+import { readSessionPolicy } from '../../sessionPolicy';
+import { AISessionsRepository } from '../../../storage/repositories/AISessionsRepository';
+import { filterMcpServersByAllowlist } from '../services/McpConfigService';
+import { openCodeSessionToolRules } from './openCode/openCodeSessionToolRules';
 import { DEFAULT_MODELS } from '../../modelConstants';
 import {
   ProviderConfig,
@@ -295,12 +300,16 @@ export class OpenCodeProvider extends BaseAgentProvider {
     documentContext?: DocumentContext,
     sessionDirective?: string,
     hasOutOfBandNaming: boolean = false,
+    guidanceProfile?: GuidanceProfile,
+    generateSummary?: boolean,
   ): string {
     return buildClaudeCodeSystemPrompt({
       hasSessionNaming: isInternalMcpServerEnabled(),
       hasOutOfBandNaming,
       toolReferenceStyle: 'opencode' as any,
       sessionDirective,
+      guidanceProfile,
+      generateSummary,
       trackersEnabled: areTrackerToolsEnabled(resolveTrackersWorkspacePath(documentContext)),
     });
   }
@@ -319,11 +328,15 @@ export class OpenCodeProvider extends BaseAgentProvider {
       return;
     }
 
-    const { directive, startupSkills, skipDefaultInstructions } = await this.sessionDirectives.selection(sessionId);
+    const {
+      directive, startupSkills, skipDefaultInstructions, guidanceProfile, mcpServers: mcpAllowlist, readOnly,
+    } = await this.sessionDirectives.selection(sessionId);
     const reviewSkills = startupSkills?.length ? `Load and follow these review skills: ${startupSkills.join(', ')}.` : undefined;
+    const sessionRecord = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
     const systemPrompt = this.buildSystemPrompt(
       documentContext, [directive, reviewSkills].filter(Boolean).join('\n\n') || undefined,
-      this.isNamedOutOfBand(sessionId, documentContext),
+      this.isNamedOutOfBand(sessionId, documentContext), guidanceProfile,
+      readSessionPolicy(sessionRecord?.metadata).generateSummary,
     );
     const { userMessageAddition, messageWithContext } = buildUserMessageAddition(message, documentContext);
 
@@ -359,7 +372,9 @@ export class OpenCodeProvider extends BaseAgentProvider {
         action: existingSessionId ? 'RESUME' : 'CREATE'
       });
 
-      const mcpServers = await this.mcpConfigService.getMcpServersConfig({ sessionId, workspacePath: mcpConfigWorkspacePath });
+      const allMcpServers = await this.mcpConfigService.getMcpServersConfig({ sessionId, workspacePath: mcpConfigWorkspacePath });
+      const mcpServers = filterMcpServersByAllowlist(allMcpServers, mcpAllowlist);
+      const openCodeToolRules = openCodeSessionToolRules(Object.keys(allMcpServers), mcpAllowlist, readOnly === true);
       const env = OpenCodeProvider.buildOpenCodeEnvironment();
 
       const sessionOptions = {
@@ -370,6 +385,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
         raw: {
           systemPrompt,
           skipDefaultInstructions,
+          ...(openCodeToolRules ? { openCodeToolRules } : {}),
           abortSignal: abortController.signal,
           openCodeVariant: this.config?.effortLevel,
           openCodeQuestionHost: sessionId ? this.createQuestionHost(sessionId) : undefined,
