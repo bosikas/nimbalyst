@@ -194,6 +194,7 @@ vi.mock("../../MetaAgentService", () => ({
 vi.mock("../wikiSkillAvailability", () => ({ isWikiSkillAvailable: () => false }));
 
 vi.mock("../../../utils/store", () => ({
+  getWorktreePolicy: vi.fn(() => ({ isolateNewTasks: true, lockWriters: true, parallelReaders: true })),
   getDefaultEffortLevel: vi.fn(() => undefined),
   getDefaultThinkingMode: vi.fn(() => undefined),
   getAppSetting: vi.fn(() => undefined),
@@ -282,6 +283,8 @@ async function runTurn(options: {
   session: Record<string, unknown>;
   provider: RecordingProvider;
   sessionManager?: Record<string, unknown>;
+  queuedPromptId?: string;
+  confirmQueuedCompletion?: (id: string) => void;
 }) {
   mocks.providerFactory.createProvider.mockReturnValue(options.provider);
 
@@ -295,7 +298,7 @@ async function runTurn(options: {
     sendMessageHandler: null,
     processingQueuedPromptIds: new Set(),
     matchDebounceTimers: new Map(),
-    sessionsProcessingQueue: new Set(),
+    sessionsProcessingQueue: new Set(options.queuedPromptId ? [options.session.id] : []),
     documentContextService: {
       prepareContext: vi.fn(() => ({
         documentContext: {},
@@ -320,9 +323,10 @@ async function runTurn(options: {
       sender: { id: 7, isDestroyed: vi.fn(() => false), send: vi.fn() },
     } as never,
     "Prompt",
-    undefined,
+    options.queuedPromptId ? { queuedPromptId: options.queuedPromptId } as never : undefined,
     options.session.id as string,
-    options.session.workspacePath as string
+    options.session.workspacePath as string,
+    options.confirmQueuedCompletion,
   );
 }
 
@@ -331,6 +335,17 @@ describe("MessageStreamingHandler external ownership", () => {
     vi.clearAllMocks();
     mocks.providerFactory.getProvider.mockReturnValue(null);
     mocks.claim.mockResolvedValue(undefined);
+  });
+  it("fails a queued prompt when the provider emits an error and returns", async () => {
+    const session = openCodeSession();
+    const confirmQueuedCompletion = vi.fn();
+    const provider = new RecordingProvider([{ type: "error", error: "Provider stopped" }]);
+    await expect(runTurn({ session, provider, queuedPromptId: "prompt-1", confirmQueuedCompletion }))
+      .rejects.toThrow("Provider stopped");
+    expect(mocks.stateManager.updateActivity).toHaveBeenCalledWith({
+      sessionId: session.id, status: "error", queuedPromptId: "prompt-1", error: "Provider stopped",
+    });
+    expect(confirmQueuedCompletion).not.toHaveBeenCalled();
   });
   it("runs fallback naming on a completed Vibe turn", async () => {
     const session = openCodeSession({ provider: "mistral-vibe", model: "glm-5.3-flash" });

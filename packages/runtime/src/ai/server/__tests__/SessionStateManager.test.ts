@@ -33,6 +33,19 @@ describe('SessionStateManager', () => {
     manager.setDatabase(database);
   });
 
+  it('passes the queued prompt receipt on error to subscribers that opt in', async () => {
+    const listener = vi.fn();
+    const plainListener = vi.fn();
+    manager.subscribe(listener, { includeCompletionReceipt: true });
+    manager.subscribe(plainListener);
+    const sessionId = 'session-queued';
+    await manager.startSession({ sessionId, workspacePath: '/workspace/project' });
+    await manager.updateActivity({ sessionId, status: 'error', error: 'Provider stopped', queuedPromptId: 'prompt-1' });
+    const event = expect.objectContaining({ type: 'session:error', sessionId, error: 'Provider stopped' });
+    expect(listener).toHaveBeenLastCalledWith(event, 'prompt-1');
+    expect(plainListener).toHaveBeenLastCalledWith(event);
+  });
+
   it('emits session:completed when ending an active session', async () => {
     const listener = vi.fn<(event: SessionStateEvent) => void>();
     manager.subscribe(listener);

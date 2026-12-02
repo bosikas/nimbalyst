@@ -98,7 +98,7 @@ export class SessionStateManager extends EventEmitter {
    * Update session activity
    */
   async updateActivity(options: UpdateActivityOptions): Promise<void> {
-    const { sessionId, status, isStreaming } = options;
+    const { sessionId, status, isStreaming, error, queuedPromptId } = options;
 
     const state = this.activeSessions.get(sessionId);
     if (!state) {
@@ -112,7 +112,7 @@ export class SessionStateManager extends EventEmitter {
         if (status === 'waiting_for_input') {
           this.emitEvent({ type: 'session:waiting', sessionId, workspacePath, timestamp: new Date() });
         } else if (status === 'error') {
-          this.emitEvent({ type: 'session:error', sessionId, workspacePath, error: 'Session error', timestamp: new Date() });
+          this.emitEvent({ type: 'session:error', sessionId, workspacePath, error: error ?? 'Session error', timestamp: new Date() }, queuedPromptId);
         } else if (status === 'running') {
           this.emitEvent({ type: isStreaming ? 'session:streaming' : 'session:started', sessionId, workspacePath, timestamp: new Date() });
         } else if (status === 'idle') {
@@ -171,9 +171,9 @@ export class SessionStateManager extends EventEmitter {
         type: 'session:error',
         sessionId,
         workspacePath: state.workspacePath,
-        error: 'Session encountered an error',
+        error: error ?? 'Session encountered an error',
         timestamp: new Date(),
-      });
+      }, queuedPromptId);
     } else if (status === 'idle') {
       // An explicit idle status is a turn boundary (e.g. the claude-code-cli PID
       // watcher reporting the CLI finished). Emit a terminal event so the
@@ -347,7 +347,10 @@ export class SessionStateManager extends EventEmitter {
    * Subscribe to state change events
    */
   subscribe(listener: SessionStateListener, options?: { includeCompletionReceipt: boolean }): () => void {
-    const handler = (event: SessionStateEvent) => listener(event);
+    const handler = (event: SessionStateEvent, queuedPromptId?: string) => {
+      if (options?.includeCompletionReceipt && queuedPromptId) listener(event, queuedPromptId);
+      else listener(event);
+    };
 
     const onStarted = (data: Omit<Extract<SessionStateEvent, { type: 'session:started' }>, 'type'>) =>
       handler({ ...data, type: 'session:started' });
@@ -358,13 +361,11 @@ export class SessionStateManager extends EventEmitter {
     const onCompleted = (
       data: Omit<Extract<SessionStateEvent, { type: 'session:completed' }>, 'type'>,
       queuedPromptId?: string,
-    ) => {
-      const event = { ...data, type: 'session:completed' } as const;
-      if (options?.includeCompletionReceipt && queuedPromptId) listener(event, queuedPromptId);
-      else handler(event);
-    };
-    const onError = (data: Omit<Extract<SessionStateEvent, { type: 'session:error' }>, 'type'>) =>
-      handler({ ...data, type: 'session:error' });
+    ) => handler({ ...data, type: 'session:completed' }, queuedPromptId);
+    const onError = (
+      data: Omit<Extract<SessionStateEvent, { type: 'session:error' }>, 'type'>,
+      queuedPromptId?: string,
+    ) => handler({ ...data, type: 'session:error' }, queuedPromptId);
     const onInterrupted = (data: Omit<Extract<SessionStateEvent, { type: 'session:interrupted' }>, 'type'>) =>
       handler({ ...data, type: 'session:interrupted' });
     const onActivity = (data: Omit<Extract<SessionStateEvent, { type: 'session:activity' }>, 'type'>) =>

@@ -11,6 +11,29 @@ import { isolatedHookTrust } from '../codex/isolatedHookTrust';
 
 type Hook = { source: string; key: string; currentHash: string; trustStatus: string; enabled: boolean };
 
+it('reopens an isolated home after Codex replaces its config links with regular files', async () => {
+  const source = await mkdtemp(path.join(os.tmpdir(), 'codex-home-repair-'));
+  try {
+    const files = ['config.toml', 'hooks.json'];
+    for (const name of files) await writeFile(path.join(source, name), 'canonical');
+    await writeFile(path.join(source, 'AGENTS.md'), 'global instructions');
+    const detached = await isolatedCodexHome(source);
+    for (const name of files) {
+      await rm(path.join(detached, name));
+      await writeFile(path.join(detached, name), 'detached');
+    }
+    const repaired = await isolatedCodexHome(source);
+    expect(repaired).not.toBe(detached);
+    for (const name of files) {
+      expect(await realpath(path.join(repaired, name))).toBe(path.join(await realpath(source), name));
+    }
+    await expect(realpath(path.join(repaired, 'AGENTS.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await isolatedCodexHome(source)).toBe(repaired);
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+});
+
 async function userHook(home: string, trust?: string): Promise<Hook> {
   const child = spawn(resolveCodexBinaryPath(), [
     ...(trust ? ['-c', trust] : []), 'app-server', '--listen', 'stdio://',

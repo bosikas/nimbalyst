@@ -81,4 +81,6 @@ export interface UpdateActivityOptions {
   sessionId: string;
   status?: SessionStatus;
   isStreaming?: boolean;
+  error?: string;
+  queuedPromptId?: string;
 }

@@ -2957,6 +2957,12 @@ export class MessageStreamingHandler {
 
       await codexQuestionTurns.end(questionTurn);
 
+      if (queuedPromptId && providerError && turnClaim.isCurrent()) {
+        // The queue owns this prompt. Route in-band failures through the
+        // existing error path so the queue and extension see the same outcome.
+        throw new Error(providerError);
+      }
+
       // A Gemini turn ran, so the Antigravity language server is up. Wake the
       // usage poller, which deliberately never starts the server itself and so
       // otherwise shows a muted chip forever. Fire-and-forget: a usage refresh
@@ -3088,7 +3094,9 @@ export class MessageStreamingHandler {
       } else if (session?.id) {
         await stateManager.updateActivity({
           sessionId: session.id,
-          status: 'error'
+          status: 'error',
+          error: error instanceof Error ? error.message : String(error),
+          queuedPromptId,
         });
 
         // End the session to remove it from active sessions.
