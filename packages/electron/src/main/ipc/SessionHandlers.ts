@@ -12,6 +12,7 @@ import {
     shouldBlockStartedSessionProviderSwitch,
     type AIProviderType,
 } from '@nimbalyst/runtime/ai/server/types';
+import { assertProviderCanRun } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import type { UpdateSessionMetadataPayload } from '@nimbalyst/runtime/ai/adapters/sessionStore';
 import path from "path";
 import { BrowserWindow } from 'electron';
@@ -260,6 +261,7 @@ export async function registerSessionHandlers() {
                     providerType = modelId.provider;
                 }
             }
+            assertProviderCanRun(updates.provider, updates.model);
 
             if (
                 updates.provider &&

@@ -85,43 +85,15 @@ describe('isModelEnabled', () => {
     });
   });
 
-  describe('antigravity-gemini-agent dynamic catalog', () => {
-    it('ignores stale models allowlists from older ai-settings.json files', () => {
-      const staleEntry = {
-        enabled: true,
-        models: [
-          'antigravity-gemini-agent:gemini-3-flash-agent',
-          'antigravity-gemini-agent:gemini-3.5-flash-low',
-        ],
-      };
-      expect(
-        isModelEnabled(
-          { id: 'antigravity-gemini-agent:gemini-3.7-flash-medium', provider: 'antigravity-gemini-agent' },
-          staleEntry,
-        ),
-      ).toBe(true);
-      expect(
-        isModelEnabled(
-          { id: 'antigravity-gemini-agent:gemini-4-neon-high', provider: 'antigravity-gemini-agent' },
-          staleEntry,
-        ),
-      ).toBe(true);
-    });
+  it('excludes old Gemini catalog entries even when explicitly enabled and allowed', () => {
+    const model = { id: 'antigravity-gemini-agent:gemini-4-neon-high', provider: 'antigravity-gemini-agent' };
+    expect(isModelEnabled(model, { enabled: true, models: [model.id] })).toBe(false);
+  });
 
-    it('still respects enabled: false and hiddenModels for antigravity-gemini-agent', () => {
-      expect(
-        isModelEnabled(
-          { id: 'antigravity-gemini-agent:gemini-3.7-flash-medium', provider: 'antigravity-gemini-agent' },
-          { enabled: false, models: ['antigravity-gemini-agent:gemini-3.7-flash-medium'] },
-        ),
-      ).toBe(false);
-      expect(
-        isModelEnabled(
-          { id: 'antigravity-gemini-agent:gemini-3.7-flash-low', provider: 'antigravity-gemini-agent' },
-          { enabled: true, hiddenModels: ['antigravity-gemini-agent:gemini-3.7-flash-low'] },
-        ),
-      ).toBe(false);
-    });
+  it('keeps the CLI catalog live despite stale allowlists and respects hidden models', () => {
+    const model = { id: 'antigravity-acp:default', provider: 'antigravity-acp' };
+    expect(isModelEnabled(model, { enabled: true, models: ['antigravity-acp:retired'] })).toBe(true);
+    expect(isModelEnabled(model, { enabled: true, hiddenModels: [model.id] })).toBe(false);
   });
 });
 

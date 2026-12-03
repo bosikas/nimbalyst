@@ -21,7 +21,7 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
   if (instructionFile !== undefined && typeof instructionFile !== 'string') throw new Error('instructionFile must be a string.');
   const file = instructionFile?.trim();
   if ((file || skipDefaultInstructions) && !supportsSessionInstructionProfiles(provider, sessionType)) {
-    throw new Error('Custom session instructions are supported by Codex, Claude Agent, Mistral Vibe, OpenCode, and both Gemini integrations.');
+    throw new Error('Custom session instructions are supported by Codex, Claude Agent, Mistral Vibe, OpenCode, and Antigravity CLI.');
   }
   const selection = {
     skipDefaultInstructions,

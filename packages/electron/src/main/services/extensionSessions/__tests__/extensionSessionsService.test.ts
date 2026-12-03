@@ -341,12 +341,31 @@ describe('extension session broker scoping', () => {
   it.each([
     ['openai-codex-acp', 'gpt-5.5', undefined],
     ['opencode', 'anthropic/claude-sonnet-4-6', undefined],
-    ['antigravity-gemini-agent', 'gemini-3-pro', 'read'],
   ])('accepts read-only on %s, which enforces it', async (provider, model, toolScope) => {
     await dispatchExtensionSessionsOp(scope, 'create', { ownerKey: 'ada', name: 'n', provider, model, permissions: 'read-only' });
     const [metadata] = vi.mocked(AISessionsRepository.create).mock.calls.map((c) => (c[0] as any).metadata);
     expect(metadata.codexPermissions).toBe('read-only');
     expect(metadata.toolScope).toBe(toolScope);
+  });
+
+  it('blocks a workflow pinned to legacy Gemini before creating or queuing a session', async () => {
+    await expect(dispatchExtensionSessionsOp(scope, 'create', {
+      ownerKey: 'ada', name: 'n', provider: 'antigravity-gemini-agent',
+      model: 'gemini-4-hydrogen-medium', permissions: 'read-only', prompt: 'Review the patch.',
+    })).rejects.toThrow('Legacy Gemini was retired');
+    expect(AISessionsRepository.create).not.toHaveBeenCalled();
+    expect(queue.queuePromptForSession).not.toHaveBeenCalled();
+  });
+
+  it('blocks resubmission to an existing legacy Gemini workflow session', async () => {
+    sessions.set('mine', {
+      ...sessions.get('mine'),
+      provider: 'antigravity-gemini-agent',
+      model: 'antigravity-gemini-agent:gemini-4-hydrogen-medium',
+    });
+    await expect(dispatchExtensionSessionsOp(scope, 'sendPrompt', { sessionId: 'mine', prompt: 'Continue.' }))
+      .rejects.toThrow('Legacy Gemini was retired');
+    expect(queue.queuePromptForSession).not.toHaveBeenCalled();
   });
 
   it.each([

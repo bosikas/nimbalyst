@@ -10,7 +10,7 @@ import { join } from 'path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BaseAgentProvider } from '../BaseAgentProvider';
 import { AntigravityACPProvider } from '../AntigravityACPProvider';
-import type { TurnToolCall } from '../geminiAntigravity/projectHooks';
+import type { TurnToolCall } from '../antigravityProjectHooks';
 
 let workspace: string;
 

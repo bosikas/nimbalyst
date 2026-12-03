@@ -9,6 +9,7 @@ import { safeHandle } from '../utils/ipcRegistry';
 import { SessionManager } from '@nimbalyst/runtime/ai/server';
 import type { AIProviderType, PromptProvenance } from '@nimbalyst/runtime/ai/server/types';
 import { ModelIdentifier } from '@nimbalyst/runtime/ai/server/types';
+import { assertProviderCanRun } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import {
   EFFORT_LEVELS,
   clampEffortLevel,
@@ -603,6 +604,7 @@ export class MetaAgentService {
       explicitModel
       || (parentModel && parentModelProvider === provider ? parentModel : null)
       || ModelIdentifier.getDefaultModelId(provider);
+    assertProviderCanRun(provider, normalizedModel);
 
     const callerProvidedTitle = !!args.title?.trim() && !args.provisionalTitle;
     const title = (args.title || this.deriveTitleFromPrompt(args.prompt) || 'Meta Task').trim();

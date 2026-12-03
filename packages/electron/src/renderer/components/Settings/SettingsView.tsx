@@ -34,7 +34,6 @@ import { CopilotCLIPanel } from '../GlobalSettings/panels/CopilotCLIPanel';
 import { MistralVibePanel } from '../GlobalSettings/panels/MistralVibePanel';
 import { GrokBuildPanel } from '../GlobalSettings/panels/GrokBuildPanel';
 import { CursorAgentPanel } from '../GlobalSettings/panels/CursorAgentPanel';
-import { GeminiPanel } from '../GlobalSettings/panels/GeminiPanel';
 import { AntigravityACPPanel } from '../GlobalSettings/panels/AntigravityACPPanel';
 import { LMStudioPanel } from '../GlobalSettings/panels/LMStudioPanel';
 import { AdvancedPanel } from '../GlobalSettings/panels/AdvancedPanel';
@@ -429,7 +428,7 @@ export function SettingsView({
       teamsConfigured,
       pgliteActive,
     }, extensionSettingsRoutes).map((route) => route.id);
-    // Extension-contributed agent providers (e.g. antigravity-gemini-agent) are
+    // Extension-contributed agent providers are
     // valid selectable categories too; don't bounce the user off them.
     const isExtensionProvider = scope === 'application' && extAgentProviders.some((pr) => pr.id === selectedCategory);
     if (!isExtensionProvider && !validCategories.includes(selectedCategory as typeof validCategories[number])) {
@@ -948,12 +947,6 @@ export function SettingsView({
           'Cursor Agent',
           <CursorAgentPanel config={commonProps.config} onToggle={commonProps.onToggle} />,
         );
-      case 'antigravity-gemini-agent':
-        return wrapWithOverride(
-          'antigravity-gemini-agent',
-          'Gemini',
-          <GeminiPanel config={commonProps.config} onToggle={commonProps.onToggle} />,
-        );
       case 'antigravity-acp':
         return wrapWithOverride('antigravity-acp', 'Antigravity CLI',
           <AntigravityACPPanel {...commonProps} hasSavedApiKey={aiProviderSettings.apiKeys['antigravity-acp'] === SAVED_CREDENTIAL} />);
@@ -1095,7 +1088,7 @@ export function SettingsView({
           />
         );
       default: {
-        // An extension-contributed agent provider (e.g. antigravity-gemini-agent)
+        // An extension-contributed agent provider
         // was selected. Its models are usable from the chat model picker; its
         // configuration lives in the extension, reachable from Installed Extensions.
         const providerId = String(selectedCategory);

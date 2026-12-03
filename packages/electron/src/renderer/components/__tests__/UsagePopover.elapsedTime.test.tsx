@@ -5,10 +5,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { Provider, createStore } from 'jotai';
 import { ClaudeUsagePopover } from '../ClaudeUsageIndicator/ClaudeUsagePopover';
 import { CodexUsagePopover } from '../CodexUsageIndicator/CodexUsagePopover';
-import { GeminiUsagePopover } from '../GeminiUsageIndicator/GeminiUsagePopover';
 import { claudeUsageAtom } from '../../store/atoms/claudeUsageAtoms';
 import { codexUsageAtom } from '../../store/atoms/codexUsageAtoms';
-import { geminiUsageAtom } from '../../store/atoms/geminiUsageAtoms';
 import { limitRatio, formatLimitRatio } from '../limitRatio';
 
 vi.mock('@nimbalyst/runtime/ui/icons/MaterialSymbol', () => ({ MaterialSymbol: () => null }));
@@ -87,21 +85,6 @@ describe('usage popover elapsed time', () => {
       expect(section.textContent).not.toMatch(/passed/);
       expect(section.textContent).toContain('Limit ratio: unavailable');
       expect(section.querySelector('[title$="of window elapsed"]')).toBeNull();
-    }
-  });
-
-  it('shows no elapsed percentage or limit ratio for Gemini, whose quota durations are unknown', () => {
-    const store = createStore();
-    store.set(geminiUsageAtom, {
-      fiveHour: { utilization: 20, resetsAt: new Date(fixedNow.getTime() + fiveHours * 0.51).toISOString() },
-      sevenDay: { utilization: 20, resetsAt: new Date(fixedNow.getTime() + sevenDays * 0.51).toISOString() },
-      lastUpdated: fixedNow.getTime(), notStarted: false,
-    } as never);
-    render(<Provider store={store}><GeminiUsagePopover {...popoverProps} /></Provider>);
-    for (const heading of ['Session', 'Secondary']) {
-      const section = screen.getByText(heading).closest('.gemini-usage-section');
-      expect(section?.textContent).toContain('Resets in');
-      expect(section?.textContent).not.toMatch(/passed|Limit ratio/);
     }
   });
 

@@ -12,7 +12,8 @@ import { scheduleMobileSettingsSync } from '.././mobileSettingsSync';
 import { resolveProviderEnabled } from '.././modelEnablementFilter';
 import { isExtensionAgentProvider } from '.././providerResolution';
 import { type AIServiceContext } from './AIServiceContext';
-import { GeminiAntigravityProvider, ModelRegistry, OpenAICodexProvider } from '@nimbalyst/runtime/ai/server';
+import { ModelRegistry, OpenAICodexProvider } from '@nimbalyst/runtime/ai/server';
+import { LEGACY_GEMINI_PROVIDER, LEGACY_GEMINI_RETIRED } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import { BrowserWindow } from 'electron';
 
 /**
@@ -36,7 +37,7 @@ export function registerSettingsHandlers(ctx: AIServiceContext): void {
   safeHandle('ai:getHeadlessAgentAvailability', async () => {
     await refreshHeadlessAgentAvailability();
     const providerSettings = ctx.getNormalizedProviderSettings() as Record<string, any>;
-    const agents: HeadlessAgentId[] = ['grok-build', 'cursor-agent', 'antigravity-gemini-agent', 'antigravity-acp'];
+    const agents: HeadlessAgentId[] = ['grok-build', 'cursor-agent', 'antigravity-acp'];
     const result: Record<string, {
       installed: boolean;
       signedIn: boolean;
@@ -217,6 +218,7 @@ export function registerSettingsHandlers(ctx: AIServiceContext): void {
 
   // Test connection
   safeHandle('ai:testConnection', async (event, provider: string, workspacePath?: string) => {
+    if (provider === LEGACY_GEMINI_PROVIDER) return { success: false, error: LEGACY_GEMINI_RETIRED };
     const resolvedApiKey = ctx.getApiKeyForProvider(provider, workspacePath);
     if (provider === 'antigravity-acp') {
       try {
@@ -229,8 +231,7 @@ export function registerSettingsHandlers(ctx: AIServiceContext): void {
 
     // Get the appropriate API key based on provider.
     // Extension-agent providers (aiAgentProviders contributions) handle their
-    // own auth inside the extension's backend module (e.g. Antigravity rides
-    // ~/.gemini OAuth via AntigravityServerManager.hasGeminiAuth). On the host
+    // own auth inside the extension's backend module. On the host
     // side we treat them as 'not-required' and return success: the extension's
     // own backend healthcheck would be the ideal probe, but that contract
     // sits behind the seed PR's coordinated host scaffolding work. For now,
@@ -275,10 +276,6 @@ export function registerSettingsHandlers(ctx: AIServiceContext): void {
           // CLI login only; no API key to test.
           apiKey = 'not-required';
           break;
-        case 'antigravity-gemini-agent':
-          // Antigravity app login only; no API key to test.
-          apiKey = 'not-required';
-          break;
         case 'lmstudio':
           // LMStudio doesn't need an API key, just test the connection
           apiKey = 'not-required';
@@ -286,21 +283,6 @@ export function registerSettingsHandlers(ctx: AIServiceContext): void {
         default:
           return { success: false, error: `Unknown provider: ${provider}` };
       }
-    }
-
-    // Gemini's connectivity probe is the presence of the Antigravity install.
-    // Deliberately NOT a live turn: the alternative is spawning a ~120MB
-    // language server from a settings button, and a signed-out user would
-    // still pass an install check either way -- sign-in cannot be read
-    // without a keychain prompt (see headlessAgentAvailability.ts). So the
-    // check answers exactly what it can, and says so when it fails.
-    if (provider === 'antigravity-gemini-agent') {
-      return GeminiAntigravityProvider.isInstalled()
-        ? { success: true, provider }
-        : {
-          success: false,
-          error: GeminiAntigravityProvider.NOT_INSTALLED_MESSAGE,
-        };
     }
 
     // Extension-agent providers: skip the per-provider connectivity probes

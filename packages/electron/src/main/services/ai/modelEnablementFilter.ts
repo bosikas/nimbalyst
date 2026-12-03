@@ -1,4 +1,5 @@
 import { isClaudeCodeFamily } from '@nimbalyst/runtime/ai/server/types';
+import { LEGACY_GEMINI_PROVIDER, isLegacyGeminiModel } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import { isHeadlessAgentAvailable } from './headlessAgentAvailability';
 
 export interface ProviderEnablement {
@@ -48,10 +49,6 @@ const DEFAULT_ENABLED_PROVIDERS: ReadonlySet<string> = new Set(['claude-code']);
 const DETECTED_DEFAULT_PROVIDERS: ReadonlySet<string> = new Set([
   'grok-build',
   'cursor-agent',
-  // Gemini detects on the presence of the Antigravity app rather than on a
-  // sign-in probe; `headlessAgentAvailability.ts` explains why sign-in cannot
-  // be asked for cheaply. The `??` above still means an explicit toggle wins.
-  'antigravity-gemini-agent',
   'antigravity-acp',
 ]);
 
@@ -64,6 +61,7 @@ export function resolveProviderEnabled(
   provider: string,
   config: { enabled?: boolean } | undefined,
 ): boolean {
+  if (provider === LEGACY_GEMINI_PROVIDER) return false;
   if (config?.enabled !== undefined) return config.enabled;
   if (DETECTED_DEFAULT_PROVIDERS.has(provider)) return isHeadlessAgentAvailable(provider);
   return DEFAULT_ENABLED_PROVIDERS.has(provider);
@@ -84,17 +82,15 @@ export function isModelEnabled(
   model: FilterableModel,
   entry: ProviderEnablement | undefined,
 ): boolean {
-  if (!entry?.enabled) return false;
+  if (!entry?.enabled || model.provider === LEGACY_GEMINI_PROVIDER || isLegacyGeminiModel(model.id)) return false;
 
   // Denylist wins: a hidden id is never shown, even if it's also allow-listed.
   // Rows map 1:1 to picker rows, so hiding is per exact id (a base variant and
   // its -1m row are hidden independently).
   if (entry.hiddenModels && entry.hiddenModels.includes(model.id)) return false;
 
-  // Gemini uses dynamic model discovery and GeminiPanel exposes no per-model
-  // allowlist checkboxes. Ignore any stale `models` allowlist from older
-  // `ai-settings.json` files so retired Flash IDs cannot hide the live catalog.
-  if (model.provider === 'antigravity-gemini-agent' || model.provider === 'antigravity-acp') return true;
+  // Antigravity discovers the account catalog from the CLI. Ignore stale saved allowlists.
+  if (model.provider === 'antigravity-acp') return true;
 
   const list = entry.models;
   if (list && list.length > 0) {

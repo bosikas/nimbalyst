@@ -41,6 +41,7 @@ import {
   type AIProvider,
   type SessionManager,
 } from '@nimbalyst/runtime/ai/server';
+import { assertProviderCanRun } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import {
   type Message,
   type AIProviderType,
@@ -90,7 +91,6 @@ function resolveOpenCodeAgentRole(session: { provider?: string; metadata?: unkno
 }
 
 import { extractFilePath } from './tools/extractFilePath';
-import { geminiUsageService } from '../GeminiUsageService';
 import { SoundNotificationService } from '../SoundNotificationService';
 import { notificationService } from '../NotificationService';
 import { composeNotificationTitle } from '../../../shared/notificationTitle';
@@ -565,6 +565,7 @@ export class MessageStreamingHandler {
     if (session.sessionType === 'workstream') {
       throw new Error(`Cannot send a message to workstream ${sessionId}; start a session inside it instead`);
     }
+    assertProviderCanRun(session.provider, session.model || session.providerConfig?.model);
 
     if (session.providerConfig && 'imported' in session.providerConfig && session.providerConfig.imported === true) {
       await claimExternalSessionForLocalExecution(session.id);
@@ -577,10 +578,6 @@ export class MessageStreamingHandler {
 
     const previousWorktreeId = session.worktreeId;
     const projectPath = session.workspacePath ?? workspacePath;
-    // The Connect-RPC bridge allowlists its tools for this turn. Other agents
-    // can still write through a shell, native tools, or MCP despite a read hint.
-    const readOnlyCheckout = session.provider === 'antigravity-gemini-agent'
-      && session.agentRole !== 'meta-agent' && session.metadata?.toolScope === 'read';
     let effectiveWorkspacePath: string;
     try {
       effectiveWorkspacePath = await resolveSessionCheckout(session, workspacePath, documentContext?.filePath);
@@ -593,11 +590,11 @@ export class MessageStreamingHandler {
       }
       if (isAgentProvider(session.provider)) {
         const path = await realpath(effectiveWorkspacePath);
-        const description = { worktreePath: session.worktreePath, checkoutStatus: readOnlyCheckout ? 'read-only' : undefined };
+        const description = { worktreePath: session.worktreePath };
         const release = await checkoutTurnGate.acquire(path, {
           sessionId: session.id,
           parentId: session.createdBySessionId,
-          readOnly: readOnlyCheckout,
+          readOnly: false,
           policy: getWorktreePolicy(projectPath),
         }, () => safeSend(event, 'sessions:session-updated', session.id, {
           ...description, checkoutStatus: 'waiting',
@@ -607,7 +604,7 @@ export class MessageStreamingHandler {
           safeSend(event, 'sessions:session-updated', session.id, { checkoutStatus: null });
         });
         safeSend(event, 'sessions:session-updated', session.id, {
-          ...description, checkoutStatus: readOnlyCheckout ? 'read-only' : null,
+          ...description, checkoutStatus: null,
         });
       }
     } catch (error) {
@@ -1612,7 +1609,6 @@ export class MessageStreamingHandler {
           userMessageAdditions.editingInstructions,
           session.worktreePath && `Your assigned Git checkout is ${session.worktreePath}. Make task edits in this checkout.`,
           session.createdBySessionId && 'If this checkout is shared with the parent, its uncommitted changes are visible here.',
-          readOnlyCheckout && 'This session has read-only access to the checkout.',
         ].filter(Boolean).join('\n') || undefined,
 
         // Origin of this message (e.g. 'wakeup_resume' for ScheduleWakeup-triggered prompts).
@@ -1676,10 +1672,7 @@ export class MessageStreamingHandler {
       setup.finish();
       // Awaited so it can never cancel the resume this same turn schedules on its own limit error.
       await cancelUsageLimitResume(session.id).catch(error => logger.main.error('[AIService] Failed to cancel usage-limit resume:', error));
-      const systemPrompt = isToolLoopSession && readOnlyCheckout
-        ? `${toolLoopSystemPrompt ?? ''}\nThis session has read-only access to ${effectiveWorkspacePath}.`
-        : toolLoopSystemPrompt;
-      const stream = provider.sendMessage(messageToSend, contextWithSession, session.id, sessionMessages, effectiveWorkspacePath, attachments, toolLoopTools, systemPrompt);
+      const stream = provider.sendMessage(messageToSend, contextWithSession, session.id, sessionMessages, effectiveWorkspacePath, attachments, toolLoopTools, toolLoopSystemPrompt);
       if (provider instanceof MistralVibeProvider) {
         provider.setNativeWaitListener(id => this.svc.requestVibeWaitWake(id));
       }
@@ -2427,8 +2420,8 @@ export class MessageStreamingHandler {
                 .catch(error => logger.main.error('[AIService] Failed to schedule usage-limit resume:', error));
             }
 
-            // An in-band 'error' chunk from a tool-loop agent (Gemini's only
-            // failure-settle path) does NOT throw, so the outer catch never runs
+            // An in-band 'error' chunk from a tool-loop agent does not throw,
+            // so the outer catch never runs
             // and the session would never move off 'running'. Without a terminal
             // transition no session:error fires, a spawned child stays 'running'
             // forever and a meta-agent waits on it indefinitely while it holds a
@@ -2439,7 +2432,7 @@ export class MessageStreamingHandler {
             // meta-agent child is already settled by the queued-prompt chain
             // (onChainSettled -> endSession); adding our own terminal transition
             // on top would emit a second, contradictory notification to the
-            // parent. A direct Gemini chat that errors in-band has no other
+            // parent. A direct tool-loop session that errors in-band has no other
             // settle path, so without this it stays 'running'.
             if (
               isToolLoopSession
@@ -2966,16 +2959,6 @@ export class MessageStreamingHandler {
         // The queue owns this prompt. Route in-band failures through the
         // existing error path so the queue and extension see the same outcome.
         throw new Error(providerError);
-      }
-
-      // A Gemini turn ran, so the Antigravity language server is up. Wake the
-      // usage poller, which deliberately never starts the server itself and so
-      // otherwise shows a muted chip forever. Fire-and-forget: a usage refresh
-      // must never delay or fail a turn.
-      if (session?.provider === 'antigravity-gemini-agent') {
-        void geminiUsageService.recordActivity().catch(() => {
-          /* usage display only */
-        });
       }
 
       // A built-in provider can yield an in-band 'error' chunk and then return

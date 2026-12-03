@@ -143,7 +143,6 @@ import {
     getClaudeCodeSettings,
     getAttachmentStagingConfig,
     getOpenCodeModelCatalogCache,
-    getAiSettingsStore,
     getProviderApiKeyFromSettings,
     isSettingsAgentToolsDisabled,
     isTrackersAgentToolsEnabled,
@@ -231,8 +230,6 @@ import { claudeUsageService } from './services/ClaudeUsageService';
 import { registerCodexUsageHandlers } from './ipc/CodexUsageHandlers';
 import { readVibeUsage } from './services/VibeUsageService';
 import { codexUsageService } from './services/CodexUsageService';
-import { registerGeminiUsageHandlers } from './ipc/GeminiUsageHandlers';
-import { geminiUsageService } from './services/GeminiUsageService';
 import { codexAuthService } from './services/CodexAuthService';
 import { registerExtensionHandlers, getClaudePluginPaths, initializeExtensionFileTypes } from './ipc/ExtensionHandlers';
 import { registerExtensionPermissionHandlers } from './ipc/ExtensionPermissionHandlers';
@@ -250,7 +247,6 @@ import {
   MistralVibeProvider,
   GrokBuildProvider,
   CursorAgentProvider,
-  GeminiAntigravityProvider,
   configureOpenCodeModelCatalog,
 } from '@nimbalyst/runtime/ai/server';
 import { configureMcpServers } from '@nimbalyst/runtime/ai/server';
@@ -260,8 +256,6 @@ import {configureCodexShellTracking} from './services/ai/codexShellTrackingHost'
 import {configureClaudeShellTracking, registerClaudeShellSession, releaseClaudeShellSession} from './services/ai/claudeShellTrackingHost';
 import {setShellWindowLifecycle} from './services/ai/HooklessAgentFileWatcher';
 import { createGrokAskUserQuestionHandler } from './services/ai/grokAskUserQuestionHandler';
-import { executeGeminiTool } from './services/ai/geminiToolExecutor';
-import { createGeminiMcpBridge } from './services/ai/geminiMcpBridge';
 import { sessionFileTracker } from './services/SessionFileTracker';
 import {
   refreshHeadlessAgentAvailability,
@@ -1777,8 +1771,6 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
     safeHandle('vibe-usage:get', () => readVibeUsage());
     safeHandle('vibe-usage:refresh', () => readVibeUsage(true));
     codexUsageService.initialize();
-    registerGeminiUsageHandlers();
-    geminiUsageService.initialize();
     registerPermissionHandlers();
     registerGitStatusHandlers();
     registerShellCommandHandlers();
@@ -2232,41 +2224,7 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
     GrokBuildProvider.setEnhancedPathLoader(() => getEnhancedPath());
     CursorAgentProvider.setEnhancedPathLoader(() => getEnhancedPath());
 
-    // Gemini executes its tools in this process. The provider ships in the
-    // runtime package, which cannot import from main, so the executor is
-    // injected rather than imported.
-    GeminiAntigravityProvider.setToolExecutor(executeGeminiTool);
-    // Gemini gets the session's MCP servers like every other agent; Nimbalyst
-    // is its MCP client because its tool loop runs here.
-    GeminiAntigravityProvider.configureMcp(
-        createGeminiMcpBridge({
-            env: () => ({ ...(process.env as Record<string, string>), PATH: getEnhancedPath() }),
-            log: (message, error) => logger.mcp.warn(message, error),
-        }),
-        (workspacePath) => loadEnabledMcpServersFor(MCP_PROVIDER_IDS.ANTIGRAVITY_ACP, 'Gemini', workspacePath),
-    );
-    // The Antigravity language server enforces a supported-build floor against
-    // --override_ide_version and rejects anything below it. Reading the value
-    // from settings means a user hit by a vendor-side bump can raise it without
-    // waiting for a Nimbalyst release; the baked-in default is what works today.
-    GeminiAntigravityProvider.setServerConfigLoader(() => {
-      const settings = (getAiSettingsStore().get('providerSettings', {}) as Record<string, {
-        overrideIdeVersion?: unknown;
-        spawnPortCandidates?: unknown;
-      }>)['antigravity-gemini-agent'] ?? {};
-      return {
-        overrideIdeVersion: typeof settings.overrideIdeVersion === 'string'
-          ? settings.overrideIdeVersion
-          : undefined,
-        spawnPortCandidates: Array.isArray(settings.spawnPortCandidates)
-          ? settings.spawnPortCandidates.filter(
-            (port): port is number => typeof port === 'number' && Number.isFinite(port) && port > 0,
-          )
-          : undefined,
-      };
-    });
-
-    // Grok, Cursor and Gemini default to on when their tool is present and
+    // Grok, Cursor and Antigravity CLI default to on when their tool is present and
     // usable. Deliberately fire-and-forget: subprocess spawns must not sit on
     // the startup path, and until this resolves all three read as unavailable,
     // so the providers appear a beat after launch rather than blocking it.

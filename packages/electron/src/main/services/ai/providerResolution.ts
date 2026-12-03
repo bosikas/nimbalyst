@@ -66,10 +66,8 @@ export function resolveExtensionAgentRef(provider: string): ExtensionAgentRef | 
  * only knows about a tool if the host renders that tool's schema into the
  * prompt. Forget to include one of these providers here and it does not fail —
  * it quietly becomes a chat bot with no file access.
- *
- * `antigravity-gemini-agent` is built in; every other member is an extension
- * contribution, resolved through the registry.
+
  */
 export function usesHostSuppliedToolLoop(provider: string): boolean {
-  return provider === 'antigravity-gemini-agent' || isExtensionAgentProvider(provider);
+  return isExtensionAgentProvider(provider);
 }

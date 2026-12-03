@@ -65,9 +65,8 @@ describe('AgentWorkflowService', () => {
 
     const service = new AgentWorkflowService(nested, { userHomePath });
     const acp = 'antigravity-acp';
-    const rpc = 'antigravity-gemini-agent';
     expect((await service.listEntries({ provider: acp })).map(skill => skill.name).sort()).toEqual(['cli-only', 'review', 'shared']);
-    expect((await service.listEntries({ provider: rpc })).map(skill => skill.name).sort()).toEqual(['review', 'shared']);
+    await expect(service.expandGeminiSkillInvocation('/review patch 42', 'antigravity-gemini-agent')).resolves.toBe('/review patch 42');
     const catalog = await service.listEntries({
       provider: acp,
       nativeCommands: ['review', { name: 'compact', description: 'Free up context' }],
@@ -80,10 +79,8 @@ describe('AgentWorkflowService', () => {
       expect.objectContaining({ name: 'compact', kind: 'command', description: 'Free up context' }),
       expect.objectContaining({ name: 'antigravity-guide', kind: 'skill', description: 'Open the native guide' }),
     ]));
-    for (const provider of [acp, rpc]) {
-      await expect(service.expandGeminiSkillInvocation('/review patch 42', provider)).resolves.toContain('Check the patch.\n\nUser request:\npatch 42');
-      await expect(service.expandGeminiSkillInvocation('/missing example', provider)).resolves.toBe('/missing example');
-    }
+    await expect(service.expandGeminiSkillInvocation('/review patch 42', acp)).resolves.toContain('Check the patch.\n\nUser request:\npatch 42');
+    await expect(service.expandGeminiSkillInvocation('/missing example', acp)).resolves.toBe('/missing example');
   });
 
   it('retains plugin and project skill provenance and keeps selected skills available to private profiles', async () => {

@@ -15,10 +15,10 @@ import { CopilotCLIProvider } from './providers/CopilotCLIProvider';
 import { MistralVibeProvider } from './providers/MistralVibeProvider';
 import { GrokBuildProvider } from './providers/GrokBuildProvider';
 import { CursorAgentProvider } from './providers/CursorAgentProvider';
-import { GeminiAntigravityProvider } from './providers/GeminiAntigravityProvider';
 import { AntigravityACPProvider } from './providers/AntigravityACPProvider';
 import { ExtensionAgentProvider } from './providers/ExtensionAgentProvider';
 import { ProviderConfig, AIProviderType, assertExhaustiveProvider } from './types';
+import { LEGACY_GEMINI_RETIRED } from './providerRetirement';
 
 export class ProviderFactory {
   private static providers: Map<string, AIProvider> = new Map();
@@ -97,8 +97,7 @@ export class ProviderFactory {
         provider = new CursorAgentProvider();
         break;
       case 'antigravity-gemini-agent':
-        provider = new GeminiAntigravityProvider();
-        break;
+        throw new Error(LEGACY_GEMINI_RETIRED);
       case 'antigravity-acp':
         provider = new AntigravityACPProvider();
         break;

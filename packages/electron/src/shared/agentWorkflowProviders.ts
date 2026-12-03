@@ -1,5 +1,5 @@
 export function usesGeminiSkillWorkflows(provider?: string | null): boolean {
-  return provider === 'antigravity-acp' || provider === 'antigravity-gemini-agent';
+  return provider === 'antigravity-acp';
 }
 
 const WORKSPACE_SLASH_WORKFLOW_PROVIDERS = new Set([

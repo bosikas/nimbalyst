@@ -25,8 +25,9 @@ import { AlphaBadge } from '../common/AlphaBadge';
 import { HelpTooltip } from '../../help';
 import { isDirectChatProvider, isProviderVisible } from '../../utils/chatProviderVisibility';
 import { useMenuTypeahead } from '../../hooks/useMenuTypeahead';
+import { LEGACY_GEMINI_PROVIDER } from '@nimbalyst/runtime/ai/server/providerRetirement';
 
-const ALPHA_PROVIDERS = new Set(['opencode', 'copilot-cli', 'grok-build', 'mistral-vibe', 'cursor-agent', 'antigravity-gemini-agent']);
+const ALPHA_PROVIDERS = new Set(['opencode', 'copilot-cli', 'grok-build', 'mistral-vibe', 'cursor-agent', 'antigravity-acp']);
 
 interface Model {
   id: string;
@@ -232,7 +233,7 @@ export function ModelSelector({
       case 'mistral-vibe':
       case 'grok-build':
       case 'cursor-agent':
-      case 'antigravity-gemini-agent':
+      case 'antigravity-acp':
       case 'lmstudio':
         return provider;
       case 'openai-codex-acp':
@@ -297,7 +298,7 @@ export function ModelSelector({
       case 'lmstudio': return 'LMStudio';
       default: {
         // Extension-contributed providers carry their contribution id here
-        // (e.g. "antigravity-gemini-agent"). Prettify it for the group header
+        // in this field. Prettify it for the group header
         // rather than showing the raw id; the per-model names already come
         // from the extension manifest.
         const cleaned = provider.replace(/-agent$/, '').replace(/[-_]+/g, ' ').trim();
@@ -308,7 +309,7 @@ export function ModelSelector({
 
   // Built-in chat-model providers are a small closed set. Built-in agent CLIs
   // are matched by isAgentProvider. Anything left over is an extension-
-  // contributed agent provider id (e.g. antigravity-gemini-agent), which we
+  // contributed agent provider id, which we
   // group under "Agents" so it surfaces the same way Codex / Claude Code do --
   // without the renderer needing the main-process AgentProviderRegistry.
   // Extension providers ship a Material icon name in their manifest; prefer it
@@ -338,7 +339,7 @@ export function ModelSelector({
 
   const preservedProvider = sessionHasMessages ? currentProvider : null;
   const visibleModels = Object.fromEntries(
-    Object.entries(models).filter(([provider]) => isProviderVisible(provider, {
+    Object.entries(models).filter(([provider]) => provider !== LEGACY_GEMINI_PROVIDER && isProviderVisible(provider, {
       revealAll: advancedSettings.showDirectChatProviders,
       settings: aiProviderSettings,
       preserveProviderId: preservedProvider,

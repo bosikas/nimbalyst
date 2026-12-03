@@ -33,6 +33,7 @@ import { planWorkstreamStatePrune } from './workstreamStatePrune';
 import type { WorktreeDefaultBaseSetting } from '../services/worktreeBaseBranch';
 import type { OpenCodeModelCatalogCache } from '@nimbalyst/runtime/ai/server';
 import { ANTIGRAVITY_DEFAULT_MODEL } from '@nimbalyst/runtime/ai/server/protocols/AntigravityACPProtocol';
+import { assertProviderCanRun, isLegacyGeminiModel } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import { isHeadlessAgentAvailable } from '../services/ai/headlessAgentAvailability';
 
 // Theme can be a built-in theme or an extension theme ID (format: "extensionId:themeId")
@@ -2152,7 +2153,8 @@ export function setDeveloperMode(enabled: boolean): void {
 let aiModelPreferences: Store | undefined;
 
 export function getDefaultAIModel(): string | undefined {
-  const saved = getAppStore().get('defaultAIModel');
+  const configured = getAppStore().get('defaultAIModel');
+  const saved = isLegacyGeminiModel(configured) ? undefined : configured;
   if (saved || !isHeadlessAgentAvailable('antigravity-acp')) return saved;
 
   aiModelPreferences ??= new Store({ name: 'ai-settings' });
@@ -2167,6 +2169,7 @@ export function getDefaultAIModel(): string | undefined {
 }
 
 export function setDefaultAIModel(model: string): void {
+  assertProviderCanRun(undefined, model);
   getAppStore().set('defaultAIModel', model);
 }
 

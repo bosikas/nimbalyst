@@ -159,8 +159,7 @@ export interface CreateOwnedSessionOptions {
   /**
    * `read-only` runs the session without write access: the Codex sandbox
    * (`openai-codex`; `openai-codex-acp` read-only mode with escalations
-   * denied), OpenCode deny rules for edit, bash and subagents, or the Gemini
-   * tool loop without write tools (`antigravity-gemini-agent`). `create`
+   * denied) or OpenCode deny rules for edit, bash and subagents. `create`
    * rejects it for other providers.
    */
   permissions?: 'read-only' | 'workspace';

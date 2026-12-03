@@ -1,7 +1,6 @@
 /**
- * Project hooks for agents whose tools Nimbalyst sees but whose CLI reads no
- * hook file: the built-in Gemini provider (Nimbalyst runs its tools) and the
- * Antigravity CLI over ACP (Nimbalyst answers its permission requests).
+ * Project hooks for Antigravity CLI over ACP. Nimbalyst answers native tool
+ * permission requests and runs the project's Claude-format hook commands.
  *
  * To give those sessions the same checks as Claude Code, this runs the
  * Claude-format hooks in `<workspace>/.claude/settings.json` for every event

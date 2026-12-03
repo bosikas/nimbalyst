@@ -36,10 +36,8 @@ vi.mock('@nimbalyst/runtime', () => ({
 
 import { claudeUsageAtom } from '../../../store/atoms/claudeUsageAtoms';
 import { codexUsageAtom } from '../../../store/atoms/codexUsageAtoms';
-import { geminiUsageAtom } from '../../../store/atoms/geminiUsageAtoms';
 import { ClaudeUsagePopover } from '../../ClaudeUsageIndicator/ClaudeUsagePopover';
 import { CodexUsagePopover } from '../../CodexUsageIndicator/CodexUsagePopover';
-import { GeminiUsagePopover } from '../../GeminiUsageIndicator/GeminiUsagePopover';
 
 afterEach(() => cleanup());
 
@@ -108,25 +106,6 @@ describe('usage popover "Disable" hides via the gutter customization atom', () =
     expect(store.get(hiddenGutterItemsAtom)).not.toContain('codex-usage');
     fireEvent.click(getByText('Disable'));
     expect(store.get(hiddenGutterItemsAtom)).toContain('codex-usage');
-  });
-
-  it('GeminiUsagePopover Disable adds gemini-usage to hiddenGutterItemsAtom', () => {
-    const store = createStore();
-    store.set(geminiUsageAtom, {
-      fiveHour: { utilization: 10, resetsAt: null },
-      sevenDay: { utilization: 10, resetsAt: null },
-      lastUpdated: Date.now(),
-    });
-
-    const { getByText } = render(
-      <Provider store={store}>
-        <GeminiUsagePopover anchorRef={noopRef()} onClose={() => {}} onRefresh={async () => {}} />
-      </Provider>,
-    );
-
-    expect(store.get(hiddenGutterItemsAtom)).not.toContain('gemini-usage');
-    fireEvent.click(getByText('Disable'));
-    expect(store.get(hiddenGutterItemsAtom)).toContain('gemini-usage');
   });
 });
 

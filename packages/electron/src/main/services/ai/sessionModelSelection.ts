@@ -2,6 +2,7 @@ import {
   ModelIdentifier,
   type AIProviderType,
 } from '@nimbalyst/runtime/ai/server/types';
+import { assertProviderCanRun } from '@nimbalyst/runtime/ai/server/providerRetirement';
 
 export interface SessionModelSelection {
   provider: AIProviderType;
@@ -18,6 +19,7 @@ export function resolveSessionModelSelection(
   requestedModel?: string | null,
 ): SessionModelSelection {
   if (!requestedModel) {
+    assertProviderCanRun(requestedProvider);
     return {
       provider: requestedProvider,
       model: ModelIdentifier.getDefaultModelId(requestedProvider),
@@ -25,8 +27,10 @@ export function resolveSessionModelSelection(
   }
 
   const parsedModel = ModelIdentifier.tryParse(requestedModel);
+  const provider = parsedModel?.provider ?? requestedProvider;
+  assertProviderCanRun(provider, requestedModel);
   return {
-    provider: parsedModel?.provider ?? requestedProvider,
+    provider,
     model: requestedModel,
   };
 }

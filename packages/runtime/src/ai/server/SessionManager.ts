@@ -23,6 +23,7 @@ import {
   shouldBlockStartedSessionProviderSwitch,
   AgentRole,
 } from './types';
+import { assertProviderCanRun } from './providerRetirement';
 import type { TranscriptViewMessage } from './transcript/TranscriptProjector';
 import type { SessionData as ChatSession } from './types';
 import { parseContextUsageMessage } from './utils/contextUsage';
@@ -882,6 +883,7 @@ export class SessionManager {
     const sessionId = uuidv4();
     const workspace = workspacePath;
     const normalizedModel = normalizeStoredModelIdentifier(provider, model);
+    assertProviderCanRun(provider, normalizedModel);
 
     await AISessionsRepository.create({
       id: sessionId,
@@ -949,6 +951,7 @@ export class SessionManager {
     if (!parentSession) {
       throw new Error(`Parent session ${parentSessionId} not found`);
     }
+    assertProviderCanRun(parentSession.provider, parentSession.model);
 
     // Create a new session ID for the branch
     const branchSessionId = uuidv4();
@@ -1263,6 +1266,7 @@ export class SessionManager {
 
   async updateSessionModel(sessionId: string, model: string): Promise<void> {
     const normalizedModel = normalizeStoredModelIdentifier(undefined, model) ?? model;
+    assertProviderCanRun(undefined, normalizedModel);
     console.log(`[SessionManager] updateSessionModel called: sessionId=${sessionId}, model=${normalizedModel}`);
     const parsedModel = ModelIdentifier.tryParse(normalizedModel);
     if (parsedModel) {
@@ -1278,6 +1282,7 @@ export class SessionManager {
 
   async updateSessionProviderAndModel(sessionId: string, provider: string, model: string): Promise<void> {
     const normalizedModel = normalizeStoredModelIdentifier(provider, model) ?? model;
+    assertProviderCanRun(provider, normalizedModel);
     console.log(`[SessionManager] updateSessionProviderAndModel called: sessionId=${sessionId}, provider=${provider}, model=${normalizedModel}`);
     await this.assertProviderSwitchAllowed(sessionId, provider);
     await AISessionsRepository.updateMetadata(sessionId, {

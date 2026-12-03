@@ -37,7 +37,6 @@ export function SessionPolicyEditor({ sessionId }: { sessionId: string }) {
 
 export function SessionCreationOptions({ open, onClose, onCreate, provider }: { open: boolean; onClose: () => void; onCreate: (policy: SessionCreationValues) => void | Promise<unknown>; provider?: string }) {
   const antigravityCli = provider === 'antigravity-acp';
-  const canSkipDefaultInstructions = provider !== 'antigravity-gemini-agent';
   const [policy, setPolicy] = useState<SessionPolicy>({ generateSummary: true, autoArchiveAfterMinutes: 0 });
   const [instructions, setInstructions] = useState<SessionInstructionOptions>({ instructionFile: '', skipDefaultInstructions: false });
   const [busy, setBusy] = useState(false);
@@ -57,25 +56,21 @@ export function SessionCreationOptions({ open, onClose, onCreate, provider }: { 
             setInstructions(previous => ({
               ...previous,
               instructionFile,
-              skipDefaultInstructions: canSkipDefaultInstructions && (
-                previous.skipDefaultInstructions === true || (!previous.instructionFile?.trim() && !!instructionFile.trim())
-              ),
+              skipDefaultInstructions: previous.skipDefaultInstructions === true || (!previous.instructionFile?.trim() && !!instructionFile.trim()),
             }));
           }} />
         </label>
-        <label className="session-custom-control"><span>Skip default instruction files</span><input type="checkbox" checked={canSkipDefaultInstructions && instructions.skipDefaultInstructions} disabled={busy || !canSkipDefaultInstructions} onChange={event => setInstructions(previous => ({ ...previous, skipDefaultInstructions: event.target.checked }))} /></label>
+        <label className="session-custom-control"><span>Skip default instruction files</span><input type="checkbox" checked={instructions.skipDefaultInstructions} disabled={busy} onChange={event => setInstructions(previous => ({ ...previous, skipDefaultInstructions: event.target.checked }))} /></label>
         <p className="session-custom-note">
           {antigravityCli
             ? 'Skipping defaults keeps discovered skills available. Antigravity CLI hooks are disabled in this mode.'
-            : provider === 'antigravity-gemini-agent'
-              ? 'The Gemini Connect-RPC bridge has no native workspace rule loading.'
-              : 'Codex skips AGENTS.md. Claude Agent skips CLAUDE.md and rules.'}{' '}
+            : 'Codex skips AGENTS.md. Claude Agent skips CLAUDE.md and rules.'}{' '}
           The selected Markdown file is saved with this session (24 KB maximum). Relative paths use the project folder. System guidance and managed policies still apply.
         </p>
         <SessionPolicyFields value={policy} onChange={setPolicy} disabled={busy} /><p className="session-custom-note">Uses your currently selected model. Review workers can turn summaries off and use a 30-minute archive timer.</p>
       </div>
       {error && <p role="alert" className="session-custom-error">{error}</p>}
-      <footer><button type="button" onClick={onClose} disabled={busy}>Cancel</button><button type="button" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await onCreate({ ...policy, ...instructions, skipDefaultInstructions: canSkipDefaultInstructions && instructions.skipDefaultInstructions }); onClose(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create the session.'); } finally { setBusy(false); } }}>{busy ? 'Creating…' : 'Create session'}</button></footer>
+      <footer><button type="button" onClick={onClose} disabled={busy}>Cancel</button><button type="button" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await onCreate({ ...policy, ...instructions }); onClose(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create the session.'); } finally { setBusy(false); } }}>{busy ? 'Creating…' : 'Create session'}</button></footer>
     </section>
   </FloatingFocusManager></FloatingOverlay></FloatingPortal>;
 }

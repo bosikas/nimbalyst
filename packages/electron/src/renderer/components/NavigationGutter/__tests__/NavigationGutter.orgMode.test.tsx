@@ -45,7 +45,6 @@ vi.mock('../../TrustIndicator', () => ({ TrustIndicator: () => null }));
 vi.mock('../../ExtensionDevIndicator', () => ({ ExtensionDevIndicator: () => null }));
 vi.mock('../../ClaudeUsageIndicator', () => ({ ClaudeUsageIndicator: () => null }));
 vi.mock('../../CodexUsageIndicator', () => ({ CodexUsageIndicator: () => null }));
-vi.mock('../../GeminiUsageIndicator', () => ({ GeminiUsageIndicator: () => null }));
 vi.mock('../../UnifiedAI/VoiceModeButton', () => ({ VoiceModeButton: () => null }));
 
 import { NavigationGutter, ORG_MODE_GUTTER_BUTTON_ENABLED } from '../NavigationGutter';

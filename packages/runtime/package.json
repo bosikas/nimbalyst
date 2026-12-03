@@ -46,6 +46,10 @@
       "import": "./dist/ai/server/types.js",
       "types": "./dist/ai/server/types.d.ts"
     },
+    "./ai/server/providerRetirement": {
+      "import": "./dist/ai/server/providerRetirement.js",
+      "types": "./dist/ai/server/providerRetirement.d.ts"
+    },
     "./ai/server/effortLevels": {
       "node": {
         "types": "./dist-node/ai/server/effortLevels.d.ts",

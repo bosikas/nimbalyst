@@ -12,6 +12,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 
 import { ModelRegistry } from '../ModelRegistry';
+import { ProviderFactory } from '../ProviderFactory';
 import { AI_PROVIDER_TYPES, type AIModel, type AIProviderType } from '../types';
 
 type ModelRegistryInternals = {
@@ -32,6 +33,16 @@ afterEach(() => {
 });
 
 describe('ModelRegistry.getAllModels', () => {
+  it('does not expose legacy Gemini models when explicitly requested', async () => {
+    await expect(ModelRegistry.getModelsForProvider('antigravity-gemini-agent', undefined)).resolves.toEqual([]);
+    await expect(ModelRegistry.getDefaultModel('antigravity-gemini-agent')).rejects.toThrow('Legacy Gemini was retired');
+  });
+
+  it('cannot instantiate the retired provider for an existing session', () => {
+    expect(() => ProviderFactory.createProvider('antigravity-gemini-agent', 'old-session'))
+      .toThrow('Legacy Gemini was retired');
+  });
+
   it('fetches a catalog for every provider in the union', async () => {
     const asked: string[] = [];
     vi.spyOn(ModelRegistry, 'getModelsForProvider').mockImplementation(

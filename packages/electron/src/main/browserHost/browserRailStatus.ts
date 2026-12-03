@@ -2,7 +2,6 @@ import type { BrowserHostRailStatus, BrowserUsageProvider } from '../../shared/b
 import { listBackendPanelGutterBadges } from '../extensions/backendPanelBadges';
 import { claudeUsageService } from '../services/ClaudeUsageService';
 import { codexUsageService } from '../services/CodexUsageService';
-import { geminiUsageService } from '../services/GeminiUsageService';
 import { readVibeUsage } from '../services/VibeUsageService';
 
 export async function readBrowserRailStatus(
@@ -13,13 +12,12 @@ export async function readBrowserRailStatus(
       workspacePaths.includes(workspacePath) && value !== null
         ? [[panelId, { count: value, tone }]] : []),
   );
-  const [claude, codex, gemini, vibe] = await Promise.all([
+  const [claude, codex, vibe] = await Promise.all([
     readUsage(claudeUsageService, refresh === 'claude'),
     readUsage(codexUsageService, refresh === 'codex'),
-    readUsage(geminiUsageService, refresh === 'gemini'),
     readVibeUsage(refresh === 'vibe').catch(() => null),
   ]);
-  return { badges, claude, codex, gemini, vibe };
+  return { badges, claude, codex, gemini: null, vibe };
 }
 
 async function readUsage<T>(service: { getCachedUsage(): T | null; refresh(): Promise<T> }, refresh: boolean) {

@@ -49,7 +49,6 @@ vi.mock('../../../utils/ipcRegistry', () => ({
 vi.mock('@nimbalyst/runtime/ai/server', async () => ({
   ...await import('@nimbalyst/runtime/ai/server/services/mcpTopology'),
   AIProvider: class {},
-  GeminiAntigravityProvider: class {},
   OpenAICodexProvider: class {},
   ModelRegistry: {},
   ProviderFactory: { getProvider },

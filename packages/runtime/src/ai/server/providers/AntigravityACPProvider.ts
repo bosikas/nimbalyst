@@ -19,7 +19,7 @@ import {
   type HeadlessCliAgentDescriptor,
   type HeadlessCliEnvironmentLoaders,
 } from './HeadlessCliAgentProvider';
-import { hasProjectHooks } from './geminiAntigravity/projectHooks';
+import { hasProjectHooks } from './antigravityProjectHooks';
 import type { MCPServerConfig } from '../protocols/ProtocolInterface';
 import { prepareAntigravityManagedHome } from '../protocols/headless/antigravityProfileFiles';
 import { readAntigravityClaudeAgents, writeAntigravityClaudeAgents } from '../protocols/headless/antigravityClaudeAgents';

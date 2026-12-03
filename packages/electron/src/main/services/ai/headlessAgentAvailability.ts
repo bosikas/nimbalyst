@@ -2,7 +2,7 @@
  * Detects whether a headless CLI agent is not just installed but *usable*, and
  * caches the answer for the enablement gate.
  *
- * Grok Build, Cursor Agent and the Antigravity integrations can default to on
+ * Grok Build, Cursor Agent and Antigravity CLI can default to on
  * based on what's available on the machine.
  * The naive way to do that is to detect at first boot and write
  * `enabled: true` into settings. That is a trap — the user turns the provider
@@ -18,33 +18,23 @@
  * signed out, and enabling on mere presence puts an agent in the model picker
  * that fails on the user's first turn.
  *
- * Gemini is the exception, and deliberately so. Antigravity is a vendor app at
- * a fixed path rather than a CLI on PATH, and its sign-in state is not on disk:
- * the credential is in the macOS keychain (service `gemini`, account
- * `antigravity`). Reading it would raise a keychain prompt, and the only other
- * way to ask is to spawn the ~120MB language server — too heavy for an
- * enablement gate that runs on every model-list read. So Gemini is detected on
- * presence, and a signed-out user gets one clear error on their first turn
- * instead (`GeminiAntigravityProvider.NOT_SIGNED_IN_MESSAGE`). Antigravity CLI
- * supports a noninteractive ACP handshake, so its availability is verified.
+ * Antigravity CLI is verified through a noninteractive ACP handshake.
  */
 
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { AntigravityServerManager } from '@nimbalyst/runtime/ai/server/providers/geminiAntigravity/AntigravityServerManager';
 import { scrubProviderApiKeys } from '@nimbalyst/runtime/ai/server/providerApiKeyScrub';
 import { ANTIGRAVITY_EXECUTABLE, ANTIGRAVITY_INSTALL_PATHS } from '@nimbalyst/runtime/ai/server/protocols/AntigravityACPProtocol';
 
-type ProbeSpecAgentId = 'grok-build' | 'cursor-agent' | 'antigravity-gemini-agent';
+type ProbeSpecAgentId = 'grok-build' | 'cursor-agent';
 export type HeadlessAgentId = ProbeSpecAgentId | 'antigravity-acp';
 
 /**
  * A CLI on the user's PATH whose sign-in state can be asked for directly.
  */
 interface CliProbeSpec {
-  kind: 'cli';
   executableName: string;
   homeRelativeInstallPaths: readonly string[];
   /** Argv for a cheap command that fails, or says so, when signed out. */
@@ -62,36 +52,18 @@ interface CliProbeSpec {
   looksSignedOut: RegExp;
 }
 
-/**
- * A vendor application at a fixed absolute path, with no probeable sign-in.
- * Presence of the binary is the whole signal. See the module header.
- */
-interface VendorAppProbeSpec {
-  kind: 'vendor-app';
-  /** Candidate absolute paths, resolved per platform at probe time. */
-  resolvePath: () => string;
-}
-
-type AgentProbeSpec = CliProbeSpec | VendorAppProbeSpec;
-
-const PROBE_SPECS: Readonly<Record<ProbeSpecAgentId, AgentProbeSpec>> = Object.freeze({
+const PROBE_SPECS: Readonly<Record<ProbeSpecAgentId, CliProbeSpec>> = Object.freeze({
   'grok-build': {
-    kind: 'cli' as const,
     executableName: 'grok',
     homeRelativeInstallPaths: ['.grok/bin/grok', '.local/bin/grok'],
     authArgs: ['models'],
     looksSignedOut: /not authenticated|not logged in|please (?:sign|log) in/i,
   },
   'cursor-agent': {
-    kind: 'cli' as const,
     executableName: 'cursor-agent',
     homeRelativeInstallPaths: ['.local/bin/cursor-agent'],
     authArgs: ['status'],
     looksSignedOut: /not logged in|unauthorized|please (?:sign|log) in/i,
-  },
-  'antigravity-gemini-agent': {
-    kind: 'vendor-app' as const,
-    resolvePath: () => AntigravityServerManager.binaryPath(),
   },
 });
 
@@ -117,12 +89,6 @@ export function decideAvailability(
     return { installed: false, signedIn: false };
   }
   const spec = PROBE_SPECS[agent];
-  if (spec.kind === 'vendor-app') {
-    // Presence is the only signal available without a keychain prompt or a
-    // server spawn. Reporting `signedIn: true` here is a statement about what
-    // can be known, not a claim to have checked.
-    return { installed: true, signedIn: true, executablePath: facts.executablePath };
-  }
   if (facts.authFailed) {
     // The CLI is there but would not run. Treat as unusable rather than
     // guessing; a provider that errors on first use is worse than one absent.
@@ -136,15 +102,7 @@ export function decideAvailability(
   };
 }
 
-function findExecutable(spec: Pick<CliProbeSpec, 'executableName' | 'homeRelativeInstallPaths'> | VendorAppProbeSpec, pathValue: string | undefined): string | undefined {
-  if ('resolvePath' in spec) {
-    try {
-      const resolved = spec.resolvePath();
-      return fs.existsSync(resolved) ? resolved : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+function findExecutable(spec: Pick<CliProbeSpec, 'executableName' | 'homeRelativeInstallPaths'>, pathValue: string | undefined): string | undefined {
   const home = os.homedir();
   const candidates: string[] = [];
   for (const relative of spec.homeRelativeInstallPaths) {
@@ -274,10 +232,6 @@ export function refreshHeadlessAgentAvailability(
       const executablePath = findExecutable(spec, enhancedPath || process.env.PATH);
       if (!executablePath) {
         next[agent] = decideAvailability(agent, {});
-        return;
-      }
-      if (spec.kind === 'vendor-app') {
-        next[agent] = decideAvailability(agent, { executablePath });
         return;
       }
       try {

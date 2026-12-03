@@ -17,7 +17,7 @@ describe('session instruction selection at creation', () => {
   it('keeps existing defaults and never inherits a caller snapshot', async () => {
     expect(await snapshotSessionInstructions({ instructionSnapshot: { content: 'Parent profile' } } as any, '/unused', 'openai-codex')).toEqual({ skipDefaultInstructions: false, instructionSnapshot: null });
   });
-  it.each(['openai-codex', 'claude-code', 'mistral-vibe', 'opencode', 'antigravity-gemini-agent'])('freezes a complete custom file with default exclusion for %s', async (provider) => {
+  it.each(['openai-codex', 'claude-code', 'mistral-vibe', 'opencode'])('freezes a complete custom file with default exclusion for %s', async (provider) => {
     const dir = await fixture();
     const snapshot = await snapshotSessionInstructions({ instructionFile: 'reviewer.md', skipDefaultInstructions: true }, dir, provider);
     await writeFile(path.join(dir, 'reviewer.md'), 'Changed later');
@@ -27,9 +27,9 @@ describe('session instruction selection at creation', () => {
     expect(snapshot.instructionSnapshot?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect((await snapshotSessionInstructions({ instructionFile: 'reviewer.md', skipDefaultInstructions: false }, dir, 'claude-code')).skipDefaultInstructions).toBe(false);
   });
-  it.each(['antigravity-acp', 'antigravity-gemini-agent'])('snapshots a selected profile for %s', async (provider) => {
+  it('snapshots a selected profile for Antigravity ACP', async () => {
     const dir = await fixture();
-    const snapshot = await snapshotSessionInstructions({ instructionFile: 'reviewer.md' }, dir, provider);
+    const snapshot = await snapshotSessionInstructions({ instructionFile: 'reviewer.md' }, dir, 'antigravity-acp');
     expect(snapshot.skipDefaultInstructions).toBe(false);
     expect(snapshot.instructionSnapshot?.content).toBe('Review changes. Never implement fixes.');
   });

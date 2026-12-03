@@ -10,6 +10,7 @@ import {
   assertExhaustiveProvider,
   isClaudeCodeFamily,
 } from './types';
+import { LEGACY_GEMINI_RETIRED } from './providerRetirement';
 import { DEFAULT_MODELS } from '../modelConstants';
 
 interface ModelCatalogCacheEntry {
@@ -212,8 +213,7 @@ export class ModelRegistry {
         const { CursorAgentProvider } = await import('./providers/CursorAgentProvider');
         return CursorAgentProvider.getModels();
       case 'antigravity-gemini-agent':
-        const { GeminiAntigravityProvider } = await import('./providers/GeminiAntigravityProvider');
-        return GeminiAntigravityProvider.getModels();
+        return [];
       case 'antigravity-acp':
         const { AntigravityACPProvider } = await import('./providers/AntigravityACPProvider');
         return AntigravityACPProvider.getModels(apiKey, workspacePath);
@@ -330,8 +330,7 @@ export class ModelRegistry {
         const { CursorAgentProvider: CAP } = await import('./providers/CursorAgentProvider');
         return CAP.getDefaultModel();
       case 'antigravity-gemini-agent':
-        const { GeminiAntigravityProvider: GAP } = await import('./providers/GeminiAntigravityProvider');
-        return GAP.getDefaultModel();
+        throw new Error(LEGACY_GEMINI_RETIRED);
       default:
         assertExhaustiveProvider(provider);
     }

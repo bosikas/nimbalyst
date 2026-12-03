@@ -185,12 +185,7 @@ export const BUILTIN_AGENT_CAPABILITIES: Readonly<Record<AIProviderType, AgentCa
     contextReporting: 'token-counts',
   },
 
-  // Antigravity's `GetModelResponse` returns `{ response }` and nothing else --
-  // no input/output counts, no context fill, no denominator. Measured against
-  // the live server, not inferred from a manifest. The account-level quota RPC
-  // reports a remaining *fraction* per model, which is a rate-limit signal
-  // rather than a context measurement, so it belongs in the usage chip and not
-  // here. There is likewise no command catalog and no compaction call.
+  // Historical Gemini transcripts contain no context usage data.
   'antigravity-gemini-agent': {
     slashCommands: false,
     skills: false,
@@ -242,7 +237,7 @@ const BUILTIN_SESSION_DIRECTIVE_SUPPORT: Readonly<Record<AIProviderType, boolean
   'grok-build': true,
   'mistral-vibe': true,
   'cursor-agent': true,
-  'antigravity-gemini-agent': true,
+  'antigravity-gemini-agent': false,
   'antigravity-acp': true,
 });
 

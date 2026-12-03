@@ -55,7 +55,7 @@ import {
   withHookContext,
   workspaceSkillIndex,
   type TurnToolCall,
-} from './geminiAntigravity/projectHooks';
+} from './antigravityProjectHooks';
 
 export interface HeadlessCliEnvironmentLoaders {
   mcpConfigLoader: ((workspacePath?: string) => Promise<Record<string, MCPServerConfig>>) | null;
@@ -112,7 +112,7 @@ export interface HeadlessCliAgentDescriptor {
   streamedAssistantText?: boolean;
   /**
    * The CLI reads no project hook file, so Nimbalyst runs the workspace's
-   * `.claude/settings.json` hooks around it (geminiAntigravity/projectHooks):
+   * `.claude/settings.json` hooks around it:
    * SessionStart and UserPromptSubmit before the prompt, PreToolUse on each
    * permission request, PostToolUse on each tool result, Stop at turn end.
    */

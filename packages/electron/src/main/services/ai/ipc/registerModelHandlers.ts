@@ -54,9 +54,6 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
     // resolveProviderEnabled rather than reading the flag directly.
     if (resolveProviderEnabled('grok-build', providerSettings['grok-build'])) enabledSet.add('grok-build');
     if (resolveProviderEnabled('cursor-agent', providerSettings['cursor-agent'])) enabledSet.add('cursor-agent');
-    if (resolveProviderEnabled('antigravity-gemini-agent', providerSettings['antigravity-gemini-agent'])) {
-      enabledSet.add('antigravity-gemini-agent');
-    }
     if (providerSettings['lmstudio']?.enabled === true) enabledSet.add('lmstudio');
 
     const modelsConfig = {
@@ -262,12 +259,7 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
         hiddenModels: providerSettings['cursor-agent']?.hiddenModels
       },
       'antigravity-gemini-agent': {
-        enabled: resolveProviderEnabled(
-          'antigravity-gemini-agent',
-          providerSettings['antigravity-gemini-agent'],
-        ),
-        models: providerSettings['antigravity-gemini-agent']?.models,
-        hiddenModels: providerSettings['antigravity-gemini-agent']?.hiddenModels
+        enabled: false,
       },
       'lmstudio': {
         enabled: providerSettings['lmstudio']?.enabled === true,

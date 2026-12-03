@@ -35,6 +35,7 @@ import type {
 } from '@nimbalyst/extension-sdk';
 import type { PromptProvenance } from '@nimbalyst/runtime/ai/server/types';
 import { ModelIdentifier } from '@nimbalyst/runtime/ai/server/types';
+import { assertProviderCanRun } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import { EFFORT_LEVELS, clampEffortLevel } from '@nimbalyst/runtime/ai/server/effortLevels';
 import { providerAppliesSessionDirective } from '@nimbalyst/runtime/ai/server/agentCapabilities';
 import { GUIDANCE_PROFILES, isGuidanceProfile } from '@nimbalyst/runtime/ai/builtInGuidance';
@@ -276,10 +277,9 @@ function optionalNameList(args: Args, key: string): string[] | undefined {
 
 /**
  * Providers that enforce `permissions: 'read-only'`: the Codex sandbox (SDK and
- * ACP read-only mode, escalations denied), OpenCode session deny rules, and the
- * Gemini Connect-RPC tool loop, which withholds write tools for `toolScope: 'read'`.
+ * ACP read-only mode, escalations denied) and OpenCode session deny rules.
  */
-const READ_ONLY_PROVIDERS = new Set(['openai-codex', 'openai-codex-acp', 'opencode', 'antigravity-gemini-agent']);
+const READ_ONLY_PROVIDERS = new Set(['openai-codex', 'openai-codex-acp', 'opencode']);
 
 /**
  * Startup limits for a lean, extension-owned session, written to the same
@@ -309,8 +309,6 @@ function startupLimits(args: Args, provider: string): Record<string, unknown> {
     ...(startupSkills ? { startupSkills } : {}),
     ...(skillAllowlist ? { skillAllowlist } : {}),
     ...(permissions ? { codexPermissions: permissions } : {}),
-    // The Gemini tool loop reads the spawn_session tool scope, not codexPermissions.
-    ...(permissions === 'read-only' && provider === 'antigravity-gemini-agent' ? { toolScope: 'read' } : {}),
   };
 }
 
@@ -327,6 +325,8 @@ async function createOwnedSession(
   const ownerKey = requireString(args, 'ownerKey');
   const name = requireString(args, 'name').trim();
   const provider = requireString(args, 'provider');
+  const model = resolveModel(provider, requireString(args, 'model'));
+  assertProviderCanRun(provider, model);
   const directive = optionalString(args, 'directive');
   // Fail fast: a directive stored on a provider that never reads it is lost silently.
   if (directive && !providerAppliesSessionDirective(provider)) {
@@ -334,7 +334,6 @@ async function createOwnedSession(
   }
   const instructionSelection = await snapshotSessionInstructions(options, scope.workspacePath, provider);
   const startupSelection = startupLimits(args, provider);
-  const model = resolveModel(provider, requireString(args, 'model'));
 
   let effortLevel: string | undefined;
   if (options.effortLevel) {
@@ -433,6 +432,7 @@ async function enqueue(sessionId: string, workspacePath: string, prompt: string)
 
 async function sendPrompt(scope: ExtensionSessionScope, sessionId: string, prompt: string) {
   const { session } = await requireOwned(scope, sessionId);
+  assertProviderCanRun(session.provider, session.model);
   if (session.sessionType === 'workstream') throw new Error(`${sessionId} is a workstream container`);
   if (gates.has(sessionId) || session.metadata?.[CLAIM_ONLY_KEY] != null) throw new Error(`${sessionId} is in a claim-only turn`);
   return enqueue(sessionId, session.worktreePath || session.workspacePath || scope.workspacePath, prompt.trim());
@@ -527,6 +527,7 @@ async function loadClaimOnlyGate(sessionId: string): Promise<ClaimOnlyGate | nul
 async function sendClaimOnlyPrompt(scope: ExtensionSessionScope, sessionId: string, args: Args) {
   if (scope.extensionId !== AWM_EXTENSION_ID) throw new Error('Claim-only prompts are limited to AWM');
   const { session, owner } = await requireOwned(scope, sessionId);
+  assertProviderCanRun(session.provider, session.model);
   if (session.sessionType === 'workstream') throw new Error(`${sessionId} is a workstream container`);
   if (!CLAIM_ONLY_PROVIDERS.has(String(session.provider))) {
     throw new Error(`Provider ${session.provider} cannot enforce a claim-only turn`);
