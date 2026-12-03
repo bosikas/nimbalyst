@@ -51,6 +51,7 @@ import {
   userPromptSubmit,
   withHookContext,
   workspaceSkillIndex,
+  projectInstructions,
   type TurnToolCall,
 } from './geminiAntigravity/projectHooks';
 import type { McpConfigService } from '../services/McpConfigService';
@@ -138,6 +139,8 @@ interface SessionState {
   abortController: AbortController | null;
   /** SessionStart hooks ran for this session in this process. */
   started?: boolean;
+  /** Default instructions (GEMINI.md, AGENTS.md), read on the first turn and frozen. */
+  instructions?: string | null;
   /** The turn's tool calls, for the Stop hooks' transcript. */
   turnCalls: TurnToolCall[];
 }
@@ -158,7 +161,7 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
   private static toolExecutor: GeminiToolExecutor | null = null;
   private static serverConfigLoader: (() => GeminiServerConfig) | null = null;
   private static mcpBridge: GeminiMcpBridge | null = null;
-  private static mcpConfig: McpConfigService | null = null;
+  private static mcpConfigLoader: GeminiMcpConfigLoader | null = null;
 
   /**
    * Give Gemini the session's MCP servers, as Claude, Codex, Vibe and OpenCode
@@ -168,9 +171,22 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
    */
   static configureMcp(bridge: GeminiMcpBridge | null, loader: GeminiMcpConfigLoader | null): void {
     GeminiAntigravityProvider.mcpBridge = bridge;
-    GeminiAntigravityProvider.mcpConfig = bridge
-      ? getMcpConfigService({ mcpConfigLoader: loader, claudeSettingsEnvLoader: null, shellEnvironmentLoader: null })
-      : null;
+    GeminiAntigravityProvider.mcpConfigLoader = loader;
+  }
+
+  /**
+   * Built per turn, not in configureMcp: main configures Gemini before the
+   * internal MCP server has its port and auth token, and getMcpConfigService
+   * copies those shared values when it builds. A service built at startup
+   * therefore listed only the workspace's servers, never Nimbalyst's own.
+   */
+  private static mcpConfig(): McpConfigService | null {
+    if (!GeminiAntigravityProvider.mcpBridge) return null;
+    return getMcpConfigService({
+      mcpConfigLoader: GeminiAntigravityProvider.mcpConfigLoader,
+      claudeSettingsEnvLoader: null,
+      shellEnvironmentLoader: null,
+    });
   }
 
   private readonly sessionStates = new Map<string, SessionState>();
@@ -239,9 +255,16 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
 
     // The host hands a tool-loop provider its whole system prompt (persona) and
     // does not include the session directive; it is appended here, frozen.
-    const turnSystemPrompt = appendSessionDirective(systemPrompt ?? '', await this.getSessionDirective(sessionId));
-
     const state = this.resolveSession(sessionId, workspacePath, documentContext);
+    // The default instructions the other CLIs load themselves, unless the
+    // session opted out (skipDefaultInstructions), as on Claude and Codex.
+    if (state.instructions === undefined) {
+      state.instructions = state.workspacePath && !(await this.skipsDefaultInstructions(sessionId))
+        ? await projectInstructions(state.workspacePath)
+        : null;
+    }
+    const persona = [systemPrompt ?? '', state.instructions ?? ''].filter(Boolean).join('\n\n');
+    const turnSystemPrompt = appendSessionDirective(persona, await this.getSessionDirective(sessionId));
     const abortController = new AbortController();
     state.abortController = abortController;
     this.abortController = abortController;
@@ -504,7 +527,7 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
   ): Promise<GeminiToolDefinition[]> {
     const own = (tools ?? []) as unknown as GeminiToolDefinition[];
     const bridge = GeminiAntigravityProvider.mcpBridge;
-    const mcpConfig = GeminiAntigravityProvider.mcpConfig;
+    const mcpConfig = GeminiAntigravityProvider.mcpConfig();
     if (!bridge || !mcpConfig || !state.workspacePath) return own;
     try {
       const servers = await mcpConfig.getMcpServersConfig({

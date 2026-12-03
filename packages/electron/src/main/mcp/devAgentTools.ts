@@ -20,8 +20,8 @@
  * by ElectronFileSystemService's SafePathValidator, and reads are size-capped.
  */
 
-import { realpath, readFile, writeFile, mkdir } from 'fs/promises';
-import { resolve as resolvePath, sep as pathSep, dirname } from 'path';
+import { realpath, readFile, readdir, writeFile, mkdir } from 'fs/promises';
+import { resolve as resolvePath, sep as pathSep, dirname, join as joinPath } from 'path';
 import type { MetaAgentOpenAITool } from './metaAgentServer';
 import { getFileSystemService } from '../window/serviceRegistry';
 import { ElectronFileSystemService } from '../services/ElectronFileSystemService';
@@ -206,9 +206,48 @@ async function assertInsideWorkspace(
     return null;
   }
   const inside = realTarget === realRoot || realTarget.startsWith(realRoot + pathSep);
-  return inside
-    ? null
-    : `Error: "${relPath}" resolves outside the workspace (symlink escape blocked).`;
+  if (inside || (await linkedInstructionTarget(realRoot, realTarget))) return null;
+  return `Error: "${relPath}" resolves outside the workspace (symlink escape blocked).`;
+}
+
+/** Skill folders the agents list skills from; each entry may link to a shared skill. */
+const LINKED_SKILL_FOLDERS = ['.agents/skills', '.claude/skills'];
+/** Top-level instruction files a workspace may link from a shared setup. */
+const LINKED_INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];
+
+/**
+ * True when a read target outside the workspace is what one of the
+ * workspace's own skill or instruction links points at: a skill folder's
+ * entry (and files under it) or a top-level AGENTS.md / CLAUDE.md /
+ * GEMINI.md. Shared agent setups link these in, and the agents that read them
+ * natively (Claude Code, Codex) follow those links; nothing else outside the
+ * workspace becomes readable, and writes stay jailed (resolveWritePath).
+ */
+async function linkedInstructionTarget(realRoot: string, realTarget: string): Promise<boolean> {
+  const targets: string[] = [];
+  for (const folder of LINKED_SKILL_FOLDERS) {
+    let entries: string[] = [];
+    try {
+      entries = await readdir(joinPath(realRoot, folder));
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      try {
+        targets.push(await realpath(joinPath(realRoot, folder, entry)));
+      } catch {
+        // Dangling link: nothing to allow.
+      }
+    }
+  }
+  for (const file of LINKED_INSTRUCTION_FILES) {
+    try {
+      targets.push(await realpath(joinPath(realRoot, file)));
+    } catch {
+      // Absent.
+    }
+  }
+  return targets.some((t) => realTarget === t || realTarget.startsWith(t + pathSep));
 }
 
 // Cap a single write so a runaway model can't fill the disk.

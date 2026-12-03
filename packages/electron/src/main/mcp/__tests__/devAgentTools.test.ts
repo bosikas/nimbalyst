@@ -27,6 +27,51 @@ async function makeWorkspace(): Promise<string> {
   return ws;
 }
 
+describe('dispatchDevAgentTool read_file through shared setup links', () => {
+  async function linkedWorkspace(): Promise<{ ws: string; shared: string } | null> {
+    const ws = await makeWorkspace();
+    const shared = await mkdtemp(join(tmpdir(), 'nim-shared-setup-'));
+    cleanup.push(shared);
+    await mkdir(join(shared, 'deliver', 'references'), { recursive: true });
+    await writeFile(join(shared, 'deliver', 'SKILL.md'), '# Deliver a change', 'utf8');
+    await writeFile(join(shared, 'deliver', 'references', 'ci.md'), 'CI notes', 'utf8');
+    await writeFile(join(shared, 'AGENTS.md'), '# Rules', 'utf8');
+    await writeFile(join(shared, 'secret.txt'), 'SECRET', 'utf8');
+    await mkdir(join(ws, '.agents', 'skills'), { recursive: true });
+    try {
+      await symlink(join(shared, 'deliver'), join(ws, '.agents', 'skills', 'deliver'));
+      await symlink(join(shared, 'AGENTS.md'), join(ws, 'AGENTS.md'));
+      await symlink(join(shared, 'secret.txt'), join(ws, 'secret-link'));
+    } catch {
+      return null; // No unprivileged symlinks on this platform; CI (Linux) runs it.
+    }
+    return { ws, shared };
+  }
+
+  it('reads a linked skill folder and a linked AGENTS.md', async () => {
+    const setup = await linkedWorkspace();
+    if (!setup) return;
+    expect(await dispatchDevAgentTool('read_file', setup.ws, { path: '.agents/skills/deliver/SKILL.md' }))
+      .toContain('# Deliver a change');
+    expect(await dispatchDevAgentTool('read_file', setup.ws, { path: '.agents/skills/deliver/references/ci.md' }))
+      .toContain('CI notes');
+    expect(await dispatchDevAgentTool('read_file', setup.ws, { path: 'AGENTS.md' })).toContain('# Rules');
+  });
+
+  it('still blocks other links out of the workspace, and writes through skill links', async () => {
+    const setup = await linkedWorkspace();
+    if (!setup) return;
+    expect(await dispatchDevAgentTool('read_file', setup.ws, { path: 'secret-link' }))
+      .toMatch(/symlink escape/i);
+    const out = await dispatchDevAgentTool('write_file', setup.ws, {
+      path: '.agents/skills/deliver/SKILL.md',
+      content: 'PWNED',
+    });
+    expect(out).toMatch(/outside the workspace|symlink escape/i);
+    expect(await readFile(join(setup.shared, 'deliver', 'SKILL.md'), 'utf8')).toBe('# Deliver a change');
+  });
+});
+
 describe('dispatchDevAgentTool write_file', () => {
   it('writes a file with the given content under the workspace', async () => {
     const ws = await makeWorkspace();

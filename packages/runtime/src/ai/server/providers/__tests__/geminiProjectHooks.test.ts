@@ -15,6 +15,7 @@ import {
   claudeToolCall,
   postToolUseContext,
   preToolUseDenial,
+  projectInstructions,
   runProjectHooks,
   stopHookReasons,
   userPromptSubmit,
@@ -224,6 +225,28 @@ describe('workspace skill index (Gemini and Antigravity CLI)', () => {
       expect(await workspaceSkillIndex(join(ws, 'none'))).toBeNull();
     } finally {
       rmSync(ws, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('default instructions (Gemini)', () => {
+  it('reads ~/.gemini/GEMINI.md and the workspace AGENTS.md, as the CLIs load them', async () => {
+    const ws = mkdtempSync(join(tmpdir(), 'instructions-ws-'));
+    const home = mkdtempSync(join(tmpdir(), 'instructions-home-'));
+    try {
+      expect(await projectInstructions(ws, home)).toBeNull();
+      writeFileSync(join(ws, 'AGENTS.md'), '# Repository rules\n\nUse ctx_execute for large output.\n');
+      expect(await projectInstructions(ws, home)).toBe(
+        `# Project instructions (AGENTS.md in ${ws})\n\n# Repository rules\n\nUse ctx_execute for large output.`,
+      );
+      mkdirSync(join(home, '.gemini'));
+      writeFileSync(join(home, '.gemini', 'GEMINI.md'), 'Answer first.');
+      const both = await projectInstructions(ws, home);
+      expect(both?.startsWith('# User instructions (~/.gemini/GEMINI.md)\n\nAnswer first.')).toBe(true);
+      expect(both).toContain('Use ctx_execute for large output.');
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

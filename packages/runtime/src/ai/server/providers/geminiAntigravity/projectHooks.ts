@@ -289,6 +289,33 @@ export async function workspaceSkillIndex(workspacePath: string): Promise<string
   ].join('\n');
 }
 
+const MAX_INSTRUCTIONS_BYTES = 64 * 1024;
+
+async function readInstructionFile(file: string): Promise<string | null> {
+  try {
+    const text = (await fs.readFile(file, 'utf8')).trim();
+    return text ? text.slice(0, MAX_INSTRUCTIONS_BYTES) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The default instructions the other CLIs load on their own, for the built-in
+ * Gemini provider, whose language server reads none: the user's
+ * `~/.gemini/GEMINI.md` (as Codex reads `~/.codex/AGENTS.md`) and the
+ * workspace's `AGENTS.md` (as Codex, Vibe, OpenCode and the Antigravity CLI
+ * read it; Claude Code reaches it through `CLAUDE.md`). Symlinks are followed.
+ */
+export async function projectInstructions(workspacePath: string, home: string = os.homedir()): Promise<string | null> {
+  const parts: string[] = [];
+  const user = await readInstructionFile(path.join(home, '.gemini', 'GEMINI.md'));
+  if (user) parts.push(`# User instructions (~/.gemini/GEMINI.md)\n\n${user}`);
+  const project = await readInstructionFile(path.join(workspacePath, 'AGENTS.md'));
+  if (project) parts.push(`# Project instructions (AGENTS.md in ${workspacePath})\n\n${project}`);
+  return parts.length ? parts.join('\n\n') : null;
+}
+
 /** SessionStart context for a new session. */
 export async function sessionStartContext(sessionId: string, workspacePath: string): Promise<string[]> {
   return (await runProjectHooks(workspacePath, 'SessionStart', { session_id: sessionId, source: 'startup' })).context;
