@@ -46,6 +46,22 @@ export function filterMcpServersByAllowlist<T>(
     }));
 }
 
+/** Server names a Claude `permissions.deny` list shuts off whole: `mcp__<server>` or `mcp__<server>__*`. */
+export function deniedMcpServerNames(deny: unknown): string[] {
+  if (!Array.isArray(deny)) return [];
+  return deny.flatMap((entry) => {
+    const match = typeof entry === 'string' ? /^mcp__(.+?)(?:__\*)?$/.exec(entry.trim()) : null;
+    return match && !match[1].includes('__') ? [match[1]] : [];
+  });
+}
+
+/** The config without the denied servers. The core `nimbalyst` server is kept: session glue runs through it. */
+export function dropDeniedMcpServers<T>(config: Record<string, T>, denied: readonly string[]): Record<string, T> {
+  if (denied.length === 0) return config;
+  const drop = new Set(denied.filter((name) => name !== MCP_CORE));
+  return Object.fromEntries(Object.entries(config).filter(([name]) => !drop.has(name)));
+}
+
 function requireLiteralConfig(serverName: string, value: unknown, key = ''): void {
   if (typeof value === 'string' && /\$\{[^}]+\}/.test(value)) {
     // Report the field, never its potentially sensitive contents.
@@ -317,7 +333,28 @@ export class McpConfigService {
       await this.loadWorkspaceMcpServers(workspacePath, config);
     }
 
-    return filterMcpServersByAllowlist(config, options.allowlist);
+    return filterMcpServersByAllowlist(
+      dropDeniedMcpServers(config, await this.loadDeniedMcpServers(workspacePath)),
+      options.allowlist,
+    );
+  }
+
+  /**
+   * MCP servers the workspace's `.claude/settings.json` denies outright
+   * (`permissions.deny` entry `mcp__<server>` or `mcp__<server>__*`). Claude
+   * Code applies that list itself; dropping the servers here applies it to
+   * every agent, so a server the project shuts off stays off on Codex, Vibe,
+   * OpenCode, Gemini and the ACP CLIs too. Per-tool entries stay Claude's.
+   */
+  private async loadDeniedMcpServers(workspacePath: string | undefined): Promise<string[]> {
+    if (!workspacePath || getHostEnvironment().agentConfiguration === 'explicit-only') return [];
+    try {
+      const [fs, path] = await Promise.all([import('node:fs/promises'), import('node:path')]);
+      const settings = JSON.parse(await fs.readFile(path.join(workspacePath, '.claude', 'settings.json'), 'utf8'));
+      return deniedMcpServerNames(settings?.permissions?.deny);
+    } catch {
+      return [];
+    }
   }
 
   /**

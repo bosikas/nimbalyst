@@ -740,3 +740,29 @@ describe('AntigravityToolLoopProtocol sentinel write directive refinements', () 
     expect(exec).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('AntigravityToolLoopProtocol tools loaded mid-turn', () => {
+  it('lets the model call a tool the caller appended after tool_search', async () => {
+    const tools = [{ type: 'function' as const, function: { name: 'tool_search' } }];
+    const prompts: string[] = [];
+    let call = 0;
+    const { proto } = makeProto(async (p) => {
+      prompts.push(p);
+      call++;
+      if (call === 1) return '{"tool_call":{"name":"tool_search","arguments":{"query":"select:mcp__x__get"}}}';
+      if (call === 2) return '{"tool_call":{"name":"mcp__x__get","arguments":{}}}';
+      return 'done';
+    }, 10);
+    const exec = vi.fn(async (name: string) => {
+      if (name === 'tool_search') tools.push({ type: 'function' as const, function: { name: 'mcp__x__get' } });
+      return name === 'tool_search' ? 'Loaded 1 tool(s)' : 'got it';
+    });
+
+    const events = await drain(proto.run('fetch it', 'sys', tools, exec));
+
+    expect(exec.mock.calls.map(([name]) => name)).toEqual(['tool_search', 'mcp__x__get']);
+    expect(prompts[0]).not.toContain('mcp__x__get');
+    // Called, not rejected: the allowlist was rebuilt from the grown list.
+    expect(events.some((e) => e.type === 'tool_result' && e.result === 'got it')).toBe(true);
+  });
+});

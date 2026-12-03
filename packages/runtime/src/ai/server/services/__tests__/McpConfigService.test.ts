@@ -1,9 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setHostEnvironment } from '../../../../host/hostEnvironment';
-import { McpConfigService, McpConfigServiceDeps, filterMcpServersByAllowlist } from '../McpConfigService';
+import {
+  McpConfigService,
+  McpConfigServiceDeps,
+  deniedMcpServerNames,
+  filterMcpServersByAllowlist,
+} from '../McpConfigService';
 
 describe('McpConfigService', () => {
   afterEach(() => { setHostEnvironment(null); vi.unstubAllEnvs(); });
@@ -600,5 +605,39 @@ describe('filterMcpServersByAllowlist', () => {
     expect(filterMcpServersByAllowlist(config, undefined)).toEqual({ nimbalyst: { url: 'x' }, playwright: { command: 'npx' } });
     expect(filterMcpServersByAllowlist(config, ['gopls'])).toEqual({ nimbalyst: { url: 'x' }, gopls: { command: 'gopls' } });
     expect(filterMcpServersByAllowlist({ gopls: { command: 'gopls', optIn: false } }, undefined)).toEqual({ gopls: { command: 'gopls' } });
+  });
+});
+
+describe('servers the workspace .claude/settings.json denies', () => {
+  it('reads whole-server deny entries only', () => {
+    expect(deniedMcpServerNames([
+      'mcp__nimbalyst-situational', 'mcp__playwright__*', 'mcp__context-mode__ctx_execute',
+      'Bash(git commit --no-verify*)', 'NotebookEdit', 42,
+    ])).toEqual(['nimbalyst-situational', 'playwright']);
+    expect(deniedMcpServerNames(undefined)).toEqual([]);
+  });
+
+  it('drops them for every provider, keeping the core server', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'nimbalyst-mcp-deny-'));
+    try {
+      mkdirSync(join(directory, '.claude'));
+      writeFileSync(join(directory, '.claude', 'settings.json'), JSON.stringify({
+        permissions: { deny: ['mcp__nimbalyst-situational', 'mcp__nimbalyst', 'mcp__playwright'] },
+      }));
+      const service = new McpConfigService({
+        mcpServerPort: 3000,
+        extensionDevServerPort: null,
+        mcpConfigLoader: async () => ({ playwright: { command: 'npx' }, kept: { command: 'node' } }),
+        claudeSettingsEnvLoader: null,
+        shellEnvironmentLoader: null,
+      });
+      const names = Object.keys(await service.getMcpServersConfig({ workspacePath: directory }));
+      expect(names).toContain('nimbalyst');
+      expect(names).toContain('kept');
+      expect(names).not.toContain('nimbalyst-situational');
+      expect(names).not.toContain('playwright');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

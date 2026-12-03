@@ -54,6 +54,13 @@ import {
   projectInstructions,
   type TurnToolCall,
 } from './geminiAntigravity/projectHooks';
+import {
+  TOOL_SEARCH_NAME,
+  searchDeferredTools,
+  splitDeferredTools,
+  toolSearchDefinition,
+  toolSearchResult,
+} from './geminiAntigravity/toolSearch';
 import type { McpConfigService } from '../services/McpConfigService';
 import { getMcpConfigService } from '../services/mcpServerConfig';
 import {
@@ -107,6 +114,8 @@ export type GeminiToolExecutor = (args: GeminiToolExecutorArgs) => Promise<Gemin
 export interface GeminiToolDefinition {
   type: 'function';
   function: { name: string; description?: string; parameters?: Record<string, unknown> };
+  /** An MCP tool marked `_meta['anthropic/alwaysLoad']`: in the prompt from the start, never deferred. */
+  alwaysLoad?: boolean;
 }
 
 /**
@@ -141,6 +150,12 @@ interface SessionState {
   started?: boolean;
   /** Default instructions (GEMINI.md, AGENTS.md), read on the first turn and frozen. */
   instructions?: string | null;
+  /** MCP tools loaded through tool_search; they stay in the prompt for the session. */
+  loadedTools: Set<string>;
+  /** MCP tools still behind tool_search this turn. */
+  deferredTools: GeminiToolDefinition[];
+  /** The tool list the loop runs this turn; tool_search appends what it loads. */
+  turnToolList?: GeminiToolDefinition[];
   /** The turn's tool calls, for the Stop hooks' transcript. */
   turnCalls: TurnToolCall[];
 }
@@ -491,6 +506,9 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
     if (name === 'run_command') {
       return failed(await this.runCommand(state.workspacePath, args));
     }
+    if (name === TOOL_SEARCH_NAME) {
+      return this.searchTools(state, args);
+    }
     const bridge = GeminiAntigravityProvider.mcpBridge;
     if (name.startsWith('mcp__') && bridge) {
       try {
@@ -526,6 +544,8 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
     tools: AgentToolDefinition[] | undefined,
   ): Promise<GeminiToolDefinition[]> {
     const own = (tools ?? []) as unknown as GeminiToolDefinition[];
+    state.turnToolList = undefined;
+    state.deferredTools = [];
     const bridge = GeminiAntigravityProvider.mcpBridge;
     const mcpConfig = GeminiAntigravityProvider.mcpConfig();
     if (!bridge || !mcpConfig || !state.workspacePath) return own;
@@ -539,11 +559,32 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
       const names = new Set(own.map((t) => t.function.name));
       const mcp = (await bridge.tools(sessionId, servers, state.workspacePath))
         .filter((t) => !names.has(t.function.name) && !names.has(t.function.name.split('__').slice(2).join('__')));
-      return [...own, ...mcp];
+      // As Claude Code (ENABLE_TOOL_SEARCH): only always-load and already
+      // loaded MCP tools go in the prompt; the rest wait behind tool_search.
+      const { eager, deferred } = splitDeferredTools(mcp, state.loadedTools);
+      state.deferredTools = deferred;
+      const turn = [...own, ...eager, ...(deferred.length ? [toolSearchDefinition(deferred)] : [])];
+      state.turnToolList = turn;
+      return turn;
     } catch (error) {
       console.warn('[GeminiAntigravity] MCP tools unavailable for this turn:', error);
       return own;
     }
+  }
+
+  /** tool_search: load deferred tools into this turn's list (the loop picks them up) and the session's. */
+  private searchTools(state: SessionState, args: Record<string, unknown>): { text: string; isError: boolean } {
+    const query = typeof args.query === 'string' ? args.query : '';
+    const maxResults = typeof args.max_results === 'number' ? args.max_results : undefined;
+    const found = searchDeferredTools(state.deferredTools, query, maxResults);
+    for (const tool of found) {
+      state.loadedTools.add(tool.function.name);
+      state.turnToolList?.push(tool);
+    }
+    const loadedNames = new Set(found.map((t) => t.function.name));
+    state.deferredTools = state.deferredTools.filter((t) => !loadedNames.has(t.function.name));
+    const text = toolSearchResult(found, query);
+    return { text, isError: found.length === 0 };
   }
 
   /**
@@ -667,6 +708,8 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
       toolLoop: new AntigravityToolLoopProtocol({ modelKey, server: this.server }),
       abortController: null,
       turnCalls: [],
+      loadedTools: new Set(),
+      deferredTools: [],
     };
     this.sessionStates.set(sessionId, state);
     return state;

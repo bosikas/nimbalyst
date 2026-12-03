@@ -129,6 +129,10 @@ export function createGeminiMcpBridge(deps: {
                 description: tool.description ?? '',
                 parameters: (tool.inputSchema ?? { type: 'object', properties: {} }) as Record<string, unknown>,
               },
+              // Core session tools the server marks always-load stay in the prompt; the rest defer.
+              ...((tool._meta as Record<string, unknown> | undefined)?.['anthropic/alwaysLoad'] === true
+                ? { alwaysLoad: true }
+                : {}),
             }));
             pool!.connections.set(name, { name, client, tools });
           } catch (error) {

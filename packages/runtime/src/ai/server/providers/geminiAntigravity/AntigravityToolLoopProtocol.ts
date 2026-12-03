@@ -217,10 +217,12 @@ export class AntigravityToolLoopProtocol {
     this.seenReadKeys.clear();
     this.mutationEpoch = 0;
 
-    // Hardening (a): allowlist of legitimate tool names for THIS turn.
-    const toolAllowlist = new Set(tools.map((t) => t.function.name));
-
-    const fullSystemPrompt = this.buildInstructedSystemPrompt(systemPrompt, tools);
+    // Hardening (a): allowlist of legitimate tool names for THIS turn. The
+    // caller may append tools to `tools` during the turn (tool_search loading a
+    // deferred MCP tool); the allowlist and prompt are rebuilt when it grows.
+    let toolAllowlist = new Set(tools.map((t) => t.function.name));
+    let fullSystemPrompt = this.buildInstructedSystemPrompt(systemPrompt, tools);
+    let toolCount = tools.length;
 
     // Count "soft misses": responses that describe a tool call in prose instead
     // of emitting the JSON envelope. We nudge a capped number of times rather
@@ -234,6 +236,11 @@ export class AntigravityToolLoopProtocol {
     for (let iteration = 0; iteration < this.maxIterations; iteration++) {
       if (this.aborted) return;
 
+      if (tools.length !== toolCount) {
+        toolCount = tools.length;
+        toolAllowlist = new Set(tools.map((t) => t.function.name));
+        fullSystemPrompt = this.buildInstructedSystemPrompt(systemPrompt, tools);
+      }
       const prompt = this.renderPrompt(fullSystemPrompt);
       const response = await this.server.getModelResponse(prompt, this.modelKey, timeoutMs, this.currentAbortSignal);
 
