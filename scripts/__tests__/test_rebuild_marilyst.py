@@ -8,7 +8,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 import uuid
 
 spec = importlib.util.spec_from_file_location('rebuild', Path(__file__).parents[1] / 'rebuild-marilyst.py')
@@ -26,7 +26,7 @@ class SafeInstallTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.source = self.app('build/Marilyst.app', b'new archive')
         self.target = self.app('installed/Marilyst.app', b'previous archive')
-        self.work = self.root / 'caches/Marilyst-backups'
+        self.work = self.root / 'caches/Marilyst-backups.noindex'
         backup_dir = patch.object(m, 'BACKUP_DIR', self.work)
         backup_dir.start()
         self.addCleanup(backup_dir.stop)
@@ -170,6 +170,28 @@ class SafeInstallTests(unittest.TestCase):
         self.assertEqual((self.target / 'Contents/Resources/app.asar').read_bytes(), b'previous archive')
 
 
+class LaunchServicesTests(unittest.TestCase):
+    BACKUP = '/Users/test/Library/Caches/Marilyst-backups.noindex/Marilyst-backup-test.app'
+    UNREGISTER = ['/System/Library/Frameworks/CoreServices.framework/Frameworks/'
+                  'LaunchServices.framework/Support/lsregister', '-u']
+
+    def test_unregisters_packaged_app_and_backup(self):
+        with patch.object(m, 'run') as run:
+            m.unregister_local_apps(m.APP, self.BACKUP)
+        self.assertEqual(run.call_args_list, [call(self.UNREGISTER + [m.APP]), call(self.UNREGISTER + [self.BACKUP])])
+
+    def test_skips_missing_backup(self):
+        with patch.object(m, 'run') as run:
+            m.unregister_local_apps(m.APP, None)
+        run.assert_called_once_with(self.UNREGISTER + [m.APP])
+
+    def test_ignores_unregister_errors_and_still_attempts_backup(self):
+        for error in (OSError('lsregister unavailable'), subprocess.CalledProcessError(1, self.UNREGISTER)):
+            with self.subTest(error=error), patch.object(m, 'run', side_effect=[error, None]) as run:
+                m.unregister_local_apps(m.APP, self.BACKUP)
+                self.assertEqual(run.call_args_list, [call(self.UNREGISTER + [m.APP]), call(self.UNREGISTER + [self.BACKUP])])
+
+
 class ToolchainTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -219,6 +241,33 @@ class ToolchainTests(unittest.TestCase):
         self.assertEqual(file.stat().st_mtime_ns, timestamp)
         m.write_if_changed(file, '{"sdk":"15.0"}')
         self.assertEqual(file.read_text(), '{"sdk":"15.0"}')
+
+    def test_swift_6_overlay_requires_both_module_maps(self):
+        sdk = self.sdk('MacOSX15.0.sdk', '6.0')
+        (sdk / 'SDKSettings.json').write_text('{}')
+        (self.root / '.nvmrc').write_text('v22')
+        (self.root / 'package.json').write_text('{"packageManager":"pnpm@12.9.1"}')
+        compiler = self.root / 'clt/usr/bin/swiftc'
+        maps = compiler.parent.parent / 'include/swift'
+        maps.mkdir(parents=True)
+        legacy = maps / 'module.modulemap'
+        legacy.touch()
+        bridging = maps / 'bridging.modulemap'
+        cache = self.root / 'cache'
+        cache.mkdir()
+        for has_bridging in (False, True):
+            if has_bridging:
+                bridging.touch()
+            with self.subTest(has_bridging=has_bridging), \
+                    patch.object(m, 'ROOT', self.root), patch.object(m, 'CACHE', cache), \
+                    patch.dict(m.os.environ, {'NVM_DIR': str(self.root), 'NIMBALYST_SWIFT_SDK': str(sdk)}), \
+                    patch.object(m.shutil, 'which', return_value='/usr/bin/node'), \
+                    patch.object(m, 'choose_pnpm_launcher', return_value=self.root / 'pnpm.mjs'), \
+                    patch.object(m.subprocess, 'check_output', side_effect=[
+                        'v22.0.0', '12.9.1', 'Apple Swift version 6.0', str(sdk), str(compiler),
+                    ]):
+                _, _, env = m.prepare_toolchain()
+                self.assertEqual('NIMBALYST_LOCAL_SWIFT_OVERLAY' in env, has_bridging)
 
 
 def thin_macho(uuid_bytes, extra_cmds=b''):

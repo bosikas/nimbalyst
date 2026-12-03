@@ -47,7 +47,7 @@ python3 scripts/rebuild-marilyst.py --install-only
 
 The script warns when the build volume, or the destination volume for an install-only run, has less than 25 GiB available. Review older rollback bundles and rebuildable caches if space is low.
 
-Installation stages and verifies a copy, checks its archive against the verified source, preserves the previous `/Applications/Marilyst.app` in a timestamped backup under `~/Library/Caches/Marilyst-backups/` (never inside `/Applications`, where extra copies with the same bundle id confuse macOS privacy approvals), and restores it if replacement verification fails. Failed/staged bundles remain available as evidence. A lock prevents concurrent replacements; after a killed install, its `.Marilyst-install.lock/owner.json` identifies the staging and backup paths for inspection before recovery. App configuration and user data are untouched. The script never quits, launches or restarts the app. Quit and reopen Marilyst when ready to load the new build. The receipt lives at `.cache/nimbalyst-local-build/last-install.json` at the worktree root.
+Installation stages and verifies a copy, checks its archive against the verified source, preserves the previous `/Applications/Marilyst.app` in a timestamped backup under `~/Library/Caches/Marilyst-backups.noindex/` on the same volume, and restores it if replacement verification fails. Failed/staged bundles remain available as evidence. A lock prevents concurrent replacements; after a killed install, its `.Marilyst-install.lock/owner.json` identifies the staging and backup paths for inspection before recovery. App configuration and user data are untouched. The script never quits, launches or restarts the app. Quit and reopen Marilyst when ready to load the new build. The receipt lives at `.cache/nimbalyst-local-build/last-install.json` at the worktree root.
 
 The installed SDK can be selected explicitly with `NIMBALYST_SWIFT_SDK=/path/to/MacOSX.sdk`. The compatibility preflight still applies. No files under `/tmp` are required by this workflow.
 
@@ -60,7 +60,7 @@ pnpm run build:light
 pnpm run build:mac:light
 ```
 
-`build:light` produces main, preload, renderer, database/media workers and Cloudflare sandbox artifacts. `build:mac:light` also builds extensions and the host-architecture dictation helper, then packages `release/marilyst-light/mac-arm64/Marilyst.app` on Apple Silicon. It does not install, launch, publish or notarize the app. Release commands keep their existing production settings.
+`build:light` produces main, preload, renderer, database/media workers and Cloudflare sandbox artifacts. `build:mac:light` also builds extensions and the host-architecture dictation helper, then packages `release/marilyst-light.noindex/mac-arm64/Marilyst.app` on Apple Silicon. Spotlight skips the `.noindex` build and backup directories. The rebuild script also attempts to unregister the packaged app and any new backup from LaunchServices. The lower-level build command does not install, launch, publish or notarize the app. Release commands keep their existing production settings.
 
 The local profile disables JavaScript/CSS minification and compressed-size reporting. It retains production behavior, bundle policies, license validation and native runtime checks. macOS packaging always uses `build-with-env.js`, including extra-resource validation, packaged SDK/native-module checks and signing hooks. It does not bypass tests, Git hooks or release gates.
 

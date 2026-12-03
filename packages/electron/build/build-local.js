@@ -178,7 +178,7 @@ function main() {
       '--config.productName=Marilyst', '--config.mac.extendInfo.CFBundleDisplayName=Marilyst',
       '--config.mac.icon=resources/marilyst-icon.icns',
       `--config.electronDist=${path.join(path.dirname(require.resolve('electron/package.json')), 'dist')}`,
-      '--config.directories.output=release/marilyst-light',
+      '--config.directories.output=release/marilyst-light.noindex',
     ], { SKIP_NOTARIZE: 'true' });
   }
   const report = { profile: JSON.parse(profile), nice: os.getPriority(), results };

@@ -18,13 +18,15 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 ELECTRON = ROOT / 'packages/electron'
 CACHE = ROOT / '.cache/nimbalyst-local-build'
-APP = ELECTRON / 'release/marilyst-light/mac-arm64/Marilyst.app'
+APP = ELECTRON / 'release/marilyst-light.noindex/mac-arm64/Marilyst.app'
 BUNDLE_ID = 'com.nimbalyst.marilyst'
 # Builds before the bundle id split; accepted only for the bundle being replaced.
 LEGACY_BUNDLE_ID = 'com.nimbalyst.electron'
 # Install work bundles live outside /Applications: every extra copy there shares
 # the bundle id and LaunchServices/TCC may attribute permission checks to it.
-BACKUP_DIR = Path.home() / 'Library/Caches/Marilyst-backups'
+BACKUP_DIR = Path.home() / 'Library/Caches/Marilyst-backups.noindex'
+LSREGISTER = ('/System/Library/Frameworks/CoreServices.framework/Frameworks/'
+              'LaunchServices.framework/Support/lsregister')
 GIB = 1024 ** 3
 DISK_WARNING_GIB = 25
 # A stable self-signed identity keeps the designated requirement constant across
@@ -52,6 +54,17 @@ def bundle_info(app, allowed_ids=(BUNDLE_ID,)):
 def run(command, **kwargs):
     print('+ ' + ' '.join(map(str, command)), flush=True)
     return subprocess.run(list(map(str, command)), check=True, **kwargs)
+
+
+def unregister_local_apps(app, backup):
+    for path in (app, backup):
+        if path is None:
+            continue
+        try:
+            run([LSREGISTER, '-u', path])
+        except (OSError, subprocess.CalledProcessError):
+            # LaunchServices cleanup is best effort for these .noindex copies.
+            pass
 
 
 def warn_if_low_disk_space(path):
@@ -302,9 +315,9 @@ def prepare_toolchain():
     compiler_path = Path(subprocess.check_output(['xcrun', '--find', 'swiftc'], text=True).strip())
     legacy_map = compiler_path.parent.parent / 'include/swift/module.modulemap'
     env = {**os.environ, 'NIMBALYST_LOCAL_SWIFT_SDK': str(sdk), 'NIMBALYST_LOCAL_SWIFT_MODULE_CACHE': str(CACHE / 'swift-modules')}
-    # Swift 5's CLT module map duplicates the one supplied by the older SDK.
-    # Hide that legacy map only for this compiler invocation, never on disk.
-    overlay_enabled = compiler[0] == 5 and legacy_map.is_file()
+    # Swift 5 can duplicate the SDK's map. CLT can also ship two maps for SwiftBridging.
+    # Hide the legacy map only for this compiler invocation.
+    overlay_enabled = legacy_map.is_file() and (compiler[0] == 5 or (legacy_map.parent / 'bridging.modulemap').is_file())
     if overlay_enabled:
         empty = CACHE / 'legacy-swift.modulemap'
         write_if_changed(empty, '// Legacy duplicate module map hidden for this local build.\n')
@@ -356,12 +369,15 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     if not args.install_only:
         build(args.heap_mb)
+    backup = None
     if args.install or args.install_only:
         receipt = install_app(APP, args.target)
+        backup = receipt['backup']
         (CACHE / 'last-install.json').write_text(json.dumps(receipt, indent=2) + '\n')
         print(json.dumps(receipt, indent=2))
     else:
         print(f'Ready: {APP}\nRun with --install-only to replace the installed app without recompiling.')
+    unregister_local_apps(APP, backup)
 
 
 if __name__ == '__main__':
