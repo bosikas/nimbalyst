@@ -70,6 +70,19 @@ try:
 except (ImportError, AttributeError, TypeError, ValueError):
     compatible = False
 
+# Vibe's ACP model and thinking pick also becomes the user's global default
+# (~/.vibe/config.toml), as its own picker's does. Nimbalyst sets both on every
+# turn per session, so keep each pick on the session it was made for.
+try:
+    from vibe.app_server import _runtime_resources
+    model_pick = _runtime_resources.ModelConfigWriteParams
+    if "session_only" in model_pick.model_fields:
+        _runtime_resources.ModelConfigWriteParams = (
+            lambda **fields: model_pick(**{"session_only": True, **fields})
+        )
+except (ImportError, AttributeError):
+    pass
+
 def only_waiting(app_server, turn_id):
     effects = [
         entry for entry in getattr(app_server, "history", ())
