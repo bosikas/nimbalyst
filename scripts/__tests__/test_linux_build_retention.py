@@ -77,17 +77,62 @@ class RetentionTests(unittest.TestCase):
             shutil.rmtree(command[-1])
 
         with patch.object(retention, 'mounted_below', return_value=False), \
+                patch.object(retention, 'git', return_value=None), \
                 patch.object(retention.subprocess, 'run', side_effect=remove_generated) as run:
             self.assertEqual(retention.prune(self.root, self.config, apply=False, now=self.now), 0)
             run.assert_not_called()
-            self.assertEqual(retention.prune(self.root, self.config, apply=True, now=self.now), 2)
+            # The old stage's source is not in Git: only its output goes. The
+            # packaged-only stage holds no source and goes whole.
+            self.assertEqual(retention.prune(self.root, self.config, apply=True, now=self.now), 3)
             self.assertEqual(retention.prune(self.root, self.config, apply=True, now=self.now), 0)
         self.assertTrue((old / 'source/my-change.txt').exists())
         self.assertTrue((old / 'source/pnpm-lock.yaml').exists())
         self.assertFalse((old / 'source/node_modules').exists())
         self.assertFalse(retention.app_archive(old).exists())
-        for stage in (recent, marked, rollback, packaged_only):
+        self.assertFalse(packaged_only.exists())
+        for stage in (recent, marked, rollback):
             self.assertTrue(retention.app_archive(stage).exists(), stage)
+
+    def test_keeps_running_rollback_and_pending_and_deletes_the_rest_whole(self):
+        running = self.stage('abcdef1')
+        rollback = self.stage('abcdef2', with_source=False)
+        older = self.stage('abcdef3', with_source=False, verified=True)
+        pending = self.stage('abcdef4')
+        superseded = self.stage('abcdef5')
+        expired = self.stage('abcdef6')
+        held = self.stage('abcdef7')
+        (running / 'previous-service.conf').write_text(f'ExecStart={rollback}/artifacts/linux-unpacked/nimbalyst')
+        (self.root / '.test-current-build').write_text(str(running))
+        for stage, age in ((pending, 3600), (superseded, 7200), (expired, 3 * 86400)):
+            (stage / 'build-ready').touch()
+            os.utime(stage / 'build-ready', (self.now - age, self.now - age))
+            os.utime(stage, (1, 1))
+        repository = self.root.parent / 'repo.git'
+        (superseded / 'source/.git').write_text(f'gitdir: {repository}/worktrees/source\n')
+        commands = []
+
+        def run(command, **_):
+            commands.append(command)
+            if command[0] == '/usr/bin/rm':
+                shutil.rmtree(command[-1])
+
+        def git(source, *args):
+            # abcdef7 holds a commit origin/main lacks; the rest are fully in Git.
+            if args[0] == 'cherry':
+                return '+ 1234567\n' if source.parent == held else '- 1234567\n'
+            return ''
+
+        with patch.object(retention, 'mounted_below', return_value=False), \
+                patch.object(retention, 'git', side_effect=git), \
+                patch.object(retention.subprocess, 'run', side_effect=run):
+            retention.prune(self.root, self.config, apply=True, now=self.now)
+        for stage in (running, rollback, pending):
+            self.assertTrue(retention.app_archive(stage).exists(), stage)
+        for stage in (older, superseded, expired):
+            self.assertFalse(stage.exists(), stage)
+        self.assertTrue((held / 'source/my-change.txt').exists())
+        self.assertFalse((held / 'source/node_modules').exists())
+        self.assertIn(['git', '--git-dir', str(repository), 'worktree', 'prune'], commands)
 
     def test_skips_symlinked_dependencies_and_mounted_output(self):
         stage = self.stage('abcdef1')

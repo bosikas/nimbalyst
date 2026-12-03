@@ -3,11 +3,14 @@
 ## Linux staged browser builds
 
 On the Linux browser host, the user-level retention timer runs hourly against
-`~/.local/state/nimbalyst-builds`. It removes generated dependencies and
-unpacked binaries from rebuildable stages that have been inactive for two
-hours. It protects running stages, launcher and build-pointer targets, and a
-verified rollback. Source, lockfiles, logs and packaged archives stay in each
-stage.
+`~/.local/state/nimbalyst-builds`. It keeps three stages: the running one
+(launcher, build-pointer and process targets), its rollback (the stage named in
+its `previous-service*` file, else the newest verified stage), and the newest
+stage with `build-ready` but no `install-verified`, for two days. Every other
+stage inactive for two hours is deleted whole, and its source worktree is
+pruned from the repository, once Git holds all of that source: no tracked
+edits and no commit `origin/main` lacks. Otherwise only its dependencies and
+unpacked app go, and the source stays.
 
 Run `python3 scripts/linux-build-retention.py` to preview the cleanup or
 add `--apply` to run it. Before starting a local Linux build, run

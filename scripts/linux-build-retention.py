@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Reclaim generated files from inactive Linux Nimbalyst build stages."""
+"""Remove inactive Linux Nimbalyst build stages.
+
+Keeps the running build, its rollback and the newest build awaiting install.
+Any other stage idle for GRACE_SECONDS is deleted whole when Git holds all of
+its source; otherwise only its rebuildable output (node_modules, app) goes.
+"""
 import argparse
 import fcntl
 import os
@@ -12,11 +17,12 @@ import time
 
 STAGE_NAME = re.compile(r'[0-9a-f]{7,40}(?:[-.][a-zA-Z0-9._-]+)?')
 GRACE_SECONDS = 2 * 60 * 60
+PENDING_SECONDS = 2 * 24 * 60 * 60
 GIB = 1024 ** 3
 LOW_SPACE_GIB = 25
 
 
-def protected_stages(root, config_home, proc_root=Path('/proc')):
+def protected_stages(root, config_home, proc_root=Path('/proc'), *, follow_rollback=True):
     """Find paths held by this user's processes, launchers, or build pointers."""
     reference = re.compile(re.escape(os.fsencode(root)) + rb'/([a-zA-Z0-9._-]+)')
     protected = set()
@@ -61,7 +67,7 @@ def protected_stages(root, config_home, proc_root=Path('/proc')):
         except OSError:
             pass
     # The active release's saved service file is an explicit rollback pointer.
-    for name in tuple(protected):
+    for name in tuple(protected) if follow_rollback else ():
         if STAGE_NAME.fullmatch(name):
             for launcher in (root / name).glob('previous-service*'):
                 if launcher.is_file():
@@ -84,6 +90,45 @@ def verified_rollback(stages, protected):
         and app_archive(stage).is_file()
     ]
     return max(verified, key=lambda stage: app_archive(stage).stat().st_mtime, default=None)
+
+
+def pending_install(stages, protected, now):
+    """The newest finished build that was never installed, for up to PENDING_SECONDS."""
+    ready = [
+        stage for stage in stages if stage.name not in protected
+        and (stage / 'build-ready').is_file() and not (stage / 'install-verified').is_file()
+        and now - (stage / 'build-ready').stat().st_mtime < PENDING_SECONDS
+    ]
+    return max(ready, key=lambda stage: (stage / 'build-ready').stat().st_mtime, default=None)
+
+
+def git(source, *args):
+    result = subprocess.run(['git', '-C', str(source), *args], capture_output=True, text=True)
+    return result.stdout if result.returncode == 0 else None
+
+
+def disposable_source(stage):
+    """A stage's source may go only when Git holds all of it: no tracked edits and
+    no commit that origin/main lacks (patch-equivalent picks count as present)."""
+    source = stage / 'source'
+    if not source.exists():
+        return True
+    if source.is_symlink() or not (source / '.git').exists():
+        return False
+    status = git(source, 'status', '--porcelain', '--untracked-files=no')
+    cherry = git(source, 'cherry', 'origin/main', 'HEAD')
+    return status == '' and cherry is not None and not any(
+        line.startswith('+') for line in cherry.splitlines())
+
+
+def worktree_git_dir(stage):
+    """The repository a stage's source is a linked worktree of, if any."""
+    marker = stage / 'source/.git'
+    if not marker.is_file():
+        return None
+    match = re.fullmatch(r'gitdir: (.+)\n?', marker.read_text())
+    linked = Path(match[1]) if match else None
+    return linked.parents[1] if linked and linked.parent.name == 'worktrees' else None
 
 
 def stale(stage, now):
@@ -129,14 +174,33 @@ def prune(root, config_home, *, apply, now):
             entry for entry in root.iterdir() if STAGE_NAME.fullmatch(entry.name)
             and not entry.is_symlink() and entry.is_dir() and entry.stat().st_uid == os.getuid()
         ]
+        # Kept: the running build, its rollback, and the newest build awaiting install.
         protected = protected_stages(root, config_home)
-        rollback = verified_rollback(stages, protected)
-        if rollback:
-            protected.add(rollback.name)
+        if protected == protected_stages(root, config_home, follow_rollback=False):
+            # No saved rollback pointer: fall back to the newest verified build.
+            rollback = verified_rollback(stages, protected)
+            if rollback:
+                protected.add(rollback.name)
+        pending = pending_install(stages, protected, now)
+        if pending:
+            protected.add(pending.name)
         removed = 0
         for stage in sorted(stages):
             if stage.name in protected or not stale(stage, now):
                 continue
+            if (stage.stat().st_dev == root.stat().st_dev and not mounted_below(stage)
+                    and disposable_source(stage)):
+                if apply and stage.name in protected_stages(root, config_home):
+                    continue
+                print(f'{"Removing" if apply else "Would remove"} {stage.relative_to(root)}', flush=True)
+                if apply:
+                    repository = worktree_git_dir(stage)
+                    subprocess.run(['/usr/bin/rm', '-rf', '--one-file-system', '--', stage], check=True)
+                    if repository:
+                        subprocess.run(['git', '--git-dir', str(repository), 'worktree', 'prune'], check=False)
+                    removed += 1
+                continue
+            # Source with work Git does not hold: keep it, drop only rebuildable output.
             for target in generated_directories(stage):
                 if (target.resolve(strict=True) != target or target.stat().st_uid != os.getuid()
                         or target.stat().st_dev != root.stat().st_dev or mounted_below(target)):
