@@ -51,6 +51,18 @@ describe('OpenAICodexProvider', () => {
     expect(config.mcp_servers.remote).not.toHaveProperty('disabled_tools');
   });
 
+  it('starts stdio MCP servers in the session workspace unless they name a cwd', () => {
+    const provider = new OpenAICodexProvider({}, { transport: 'app-server' });
+    const config = (provider as any).buildCodexConfigOverrides({
+      local: { command: 'python3', args: ['scripts/mcp.py'] },
+      pinned: { command: 'server', cwd: '/elsewhere' },
+      remote: { type: 'http', url: 'https://example.test/mcp' },
+    }, [], '/worktree');
+    expect(config.mcp_servers.local.cwd).toBe('/worktree');
+    expect(config.mcp_servers.pinned.cwd).toBe('/elsewhere');
+    expect(config.mcp_servers.remote).not.toHaveProperty('cwd');
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
     // Reset all static configuration to null for clean test isolation
@@ -1172,11 +1184,13 @@ describe('OpenAICodexProvider', () => {
       command: 'npx',
       args: ['-y', '@acme/mcp'],
       env: { API_TOKEN: 'token-value' },
+      cwd: workspacePath,
     });
     // Dots in server names are replaced with underscores to prevent TOML parsing errors
     expect(mcpServers['customer_io']).toEqual({
       command: 'npx',
       args: ['-y', '@customerio/mcp'],
+      cwd: workspacePath,
     });
     expect(mcpServers.custom_http).toEqual({
       url: 'https://mcp.example.com',
@@ -1330,6 +1344,7 @@ describe('OpenAICodexProvider', () => {
     expect(codexConstructorOptions?.config?.mcp_servers?.supabase).toEqual({
       command: 'npx',
       args: ['-y', '@supabase/mcp'],
+      cwd: process.cwd(),
     });
   });
 

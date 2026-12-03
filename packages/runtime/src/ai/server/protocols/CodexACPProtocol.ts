@@ -62,6 +62,7 @@ import {
 } from './ProtocolInterface';
 import { scrubProviderApiKeys } from '../providerApiKeyScrub';
 import { buildAcpAttachmentBlocks } from './acpAttachmentBlocks';
+import { launchInDirectory, stdioServerCwd } from './mcpStdioCwd';
 import type { ToolPermissionScope } from '../providers/ProviderPermissionMixin';
 
 interface ACPToolPermissionRequest {
@@ -259,7 +260,7 @@ export class CodexACPProtocol implements AgentProtocol {
     const connection = await this.getConnection();
     let result;
     try {
-      const convertedMcpServers = this.convertMcpServers(options.mcpServers);
+      const convertedMcpServers = this.convertMcpServers(options.mcpServers, options.workspacePath);
       result = await connection.newSession({
         cwd: options.workspacePath,
         mcpServers: convertedMcpServers,
@@ -296,7 +297,7 @@ export class CodexACPProtocol implements AgentProtocol {
         await connection.loadSession({
           sessionId,
           cwd: options.workspacePath,
-          mcpServers: this.convertMcpServers(options.mcpServers),
+          mcpServers: this.convertMcpServers(options.mcpServers, options.workspacePath),
         });
         resumed = true;
       } catch {
@@ -1102,7 +1103,8 @@ export class CodexACPProtocol implements AgentProtocol {
   }
 
   private convertMcpServers(
-    mcpServers?: Record<string, MCPServerConfig>
+    mcpServers?: Record<string, MCPServerConfig>,
+    workspacePath?: string,
   ): McpServer[] {
     if (!mcpServers) {
       return [];
@@ -1133,8 +1135,7 @@ export class CodexACPProtocol implements AgentProtocol {
 
       servers.push({
         name,
-        command: config.command,
-        args: config.args ?? [],
+        ...launchInDirectory(config.command, config.args ?? [], stdioServerCwd(cfg, workspacePath)),
         env: Object.entries(config.env ?? {})
           .filter(([, value]) => typeof value === 'string')
           .map(([envName, value]) => ({

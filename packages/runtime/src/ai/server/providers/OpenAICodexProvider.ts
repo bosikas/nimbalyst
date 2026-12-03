@@ -24,6 +24,7 @@ import {
 import { AgentCapabilities, BUILTIN_AGENT_CAPABILITIES } from '../agentCapabilities';
 import type { FileChangeFidelity } from '../providerFileTracking';
 import { CodexSDKProtocol } from '../protocols/CodexSDKProtocol';
+import { stdioServerCwd } from '../protocols/mcpStdioCwd';
 import { CodexAppServerProtocol, type CodexAppServerHostBindings } from '../protocols/CodexAppServerProtocol';
 import {setCodexShellTrackingHost} from '../protocols/codexAppServer/shellTracking';
 import { AgentProtocol, ProtocolEvent, ProtocolSession } from '../protocols/ProtocolInterface';
@@ -1262,7 +1263,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
           codexConfigOverrides: {
             ...this.buildCodexConfigOverrides(mcpServers, codexServersOutsideAllowlist(
               selection.mcpServers ? readCodexConfigMcpServerNames(selection.codexSourceHome) : [], selection.mcpServers,
-            )),
+            ), workspacePath),
             // Skipping default instructions skips AGENTS.md and Codex memories.
             ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0, 'features.memories': false } : {}),
             ...(nativeMultiAgent !== undefined ? {
@@ -2217,12 +2218,13 @@ export class OpenAICodexProvider extends BaseAgentProvider {
   private buildCodexConfigOverrides(
     mcpServers: Record<string, unknown>,
     disabledConfigServers: readonly string[] = [],
+    workspacePath?: string,
   ): Record<string, unknown> | undefined {
     const codexMcpServers: Record<string, Record<string, unknown>> = {};
     const usedServerNames = new Set<string>();
 
     for (const [serverName, serverConfig] of Object.entries(mcpServers)) {
-      const converted = this.convertServerConfigToCodex(serverConfig as Record<string, unknown>);
+      const converted = this.convertServerConfigToCodex(serverConfig as Record<string, unknown>, workspacePath);
       if (converted) {
         const codexServerName = this.toCodexServerName(serverName, usedServerNames);
         codexMcpServers[codexServerName] = { ...converted, ...codexToolExposure(serverName, serverConfig as Record<string, unknown>) };
@@ -2320,7 +2322,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     return candidate;
   }
 
-  private convertServerConfigToCodex(serverConfig: Record<string, unknown>): Record<string, unknown> | null {
+  private convertServerConfigToCodex(serverConfig: Record<string, unknown>, workspacePath?: string): Record<string, unknown> | null {
     const configTypeRaw = typeof serverConfig.type === 'string'
       ? serverConfig.type.toLowerCase()
       : (typeof serverConfig.transport === 'string' ? serverConfig.transport.toLowerCase() : '');
@@ -2378,9 +2380,8 @@ export class OpenAICodexProvider extends BaseAgentProvider {
       stdioConfig.env = env;
     }
 
-    if (typeof serverConfig.cwd === 'string' && serverConfig.cwd.length > 0) {
-      stdioConfig.cwd = serverConfig.cwd;
-    }
+    const cwd = stdioServerCwd(serverConfig, workspacePath);
+    if (cwd) stdioConfig.cwd = cwd;
 
     if (typeof serverConfig.startup_timeout_sec === 'number') {
       stdioConfig.startup_timeout_sec = serverConfig.startup_timeout_sec;

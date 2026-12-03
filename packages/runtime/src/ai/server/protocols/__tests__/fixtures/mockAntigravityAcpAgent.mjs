@@ -58,8 +58,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (process.argv.includes('check-mcp')) {
       const expected = [
         {
-          name: 'playwright', command: 'npx',
-          args: ['-y', '@playwright/mcp@0.0.82', '--headless', '--isolated'], env: [],
+          // Started from the session's workspace: ACP stdio servers have no cwd field.
+          name: 'playwright', command: '/bin/sh',
+          args: ['-c', 'cd -- "$0" && exec "$@"', params.cwd, 'npx', '-y', '@playwright/mcp@0.0.82', '--headless', '--isolated'],
+          env: [],
         },
         { type: 'http', name: 'aifredas-http', url: 'http://127.0.0.1:4040/mcp', headers: [] },
       ];

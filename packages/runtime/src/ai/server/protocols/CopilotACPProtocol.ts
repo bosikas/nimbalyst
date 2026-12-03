@@ -25,6 +25,7 @@ import {
   ToolResult,
 } from './ProtocolInterface';
 import { scrubProviderApiKeys } from '../providerApiKeyScrub';
+import { launchInDirectory, stdioServerCwd } from './mcpStdioCwd';
 
 interface ACPRequest {
   jsonrpc: '2.0';
@@ -212,7 +213,7 @@ export class CopilotACPProtocol implements AgentProtocol {
 
     const params: Record<string, unknown> = {
       cwd: options.workspacePath || process.cwd(),
-      mcpServers: options.mcpServers ? this.formatMcpServers(options.mcpServers) : [],
+      mcpServers: options.mcpServers ? this.formatMcpServers(options.mcpServers, options.workspacePath) : [],
     };
 
     try {
@@ -243,7 +244,7 @@ export class CopilotACPProtocol implements AgentProtocol {
       const result = await this.sendRequest('session/load', {
         sessionId,
         cwd: options.workspacePath || process.cwd(),
-        mcpServers: options.mcpServers ? this.formatMcpServers(options.mcpServers) : [],
+        mcpServers: options.mcpServers ? this.formatMcpServers(options.mcpServers, options.workspacePath) : [],
       }) as Record<string, unknown>;
       console.log('[COPILOT-ACP] Session resumed:', sessionId);
 
@@ -403,18 +404,18 @@ export class CopilotACPProtocol implements AgentProtocol {
     this.notificationHandlers = [];
   }
 
-  private formatMcpServers(mcpServers: Record<string, unknown>): unknown[] {
+  private formatMcpServers(mcpServers: Record<string, unknown>, workspacePath?: string): unknown[] {
     const servers: unknown[] = [];
     for (const [name, config] of Object.entries(mcpServers)) {
       if (!config || typeof config !== 'object') continue;
       const sc = config as Record<string, unknown>;
-      const converted = this.convertToACPMcpServer(name, sc);
+      const converted = this.convertToACPMcpServer(name, sc, workspacePath);
       if (converted) servers.push(converted);
     }
     return servers;
   }
 
-  private convertToACPMcpServer(name: string, sc: Record<string, unknown>): Record<string, unknown> | null {
+  private convertToACPMcpServer(name: string, sc: Record<string, unknown>, workspacePath?: string): Record<string, unknown> | null {
     const type = typeof sc.type === 'string' ? sc.type : (typeof sc.url === 'string' ? 'sse' : 'stdio');
 
     if (type === 'http' || type === 'sse') {
@@ -431,8 +432,7 @@ export class CopilotACPProtocol implements AgentProtocol {
     return {
       name,
       type: 'stdio',
-      command: sc.command,
-      args: Array.isArray(sc.args) ? sc.args : [],
+      ...launchInDirectory(sc.command, Array.isArray(sc.args) ? sc.args.map(String) : [], stdioServerCwd(sc, workspacePath)),
       env: this.toKeyValueArray(sc.env),
     };
   }

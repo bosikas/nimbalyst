@@ -41,6 +41,7 @@ import {
   normalizeOpenCodePermissionRequest,
   type OpenCodePermissionHost,
 } from './openCodePermissions';
+import { launchInDirectory, stdioServerCwd } from './mcpStdioCwd';
 
 /**
  * Minimal interface for the OpenCode SDK client.
@@ -800,7 +801,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     if (!options.mcpServers) return;
 
     for (const [name, rawConfig] of Object.entries(options.mcpServers)) {
-      const config = this.toOpenCodeMcpConfig(rawConfig as Record<string, unknown>);
+      const config = this.toOpenCodeMcpConfig(rawConfig as Record<string, unknown>, options.workspacePath);
       if (!config) continue;
 
       try {
@@ -818,7 +819,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     }
   }
 
-  private toOpenCodeMcpConfig(raw: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  private toOpenCodeMcpConfig(raw: Record<string, unknown> | undefined, workspacePath?: string): Record<string, unknown> | null {
     if (!raw) return null;
 
     const transport = (raw.transport as string | undefined) || (raw.type as string | undefined);
@@ -833,9 +834,10 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     }
 
     if (command) {
-      const commandArray = Array.isArray(command)
-        ? command
-        : [command, ...(args ?? [])];
+      const [executable, ...rest] = Array.isArray(command) ? command : [command, ...(args ?? [])];
+      // OpenCode's local server config has no cwd field.
+      const launch = launchInDirectory(executable, rest, stdioServerCwd(raw, workspacePath));
+      const commandArray = [launch.command, ...launch.args];
       const local: Record<string, unknown> = { type: 'local', command: commandArray };
       if (raw.env) local.environment = raw.env;
       return local;

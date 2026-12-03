@@ -37,6 +37,7 @@ import {
   mapGrokAcpSessionUpdate,
   readGrokACPUpdateEnvelope,
 } from './headless/GrokBuildRecordMapper';
+import { launchInDirectory, stdioServerCwd } from './mcpStdioCwd';
 export {
   mapGrokAcpSessionUpdate,
   readGrokACPUpdateEnvelope,
@@ -274,8 +275,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
 
   async createSession(options: SessionOptions): Promise<ProtocolSession> {
     const connection = await this.getConnection();
-    const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp);
     const cwd = await resolveGrokCwd(options.workspacePath);
+    const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
     let result;
     try {
       result = await connection.newSession({
@@ -302,7 +303,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
 
     let state = this.sessionStates.get(sessionId);
     if (!state) {
-      const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp);
+      const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
       let result;
       try {
         const request = { sessionId, cwd, mcpServers };
@@ -385,7 +386,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     await this.resumeSession(sessionId, options);
     const connection = await this.getConnection();
     const cwd = await resolveGrokCwd(options.workspacePath);
-    const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp);
+    const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
     const result = await connection.unstable_forkSession({ sessionId, cwd, mcpServers });
     const state: GrokSessionState = {
       deliveredMcpServerCount: mcpServers.length,
@@ -903,6 +904,7 @@ function formatGrokError(error: unknown): string {
 export function convertGrokMcpServers(
   mcpServers?: Record<string, MCPServerConfig>,
   supportsSse = true,
+  workspacePath?: string,
 ): McpServer[] {
   if (!mcpServers) return [];
 
@@ -928,8 +930,7 @@ export function convertGrokMcpServers(
     if (typeof config.command !== 'string' || !config.command) continue;
     converted.push({
       name,
-      command: config.command,
-      args: config.args ?? [],
+      ...launchInDirectory(config.command, config.args ?? [], stdioServerCwd(record, workspacePath)),
       env: Object.entries(config.env ?? {})
         .filter(([, value]) => typeof value === 'string')
         .map(([envName, value]) => ({ name: envName, value })),

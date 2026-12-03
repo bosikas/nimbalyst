@@ -19,6 +19,7 @@ import {
   readGrokACPUpdateEnvelope,
 } from '../headless/GrokBuildRecordMapper';
 import type { ProtocolEvent, ToolResult } from '../ProtocolInterface';
+import { launchInDirectory } from '../mcpStdioCwd';
 
 const FIXTURE_DIR = path.join(__dirname, 'fixtures');
 
@@ -145,8 +146,8 @@ describe('GrokACPProtocol captured traffic', () => {
       expect(newSession?.params.mcpServers).toEqual([
         {
           name: 'local',
-          command: '/usr/bin/local-mcp',
-          args: ['--stdio'],
+          // ACP stdio servers carry no cwd: they start in the session's workspace.
+          ...launchInDirectory('/usr/bin/local-mcp', ['--stdio'], realWorkspacePath),
           env: [{ name: 'TOKEN', value: 'test' }],
         },
         {
