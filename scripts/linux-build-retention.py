@@ -230,7 +230,7 @@ def main():
         removed = prune(root, config_home, apply=args.apply, now=time.time())
         after = shutil.disk_usage(volume).free
         if args.apply:
-            print(f'Removed {removed} generated directories. {after / GIB:.2f} GiB available '
+            print(f'Removed {removed} stages or generated directories. {after / GIB:.2f} GiB available '
                   f'({(after - before) / GIB:+.2f} GiB).')
     else:
         after = before
