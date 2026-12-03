@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { isDeepStrictEqual } from 'node:util';
@@ -184,6 +185,26 @@ for await (const line of createInterface({ input: process.stdin })) {
     };
     const requestedTool = text === 'run fixture shell' ? shellTool : text === 'submit fixture report' ? reportTool : toolCall;
     update(sessionId, 'tool_call', requestedTool);
+    // Like agy, run the native PreToolUse hook first; a deny goes to the model
+    // as the tool error and the turn goes on without a permission request.
+    const nativeHook = process.argv.find((arg) => arg.startsWith('native-hook='))?.slice('native-hook='.length);
+    if (nativeHook) {
+      const nativeName = { 'shell-1': 'run_command', 'edit-1': 'edit_file' }[requestedTool.toolCallId] ?? 'mcp_nimbalyst_awm_awm_report';
+      const hook = spawnSync(process.execPath, [nativeHook], {
+        input: JSON.stringify({ conversationId: sessionId, toolCall: { name: nativeName, args: requestedTool.rawInput } }),
+        encoding: 'utf8',
+      });
+      const verdict = hook.status === 0 ? JSON.parse(hook.stdout) : {};
+      if (verdict.decision === 'deny') {
+        update(sessionId, 'tool_call_update', {
+          toolCallId: requestedTool.toolCallId, status: 'failed',
+          content: [{ type: 'content', content: { type: 'text', text: `tool call denied by pre-tool hook: ${verdict.reason}` } }],
+        });
+        update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: 'continued after deny' } });
+        finish(id, 'end_turn');
+        continue;
+      }
+    }
     pending = { id, sessionId, requestedTool };
     send({
       id: 'permission-1',

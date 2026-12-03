@@ -7,6 +7,23 @@ import type { AIModel } from '../types';
 import { AcpStdioAgentProtocol, type GrokACPProtocolDeps } from './GrokACPProtocol';
 import { mapAntigravitySessionUpdate, normalizeAntigravityToolInput, normalizeAntigravityToolName } from './headless/AntigravityRecordMapper';
 import { writeAntigravityApprovalHook, writeAntigravityProfileFile } from './headless/antigravityProfileFiles';
+import {
+  ANTIGRAVITY_HOOK_SOCKET_ENV, AntigravityHookBridge,
+  type AntigravityHookVerdict, type AntigravityNativeToolCall,
+} from './headless/antigravityHookBridge';
+
+/** A native tool call in host terms, for the project PreToolUse hooks. */
+export interface AntigravityPreToolUseRequest {
+  nimbalystSessionId?: string;
+  workspacePath: string;
+  toolName: string;
+  toolInput: Record<string, unknown>;
+}
+
+export interface AntigravityACPProtocolDeps extends GrokACPProtocolDeps {
+  /** The project hooks' denial reason for a native tool call, else null. */
+  onPreToolUse?: (request: AntigravityPreToolUseRequest) => Promise<string | null>;
+}
 
 export const ANTIGRAVITY_PROVIDER = 'antigravity-acp';
 export const ANTIGRAVITY_EXECUTABLE = process.platform === 'win32' ? 'agy.exe' : 'agy';
@@ -102,8 +119,9 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   private launchedMcpWorker?: boolean;
   private isolatedProfile?: { directory: string; agent: string; content: string };
   private commands: Array<{ name: string; description: string }> = [];
+  private readonly hookBridge?: AntigravityHookBridge;
 
-  constructor(deps?: GrokACPProtocolDeps) {
+  constructor(deps?: AntigravityACPProtocolDeps) {
     super({
       platform: ANTIGRAVITY_PROVIDER,
       displayName: 'Google Antigravity CLI',
@@ -133,6 +151,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
           GOOGLE_CLOUD_ACCESS_TOKEN: undefined,
           GOOGLE_OAUTH_ACCESS_TOKEN: undefined,
           GOOGLE_GEMINI_BASE_URL: undefined,
+          [ANTIGRAVITY_HOOK_SOCKET_ENV]: this.hookBridge?.start(),
         },
       }),
       formatError: (error) => formatAntigravityError(error, !!this.apiKey),
@@ -191,6 +210,8 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
         return activeModel?.type === 'select' ? `${MODEL_PREFIX}${activeModel.currentValue}` : undefined;
       },
     }, deps);
+    const onPreToolUse = deps?.onPreToolUse;
+    if (onPreToolUse) this.hookBridge = new AntigravityHookBridge(call => this.nativePreToolUse(call, onPreToolUse));
   }
 
   getSlashCommands(): string[] {
@@ -273,8 +294,24 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
     if (this.launchedMcpWorker === false) this.destroy();
   }
 
+  private async nativePreToolUse(
+    call: AntigravityNativeToolCall,
+    onPreToolUse: NonNullable<AntigravityACPProtocolDeps['onPreToolUse']>,
+  ): Promise<AntigravityHookVerdict> {
+    const turn = this.activeTurnForProviderSession(call.conversationId);
+    if (!turn) return { decision: 'force_ask' };
+    const reason = await onPreToolUse({
+      nimbalystSessionId: turn.nimbalystSessionId,
+      workspacePath: turn.workspacePath,
+      toolName: normalizeAntigravityToolName(call.name, turn.mcpNames, call.args, call.name),
+      toolInput: normalizeAntigravityToolInput(call.args),
+    });
+    return reason ? { decision: 'deny', reason } : { decision: 'force_ask' };
+  }
+
   override destroy(): void {
     super.destroy();
+    this.hookBridge?.close();
     this.launchedMcpWorker = undefined;
     this.commands = [];
   }

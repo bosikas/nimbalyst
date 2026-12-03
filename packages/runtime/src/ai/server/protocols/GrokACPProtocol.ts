@@ -845,6 +845,13 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     // response while ACP's session/new or session/load remains authoritative.
   }
 
+  /** The turn running for an ACP session id, or the only running turn when the id is unknown. */
+  protected activeTurnForProviderSession(sessionId: string | undefined) {
+    const turns = [...this.activeTurns.values()];
+    const turn = (sessionId ? this.activeTurns.get(sessionId) : undefined) ?? (turns.length === 1 ? turns[0] : undefined);
+    return turn && !turn.signal.aborted && !turn.interruptionError ? turn : undefined;
+  }
+
   protected activeTurnForSession(sessionId: string) {
     const turn = [...this.activeTurns.values()].find(active => active.nimbalystSessionId === sessionId);
     return turn && !turn.signal.aborted && !turn.interruptionError ? turn : undefined;

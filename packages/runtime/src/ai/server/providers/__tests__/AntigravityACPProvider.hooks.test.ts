@@ -50,6 +50,26 @@ it('denies a tool a project PreToolUse hook blocks, even in an allow-all workspa
   expect(await provider.permission('Read')).toEqual({ decision: 'allow', scope: 'once' });
 });
 
+it('returns the native hook denial reason and checks a cleared call once at its approval', async () => {
+  writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [
+    { matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'echo read-only role >&2; exit 2' }] },
+    { matcher: 'Read', hooks: [{ type: 'command', command: `echo run >> "$CLAUDE_PROJECT_DIR/runs.txt"` }] },
+  ] } }));
+  BaseAgentProvider.setTrustChecker(() => ({ trusted: true, mode: 'bypass-all' }) as never);
+  const provider = new TestProvider();
+  const native = (toolName: string) => (provider as unknown as {
+    projectPreToolUseDenial: (r: unknown) => Promise<string | null>;
+  }).projectPreToolUseDenial({ nimbalystSessionId: 's', workspacePath: workspace, toolName, toolInput: { file_path: 'a.ts' } });
+  const runs = () => readFileSync(join(workspace, 'runs.txt'), 'utf8').trim().split('\n').length;
+
+  expect(await native('Write')).toBe('read-only role');
+  expect(await native('Read')).toBeNull();
+  expect(await provider.permission('Read')).toEqual({ decision: 'allow', scope: 'once' });
+  expect(runs()).toBe(1);
+  expect(await provider.permission('Read')).toEqual({ decision: 'allow', scope: 'once' });
+  expect(runs()).toBe(2);
+});
+
 it('runs PostToolUse once per call when its result arrives, under the tool name the CLI reports', async () => {
   const provider = new TestProvider();
   const calls = new Map<string, TurnToolCall>();

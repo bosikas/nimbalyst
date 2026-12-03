@@ -57,6 +57,9 @@ import {
   type TurnToolCall,
 } from './antigravityProjectHooks';
 
+/** How long a native hook clearance waits for the same call's ACP approval request. */
+const HOOK_CLEARANCE_MS = 2 * 60 * 1000;
+
 export interface HeadlessCliEnvironmentLoaders {
   mcpConfigLoader: ((workspacePath?: string) => Promise<Record<string, MCPServerConfig>>) | null;
   shellEnvironmentLoader: (() => Record<string, string> | null) | null;
@@ -124,6 +127,8 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   private readonly hookStartedSessions = new Set<string>();
   /** Tool calls whose PostToolUse hooks ran (ids are unique per CLI session). */
   private readonly hookPostedCalls = new Set<string>();
+  /** Calls the native PreToolUse hook already cleared, by call key, with the time cleared. */
+  private readonly hookClearedCalls = new Map<string, number>();
   protected readonly mcpConfigService: McpConfigService;
 
   private _initData: {
@@ -693,13 +698,54 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
       : { session_id: sessionId, tool_name: name, tool_input: input, tool_response: result }, name);
   }
 
+  private static hookCallKey(sessionId: string | undefined, toolName: string, toolInput: unknown): string {
+    return `${sessionId ?? ''}\n${toolName}\n${safeJSONSerialize(toolInput ?? {})}`;
+  }
+
+  /**
+   * The project PreToolUse hooks' denial for a call the CLI checks natively
+   * before it runs. The CLI gives the reason to the model, which can retry in
+   * the same turn. A cleared call skips the hooks once at its ACP approval.
+   */
+  protected async projectPreToolUseDenial(request: {
+    nimbalystSessionId?: string;
+    workspacePath: string;
+    toolName: string;
+    toolInput: Record<string, unknown>;
+  }): Promise<string | null> {
+    if (!this.descriptor.runsProjectHooks || !request.workspacePath) return null;
+    const denial = (await runProjectHooks(request.workspacePath, 'PreToolUse', {
+      session_id: request.nimbalystSessionId,
+      tool_name: request.toolName,
+      tool_input: request.toolInput,
+    }, request.toolName)).block;
+    if (!denial) {
+      const now = Date.now();
+      for (const [key, at] of this.hookClearedCalls) {
+        if (now - at > HOOK_CLEARANCE_MS) this.hookClearedCalls.delete(key);
+      }
+      this.hookClearedCalls.set(
+        HeadlessCliAgentProvider.hookCallKey(request.nimbalystSessionId, request.toolName, request.toolInput), now,
+      );
+    }
+    return denial;
+  }
+
+  private takeHookClearance(request: GrokACPPermissionRequest): boolean {
+    const key = HeadlessCliAgentProvider.hookCallKey(request.nimbalystSessionId, request.toolName, request.toolInput);
+    const at = this.hookClearedCalls.get(key);
+    this.hookClearedCalls.delete(key);
+    return at !== undefined && Date.now() - at <= HOOK_CLEARANCE_MS;
+  }
+
   protected async handleProtocolPermissionRequest(
     request: GrokACPPermissionRequest,
   ): Promise<GrokACPPermissionDecision> {
     const permissionsPath = request.permissionsPath || request.workspacePath;
     // Project PreToolUse hooks (shell guards, AWM role limits) run before any
-    // trust shortcut, so an allow-all workspace still gets them.
-    if (this.descriptor.runsProjectHooks && request.workspacePath) {
+    // trust shortcut, so an allow-all workspace still gets them. A call the
+    // native hook just cleared with the same input is not checked twice.
+    if (this.descriptor.runsProjectHooks && request.workspacePath && !this.takeHookClearance(request)) {
       const denial = (await runProjectHooks(request.workspacePath, 'PreToolUse', {
         session_id: request.nimbalystSessionId,
         tool_name: request.toolName,

@@ -12,7 +12,7 @@ import type { MCPServerConfig, ProtocolEvent } from '../ProtocolInterface';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
 import { AntigravityACPProvider } from '../../providers/AntigravityACPProvider';
 import type { AcpFormElicitationHandler } from '../GrokACPProtocol';
-import { prepareAntigravityManagedHome } from '../headless/antigravityProfileFiles';
+import { prepareAntigravityManagedHome, writeAntigravityApprovalHook } from '../headless/antigravityProfileFiles';
 import { readAntigravityClaudeAgents, writeAntigravityClaudeAgents } from '../headless/antigravityClaudeAgents';
 
 const fixture = fileURLToPath(new URL('./fixtures/mockAntigravityAcpAgent.mjs', import.meta.url));
@@ -124,6 +124,59 @@ describe('Google Antigravity CLI ACP', () => {
     }));
   });
 
+  it('gives a project hook denial to the model through the native hook and asks approval otherwise', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'antigravity-native-hook-'));
+    try {
+      await writeAntigravityApprovalHook(join(root, 'hooks.json'));
+      const hookConfig = JSON.parse(await readFile(join(root, 'hooks.json'), 'utf8'));
+      expect(hookConfig['nimbalyst-project-permissions'].PreToolUse[0].hooks[0]).toMatchObject({ timeout: 120 });
+      const script = join(root, 'nimbalyst-project-hooks.cjs');
+      const run = async (reason: string | null) => {
+        const onPreToolUse = vi.fn(async () => reason);
+        const permission = vi.fn(async () => ({ decision: 'allow', scope: 'once' } as const));
+        const protocol = new AntigravityACPProtocol({
+          command: process.execPath, args: [fixture, `native-hook=${script}`], onPermissionRequest: permission, onPreToolUse,
+        });
+        protocols.push(protocol);
+        const session = await protocol.createSession(options);
+        const events = await Array.fromAsync(protocol.sendMessage(session, { content: 'run fixture shell' }));
+        return { events, onPreToolUse, permission };
+      };
+
+      const denied = await run('Context budget: pipe rg through a bounded preview.');
+      expect(denied.onPreToolUse).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        toolName: 'Bash', toolInput: expect.objectContaining({ command: 'printf fixture' }),
+      }));
+      expect(denied.permission).not.toHaveBeenCalled();
+      expect(JSON.stringify(denied.events)).toContain('denied by pre-tool hook: Context budget: pipe rg through a bounded preview.');
+      expect(denied.events).toContainEqual(expect.objectContaining({ type: 'text', content: 'continued after deny' }));
+
+      const allowed = await run(null);
+      expect(allowed.onPreToolUse).toHaveBeenCalledOnce();
+      expect(allowed.permission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolName: 'Bash' }));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to the approval request when the native hook cannot reach the session', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'antigravity-native-hook-'));
+    try {
+      await writeAntigravityApprovalHook(join(root, 'hooks.json'));
+      const script = join(root, 'nimbalyst-project-hooks.cjs');
+      const input = JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'ls' } } });
+      for (const socket of [undefined, join(root, 'missing.sock')]) {
+        const result = spawnSync(process.execPath, [script], {
+          input, encoding: 'utf8', env: { ...process.env, NIMBALYST_AGY_HOOK_SOCKET: socket },
+        });
+        expect(result.status).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({ decision: 'force_ask' });
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('uses the same MCP tool name for permission checks and report receipts', async () => {
     const { protocol, permission } = createProtocol();
     const session = await protocol.createSession({
@@ -161,7 +214,7 @@ describe('Google Antigravity CLI ACP', () => {
 
       expect(await realpath(join(managed, 'antigravity-cli'))).toBe(await realpath(join(source, 'antigravity-cli')));
       expect(await readFile(join(source, 'config', 'hooks.json'), 'utf8')).toBe('{"custom":{"Stop":[]}}');
-      expect(await readFile(hook!, 'utf8')).toContain('force_ask');
+      expect(await readFile(hook!, 'utf8')).toContain('nimbalyst-project-hooks.cjs');
       expect(JSON.parse(await readFile(hook!, 'utf8'))).toMatchObject({ custom: { Stop: [] } });
       await expect(readFile(join(managed, 'config', 'mcp_config.json'))).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(readFile(join(managed, 'config', 'plugins', 'custom', 'mcp_config.json'))).rejects.toMatchObject({ code: 'ENOENT' });

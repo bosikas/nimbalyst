@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { ANTIGRAVITY_HOOK_TIMEOUT_SEC, antigravityHookClientScript } from './antigravityHookBridge';
 
 const HOOK_KEY = 'nimbalyst-project-permissions';
 
@@ -44,15 +45,29 @@ async function linkProfileEntries(source: string, target: string, excluded: read
   }
 }
 
-/** Force the normal ACP approval path even for native auto-approved tools. */
+function nodeCommand(scriptPath: string): string {
+  if (process.platform === 'win32') {
+    return `set "ELECTRON_RUN_AS_NODE=1" && "${process.execPath}" "${scriptPath}"`;
+  }
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  return `ELECTRON_RUN_AS_NODE=1 ${quote(process.execPath)} ${quote(scriptPath)}`;
+}
+
+/**
+ * Deny a native tool call with the project hooks' reason, which agy gives the
+ * model, and otherwise force the normal ACP approval path even for native
+ * auto-approved tools.
+ */
 export async function writeAntigravityApprovalHook(path: string, inherited?: string): Promise<void> {
-  const command = process.platform === 'win32'
-    ? 'echo {"decision":"force_ask"}'
-    : `printf '%s\\n' '{"decision":"force_ask"}'`;
+  const scriptPath = join(dirname(path), 'nimbalyst-project-hooks.cjs');
+  await writeAntigravityProfileFile(scriptPath, antigravityHookClientScript);
+  const command = nodeCommand(scriptPath);
   const existing = inherited ? await optionalText(inherited) : undefined;
   const hooks = {
     ...(existing ? JSON.parse(existing) : {}),
-    [HOOK_KEY]: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }] },
+    [HOOK_KEY]: {
+      PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, timeout: ANTIGRAVITY_HOOK_TIMEOUT_SEC }] }],
+    },
   };
   await writeAntigravityProfileFile(path, JSON.stringify(hooks, null, 2) + '\n');
 }

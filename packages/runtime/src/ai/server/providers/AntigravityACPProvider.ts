@@ -129,6 +129,7 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
 
   protected readonly protocol = new AntigravityACPProtocol({
     onPermissionRequest: (request) => this.handleProtocolPermissionRequest(request),
+    onPreToolUse: (request) => this.projectPreToolUseDenial(request),
     onFormElicitation: AntigravityACPProvider.formElicitationHandler,
   });
 
