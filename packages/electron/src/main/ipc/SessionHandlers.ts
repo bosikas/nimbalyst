@@ -576,21 +576,17 @@ export async function registerSessionHandlers() {
         console.log('[SessionHandlers] sessions:create-child called with:', JSON.stringify(payload));
         try {
             const { parentSessionId, workspacePath, worktreeId, provider: rawProvider = 'claude-code', model: providedModel } = payload;
+            const { provider, model } = resolveSessionModelSelection(rawProvider as AIProviderType, providedModel);
             const remoteParent = await remoteSessions.get(parentSessionId, workspacePath);
             if (remoteParent) {
                 const host = remoteParent.metadata?.remoteHostDeviceId as string;
-                const sessionId = await remoteSessions.create(workspacePath, host, {parentSessionId, model: providedModel, worktree: !!worktreeId});
+                const sessionId = await remoteSessions.create(workspacePath, host, {parentSessionId, model: providedModel ? model : undefined, worktree: !!worktreeId});
                 return {success: true, sessionId, remoteHostDeviceId: host};
             }
 
             // Use crypto.randomUUID() instead of dynamic import to avoid bundling issues
             const sessionId = crypto.randomUUID();
             console.log(`[SessionHandlers] Creating child session ${sessionId} for parent ${parentSessionId}`);
-
-            const { provider, model } = resolveSessionModelSelection(
-                rawProvider as AIProviderType,
-                providedModel,
-            );
 
             // A child made under an extension-owned session stays owned by that
             // extension (never inheriting its directive), written at creation.

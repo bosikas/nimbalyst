@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { partitionUnansweredQuestions } from '@nimbalyst/runtime/ai/server/interactivePromptTools';
+import { LEGACY_GEMINI_PROVIDER } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { TranscriptMigrationRepository } from '@nimbalyst/runtime/storage/repositories/TranscriptMigrationRepository';
 import { database } from '../database/PGLiteDatabaseWorker';
@@ -22,9 +23,11 @@ const formResponseSchema = z.object({
 });
 
 export async function invokeBrowserSessionHistory(
-  workspacePath: string, channel: string, args: unknown[], defaultProvider: unknown,
+  workspacePath: string, channel: string, args: unknown[], defaultProvider: unknown, defaultModel?: string,
 ) {
   const [first, second, third] = args;
+  const provider = defaultProvider === LEGACY_GEMINI_PROVIDER ? 'claude-code' : defaultProvider;
+  const modelSelection = { provider, ...(defaultModel ? { model: defaultModel } : {}) };
   function invoke(command: BrowserPanelCommand, ...params: unknown[]) {
     const owner = findWindowByWorkspace(workspacePath);
     if (!owner || owner.isDestroyed()) throw new Error('Open this workspace on the Linux host to use its session controls');
@@ -116,12 +119,12 @@ export async function invokeBrowserSessionHistory(
       const id = randomUUID();
       return invoke(channel, {
         workspaceId: workspacePath,
-        session: { id, provider: defaultProvider, title: 'New Session' },
+        session: { id, ...modelSelection, title: 'New Session' },
         launchSource: 'session_history',
       });
     }
     case 'sessions:create-child':
-      return invoke(channel, { parentSessionId: await requireSession(first), workspacePath, provider: defaultProvider });
+      return invoke(channel, { parentSessionId: await requireSession(first), workspacePath, ...modelSelection });
     case 'sessions:update-title':
       if (typeof second !== 'string' || !second.trim() || second.length > 500) throw new Error('Invalid session title');
       return invoke(channel, await requireSession(first), second.trim());

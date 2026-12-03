@@ -52,6 +52,7 @@ import { findWindowByWorkspace, createWindow, isAppQuitting } from '../../window
 import {AnalyticsService} from "../analytics/AnalyticsService.ts";
 import {
   getAIProviderOverrides,
+  getDefaultAIModel,
   getDefaultEffortLevel,
   getDefaultThinkingMode,
   getWorkspaceRoots,
@@ -542,7 +543,9 @@ export class AIService {
         return sessions.map((session) => ({ ...session, processing: running.has(session.id) }));
       },
       invokeSessionHistory: (channel, args) =>
-        invokeBrowserSessionHistory(workspacePath, channel, args, this.getSettingsStore().get('defaultProvider', 'claude-code')),
+        invokeBrowserSessionHistory(
+          workspacePath, channel, args, this.getSettingsStore().get('defaultProvider', 'claude-code'), getDefaultAIModel(),
+        ),
       hasSession: async (id) => (await AISessionsRepository.get(id))?.workspacePath === workspacePath,
       getSession: async (id) => {
         const session = await AISessionsRepository.get(id);

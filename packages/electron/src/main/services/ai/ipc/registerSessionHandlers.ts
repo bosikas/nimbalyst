@@ -22,6 +22,7 @@ import { type AIServiceContext } from './AIServiceContext';
 import { ModelRegistry, ProviderFactory } from '@nimbalyst/runtime/ai/server';
 import { resolveEffortLevel, resolveThinkingMode } from '@nimbalyst/runtime/ai/server/effortLevels';
 import { type AIProviderType, type DocumentContext, type Message, type SessionType } from '@nimbalyst/runtime/ai/server/types';
+import { assertProviderCanRun } from '@nimbalyst/runtime/ai/server/providerRetirement';
 import * as fs from 'fs';
 import { remoteSessions } from '../remoteSessions';
 import { registerRemoteSessionHandlers } from './registerRemoteSessionHandlers';
@@ -53,6 +54,7 @@ export function registerSessionHandlers(ctx: AIServiceContext): void {
     worktreeId?: string,
     policy?: { generateSummary?: boolean; autoArchiveAfterMinutes?: number; instructionFile?: string; skipDefaultInstructions?: boolean }
   ) => {
+    assertProviderCanRun(provider, modelId);
     // TODO: Debug logging - uncomment if needed
     //   provider,
     //   modelId,

@@ -190,6 +190,15 @@ it('creates a child with the host defaults only for a parent in the connected wo
   }]);
 });
 
+it('uses the saved CLI model for browser sessions even when the old provider preference is stale', async () => {
+  await invokeBrowserSessionHistory('/workspace', 'sessions:create', [], 'antigravity-gemini-agent', 'antigravity-acp:default');
+  expect(mocks.invoke).toHaveBeenCalledWith('sessions:create', mocks.sender, [{
+    workspaceId: '/workspace',
+    session: { id: expect.any(String), provider: 'claude-code', model: 'antigravity-acp:default', title: 'New Session' },
+    launchSource: 'session_history',
+  }]);
+});
+
 it('forwards validated header tag and worktree pin changes only inside the workspace', async () => {
   mocks.getSession.mockResolvedValue({ workspacePath: '/workspace' });
   await expect(sessionHistory('sessions:update-session-metadata', ['local', { tags: [42] }]))
