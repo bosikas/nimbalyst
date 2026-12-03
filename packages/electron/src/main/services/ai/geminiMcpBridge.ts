@@ -32,7 +32,11 @@ interface SessionPool { key: string; connections: Map<string, Connection>; timer
 type Transport = SSEClientTransport | StdioClientTransport | StreamableHTTPClientTransport;
 
 /** The transport for one McpConfigService server entry, or null for an entry it cannot reach. */
-export function transportFor(config: Record<string, any>, env: () => Record<string, string>): Transport | null {
+export function transportFor(
+  config: Record<string, any>,
+  env: () => Record<string, string>,
+  workspacePath?: string,
+): Transport | null {
   if (typeof config.url === 'string' && config.url) {
     const headers = (config.headers ?? config.http_headers ?? {}) as Record<string, string>;
     const url = new URL(config.url);
@@ -46,7 +50,8 @@ export function transportFor(config: Record<string, any>, env: () => Record<stri
     command: config.command,
     args: Array.isArray(config.args) ? config.args.map(String) : [],
     env: { ...env(), ...(config.env ?? {}) },
-    cwd: typeof config.cwd === 'string' ? config.cwd : undefined,
+    // Workspace .mcp.json commands are relative to the workspace, as for the CLIs.
+    cwd: typeof config.cwd === 'string' ? config.cwd : workspacePath,
     stderr: 'ignore',
   });
 }
@@ -74,13 +79,13 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<
 export function createGeminiMcpBridge(deps: {
   env: () => Record<string, string>;
   log?: (message: string, error?: unknown) => void;
-  connect?: (name: string, config: Record<string, any>) => Promise<Client>;
+  connect?: (name: string, config: Record<string, any>, workspacePath?: string) => Promise<Client>;
 }): GeminiMcpBridge & { closeAll(): Promise<void> } {
   const pools = new Map<string, SessionPool>();
   const log = deps.log ?? (() => {});
 
-  const connect = deps.connect ?? (async (name: string, config: Record<string, any>) => {
-    const transport = transportFor(config, deps.env);
+  const connect = deps.connect ?? (async (name: string, config: Record<string, any>, workspacePath?: string) => {
+    const transport = transportFor(config, deps.env, workspacePath);
     if (!transport) throw new Error(`${name} has no command or URL`);
     const client = new Client({ name: 'nimbalyst-gemini', version: '1.0.0' });
     await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, `Connecting to ${name}`);
@@ -103,8 +108,8 @@ export function createGeminiMcpBridge(deps: {
   };
 
   return {
-    async tools(sessionId, servers) {
-      const key = JSON.stringify(servers);
+    async tools(sessionId, servers, workspacePath) {
+      const key = JSON.stringify([servers, workspacePath]);
       let pool = pools.get(sessionId);
       if (pool && pool.key !== key) {
         await close(pool);
@@ -115,7 +120,7 @@ export function createGeminiMcpBridge(deps: {
         pools.set(sessionId, pool);
         await Promise.all(Object.entries(servers).map(async ([name, config]) => {
           try {
-            const client = await connect(name, config as Record<string, any>);
+            const client = await connect(name, config as Record<string, any>, workspacePath);
             const listed = await withTimeout(client.listTools(), CONNECT_TIMEOUT_MS, `Listing ${name} tools`);
             const tools = listed.tools.map((tool): GeminiToolDefinition => ({
               type: 'function',

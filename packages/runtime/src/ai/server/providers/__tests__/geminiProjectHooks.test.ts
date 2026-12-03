@@ -151,7 +151,7 @@ describe('Gemini project hooks', () => {
     GeminiAntigravityProvider.configureMcp(null, null);
 
     expect(getServers).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'mcp-session', workspacePath: workspace }));
-    expect(bridge.tools).toHaveBeenCalledWith('mcp-session', servers);
+    expect(bridge.tools).toHaveBeenCalledWith('mcp-session', servers, workspace);
     // The host's read_file wins over an MCP tool with the same bare name.
     const prompt = JSON.stringify(getModelResponse.mock.calls[0]);
     expect(prompt).toContain('mcp__context-mode__ctx_search');

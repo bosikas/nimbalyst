@@ -115,7 +115,7 @@ export interface GeminiToolDefinition {
  */
 export interface GeminiMcpBridge {
   /** Connect (or reuse) the session's servers and list their tools. */
-  tools(sessionId: string, servers: Record<string, unknown>): Promise<GeminiToolDefinition[]>;
+  tools(sessionId: string, servers: Record<string, unknown>, workspacePath?: string): Promise<GeminiToolDefinition[]>;
   /** Call one `mcp__<server>__<tool>` tool; the result as model-visible text. */
   call(sessionId: string, name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }>;
 }
@@ -511,7 +511,7 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
         allowlist: (await this.sessionDirectives.selection(sessionId)).mcpServers,
       });
       const names = new Set(own.map((t) => t.function.name));
-      const mcp = (await bridge.tools(sessionId, servers))
+      const mcp = (await bridge.tools(sessionId, servers, state.workspacePath))
         .filter((t) => !names.has(t.function.name) && !names.has(t.function.name.split('__').slice(2).join('__')));
       return [...own, ...mcp];
     } catch (error) {

@@ -60,6 +60,9 @@ describe('Gemini MCP bridge', () => {
     expect(transportFor({ type: 'http', url: 'http://127.0.0.1:1/mcp' }, () => ({}))?.constructor.name).toBe('StreamableHTTPClientTransport');
     expect(transportFor({ type: 'sse', url: 'http://127.0.0.1:1/sse' }, () => ({}))?.constructor.name).toBe('SSEClientTransport');
     expect(transportFor({}, () => ({}))).toBeNull();
+    // A workspace .mcp.json command such as `python3 scripts/x.py` starts in the workspace.
+    const stdio = transportFor({ command: 'python3', args: ['scripts/x.py'] }, () => ({}), '/ws') as unknown as { _serverParams: { cwd?: string } };
+    expect(stdio._serverParams.cwd).toBe('/ws');
     expect(resultText({ content: [{ type: 'text', text: 'a' }, { type: 'image', data: '' }] })).toBe('a\n[image content omitted]');
     expect(resultText({ content: [], structuredContent: { n: 1 } })).toBe('{"n":1}');
   });
