@@ -372,7 +372,8 @@ export class OpenCodeProvider extends BaseAgentProvider {
         action: existingSessionId ? 'RESUME' : 'CREATE'
       });
 
-      const allMcpServers = await this.mcpConfigService.getMcpServersConfig({ sessionId, workspacePath: mcpConfigWorkspacePath });
+      // The allowlist also starts opt-in servers the role names (filterMcpServersByAllowlist).
+      const allMcpServers = await this.mcpConfigService.getMcpServersConfig({ sessionId, workspacePath: mcpConfigWorkspacePath, allowlist: mcpAllowlist });
       const mcpServers = filterMcpServersByAllowlist(allMcpServers, mcpAllowlist);
       const openCodeToolRules = openCodeSessionToolRules(Object.keys(allMcpServers), mcpAllowlist, readOnly === true);
       const env = OpenCodeProvider.buildOpenCodeEnvironment();
