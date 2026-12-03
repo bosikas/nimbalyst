@@ -2,8 +2,8 @@
  * Detects whether a headless CLI agent is not just installed but *usable*, and
  * caches the answer for the enablement gate.
  *
- * Why this exists: Grok Build and Cursor Agent are the only providers whose
- * default on/off state is decided by the machine rather than by a constant.
+ * Grok Build, Cursor Agent and the Antigravity integrations can default to on
+ * based on what's available on the machine.
  * The naive way to do that is to detect at first boot and write
  * `enabled: true` into settings. That is a trap — the user turns the provider
  * off, the next launch detects it again, and the app overrides them. The bug
@@ -14,7 +14,7 @@
  * user has never touched, and an explicit `enabled: false` still wins through
  * the `??`. There is no first-boot decision to get stuck on.
  *
- * "Usable" means installed AND logged in. Both CLIs are commonly present but
+ * "Usable" means installed AND logged in. CLIs are commonly present but
  * signed out, and enabling on mere presence puts an agent in the model picker
  * that fails on the user's first turn.
  *
@@ -25,9 +25,8 @@
  * way to ask is to spawn the ~120MB language server — too heavy for an
  * enablement gate that runs on every model-list read. So Gemini is detected on
  * presence, and a signed-out user gets one clear error on their first turn
- * instead (`GeminiAntigravityProvider.NOT_SIGNED_IN_MESSAGE`). Note this is
- * only marginally weaker than the CLI probes, which also match sign-out
- * negatively and answer "yes" to anything they do not recognize.
+ * instead (`GeminiAntigravityProvider.NOT_SIGNED_IN_MESSAGE`). Antigravity CLI
+ * supports a noninteractive ACP handshake, so its availability is verified.
  */
 
 import { execFile } from 'child_process';
@@ -36,8 +35,10 @@ import * as os from 'os';
 import * as path from 'path';
 import { AntigravityServerManager } from '@nimbalyst/runtime/ai/server/providers/geminiAntigravity/AntigravityServerManager';
 import { scrubProviderApiKeys } from '@nimbalyst/runtime/ai/server/providerApiKeyScrub';
+import { ANTIGRAVITY_EXECUTABLE, ANTIGRAVITY_INSTALL_PATHS } from '@nimbalyst/runtime/ai/server/protocols/AntigravityACPProtocol';
 
-export type HeadlessAgentId = 'grok-build' | 'cursor-agent' | 'antigravity-gemini-agent';
+type ProbeSpecAgentId = 'grok-build' | 'cursor-agent' | 'antigravity-gemini-agent';
+export type HeadlessAgentId = ProbeSpecAgentId | 'antigravity-acp';
 
 /**
  * A CLI on the user's PATH whose sign-in state can be asked for directly.
@@ -73,7 +74,7 @@ interface VendorAppProbeSpec {
 
 type AgentProbeSpec = CliProbeSpec | VendorAppProbeSpec;
 
-const PROBE_SPECS: Readonly<Record<HeadlessAgentId, AgentProbeSpec>> = Object.freeze({
+const PROBE_SPECS: Readonly<Record<ProbeSpecAgentId, AgentProbeSpec>> = Object.freeze({
   'grok-build': {
     kind: 'cli' as const,
     executableName: 'grok',
@@ -109,7 +110,7 @@ export interface HeadlessAgentAvailability {
  * facts into "available" is testable on its own.
  */
 export function decideAvailability(
-  agent: HeadlessAgentId,
+  agent: ProbeSpecAgentId,
   facts: { executablePath?: string; authOutput?: string; authFailed?: boolean },
 ): HeadlessAgentAvailability {
   if (!facts.executablePath) {
@@ -135,8 +136,8 @@ export function decideAvailability(
   };
 }
 
-function findExecutable(spec: AgentProbeSpec, pathValue: string | undefined): string | undefined {
-  if (spec.kind === 'vendor-app') {
+function findExecutable(spec: Pick<CliProbeSpec, 'executableName' | 'homeRelativeInstallPaths'> | VendorAppProbeSpec, pathValue: string | undefined): string | undefined {
+  if ('resolvePath' in spec) {
     try {
       const resolved = spec.resolvePath();
       return fs.existsSync(resolved) ? resolved : undefined;
@@ -193,6 +194,8 @@ const UNAVAILABLE: HeadlessAgentAvailability = Object.freeze({ installed: false,
 
 let cache: Partial<Record<HeadlessAgentId, HeadlessAgentAvailability>> = {};
 let inFlight: Promise<void> | null = null;
+let antigravityProbe: Promise<void> | undefined;
+let antigravityProbedAt = 0;
 let enhancedPathLoader: (() => string) | null = null;
 
 /**
@@ -212,22 +215,46 @@ export function setHeadlessAgentEnhancedPathLoader(loader: (() => string) | null
  * Cached answer for the synchronous enablement gate.
  *
  * Returns "unavailable" until the async probe has finished, so a provider
- * appears a beat after launch rather than blocking startup on two subprocess
- * spawns. `resolveProviderEnabled` is called on every model-list read, and it
- * cannot await.
+ * appears after the asynchronous startup probes. `resolveProviderEnabled`
+ * is synchronous and only reads the cached answer.
  */
 export function getCachedHeadlessAgentAvailability(agent: HeadlessAgentId): HeadlessAgentAvailability {
   return cache[agent] ?? UNAVAILABLE;
 }
 
 export function isHeadlessAgentAvailable(agent: string): boolean {
-  if (!(agent in PROBE_SPECS)) return false;
+  if (agent !== 'antigravity-acp' && !Object.hasOwn(PROBE_SPECS, agent)) return false;
   const availability = getCachedHeadlessAgentAvailability(agent as HeadlessAgentId);
   return availability.installed && availability.signedIn;
 }
 
+/** Probe independently so the default model does not wait on other CLIs. */
+export function ensureAntigravityAvailability(enhancedPath = safeLoadEnhancedPath(), force = false): Promise<void> {
+  if (antigravityProbe) return antigravityProbe;
+  if (!force && Date.now() - antigravityProbedAt < 30_000) return Promise.resolve();
+  antigravityProbe = (async () => {
+    const executablePath = findExecutable({
+      executableName: ANTIGRAVITY_EXECUTABLE,
+      homeRelativeInstallPaths: ANTIGRAVITY_INSTALL_PATHS,
+    }, enhancedPath ?? process.env.PATH);
+    if (!executablePath) {
+      cache['antigravity-acp'] = UNAVAILABLE;
+      return;
+    }
+    const { AntigravityACPProvider } = await import('@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider');
+    const signedIn = await AntigravityACPProvider.probeSubscription(executablePath, enhancedPath);
+    cache['antigravity-acp'] = { installed: true, signedIn, executablePath };
+  })().catch(() => {
+    cache['antigravity-acp'] = UNAVAILABLE;
+  }).finally(() => {
+    antigravityProbedAt = Date.now();
+    antigravityProbe = undefined;
+  });
+  return antigravityProbe;
+}
+
 /**
- * Probe both agents and populate the cache. Safe to call repeatedly; concurrent
+ * Probe the agents and populate the cache. Safe to call repeatedly; concurrent
  * calls share one run.
  */
 export function refreshHeadlessAgentAvailability(
@@ -236,12 +263,13 @@ export function refreshHeadlessAgentAvailability(
   if (inFlight) return inFlight;
 
   const enhancedPath = enhancedPathOverride ?? safeLoadEnhancedPath();
+  const antigravity = ensureAntigravityAvailability(enhancedPath);
 
   inFlight = (async () => {
     const env = scrubProviderApiKeys({ ...process.env, ...(enhancedPath ? { PATH: enhancedPath } : {}) });
     const next: Partial<Record<HeadlessAgentId, HeadlessAgentAvailability>> = {};
 
-    await Promise.all((Object.keys(PROBE_SPECS) as HeadlessAgentId[]).map(async (agent) => {
+    await Promise.all((Object.keys(PROBE_SPECS) as ProbeSpecAgentId[]).map(async (agent) => {
       const spec = PROBE_SPECS[agent];
       const executablePath = findExecutable(spec, enhancedPath || process.env.PATH);
       if (!executablePath) {
@@ -260,7 +288,8 @@ export function refreshHeadlessAgentAvailability(
       }
     }));
 
-    cache = next;
+    cache = { ...cache, ...next };
+    await antigravity;
   })().finally(() => {
     inFlight = null;
   });
@@ -281,5 +310,7 @@ export function __resetHeadlessAgentAvailabilityForTests(
 ): void {
   cache = seed ?? {};
   inFlight = null;
+  antigravityProbe = undefined;
+  antigravityProbedAt = 0;
   enhancedPathLoader = null;
 }

@@ -153,7 +153,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     update(sessionId, 'available_commands_update', {
-      availableCommands: [{ name: 'compact', description: 'Compact this conversation' }],
+      availableCommands: [
+        { name: 'compact', description: 'Compact this conversation' },
+        { name: 'antigravity-guide', description: 'Use the built-in guide' },
+      ],
     });
     update(sessionId, 'agent_thought_chunk', { content: { type: 'text', text: 'Thinking' } });
     update(sessionId, 'usage_update', { used: 37, size: 1048576 });

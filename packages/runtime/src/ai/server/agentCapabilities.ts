@@ -199,7 +199,7 @@ export const BUILTIN_AGENT_CAPABILITIES: Readonly<Record<AIProviderType, AgentCa
   },
   'antigravity-acp': {
     slashCommands: true,
-    skills: false,
+    skills: true,
     compaction: 'slash-command',
     contextReporting: 'token-counts',
   },

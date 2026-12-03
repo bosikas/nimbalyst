@@ -112,6 +112,8 @@ export function isToolPermissionProvider(
 export interface SlashCommandCatalogProvider {
   getSlashCommands?(): string[];
   getSkills?(): string[];
+  getSlashCommandDetails?(): Array<{ name: string; description: string }>;
+  getSkillDetails?(): Array<{ name: string; description: string }>;
 }
 
 export function readProviderWorkflowCatalog(

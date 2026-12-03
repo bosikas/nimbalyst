@@ -68,6 +68,18 @@ describe('AgentWorkflowService', () => {
     const rpc = 'antigravity-gemini-agent';
     expect((await service.listEntries({ provider: acp })).map(skill => skill.name).sort()).toEqual(['cli-only', 'review', 'shared']);
     expect((await service.listEntries({ provider: rpc })).map(skill => skill.name).sort()).toEqual(['review', 'shared']);
+    const catalog = await service.listEntries({
+      provider: acp,
+      nativeCommands: ['review', { name: 'compact', description: 'Free up context' }],
+      nativeSkills: [{ name: 'antigravity-guide', description: 'Open the native guide' }],
+    });
+    expect(catalog.filter(entry => entry.name === 'review')).toEqual([
+      expect.objectContaining({ kind: 'skill', source: 'project', content: 'Check the patch.' }),
+    ]);
+    expect(catalog).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'compact', kind: 'command', description: 'Free up context' }),
+      expect.objectContaining({ name: 'antigravity-guide', kind: 'skill', description: 'Open the native guide' }),
+    ]));
     for (const provider of [acp, rpc]) {
       await expect(service.expandGeminiSkillInvocation('/review patch 42', provider)).resolves.toContain('Check the patch.\n\nUser request:\npatch 42');
       await expect(service.expandGeminiSkillInvocation('/missing example', provider)).resolves.toBe('/missing example');

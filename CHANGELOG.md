@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workspaces can define a PR reviewer preset that starts a Codex review from just a diff and brief, with its own model, instructions, permissions and starting skills, kept separate from global and repository instructions.
 - Extensions can set an auto-archive interval for sessions they own at creation or once the work is finished.
 - Both Gemini integrations can browse workspace skills and use a saved instruction profile for each session.
+- When the Antigravity CLI is signed in, Nimbalyst can use it as the default agent. Antigravity CLI sessions list native workflows alongside workspace skills and can skip inherited workspace instructions.
 - Extensions can start their own sessions with a saved instruction profile, skip repository defaults, and start work in an existing workspace worktree.
 - Session headers and board cards link to the session coordinating their work, and final results can wake an idle coordinator.
 - Session scope summaries show the area of work and remaining steps, accept updates from the working agent with background fallback, and support search filters, per-session generation controls and recorded native usage when available

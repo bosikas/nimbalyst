@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { fileURLToPath } from 'node:url';
 import { spawn, type SpawnOptions } from 'node:child_process';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -95,6 +95,7 @@ describe('Google Antigravity CLI ACP', () => {
       toolName: 'Edit', toolInput: expect.objectContaining({ file_path: 'fixture.txt' }),
     }));
     expect(restarted.getSlashCommands()).toEqual(['compact']);
+    expect(restarted.getSkillDetails()).toEqual([{ name: 'antigravity-guide', description: 'Use the built-in guide' }]);
     await expect(restarted.resumeSession('missing', options)).rejects.toThrow('Unknown fixture session');
     await expect(restarted.resumeSession(original.id, { ...options, model: 'antigravity-acp:removed' }))
       .rejects.toThrow('did not offer model "removed"');
@@ -122,6 +123,38 @@ describe('Google Antigravity CLI ACP', () => {
     expect(events).toContainEqual(expect.objectContaining({
       type: 'complete', metadata: { stopReason: 'end_turn', contextCompacted: true },
     }));
+  });
+
+  it('uses the same isolated profile on native resume and leaves the workspace cwd intact', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'antigravity-profile-'));
+    const launch = vi.fn((_command: string, args: string[], spawnOptions: SpawnOptions) =>
+      spawn(process.execPath, [fixture, ...args], spawnOptions));
+    const freshProtocol = () => {
+      const protocol = new AntigravityACPProtocol({ spawnProcess: launch as unknown as typeof spawn });
+      protocols.push(protocol);
+      return protocol;
+    };
+    const workspacePath = await realpath(tmpdir());
+    const launchArgs = ['acp', '--gemini-dir', home, '--agent', 'nimbalyst-no-default-instructions'];
+    try {
+      const original = freshProtocol();
+      await original.setIsolatedProfileHome(home);
+      const file = await readFile(join(home, 'agents', 'nimbalyst-no-default-instructions.md'), 'utf8');
+      expect(file).toContain('inheritCustomizations: false');
+      expect(file).toContain('inheritMcp: true');
+      const session = await original.createSession({ workspacePath });
+      original.destroy();
+
+      const restarted = freshProtocol();
+      await restarted.setIsolatedProfileHome(home);
+      await expect(restarted.resumeSession(session.id, { workspacePath })).resolves.toMatchObject({ id: session.id });
+      expect(launch.mock.calls.map(([, args, options]) => [args, options.cwd])).toEqual([
+        [launchArgs, workspacePath], [launchArgs, workspacePath],
+      ]);
+      restarted.destroy();
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 
   it('sends local image bytes and document text with a subscription turn', async () => {

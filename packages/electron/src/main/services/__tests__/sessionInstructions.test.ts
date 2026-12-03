@@ -34,9 +34,10 @@ describe('session instruction selection at creation', () => {
     expect(snapshot.instructionSnapshot?.content).toBe('Review changes. Never implement fixes.');
   });
 
-  it('rejects ACP rule exclusion before trying to read the profile', async () => {
-    await expect(snapshotSessionInstructions({ instructionFile: 'missing.md', skipDefaultInstructions: true }, '/unused', 'antigravity-acp'))
-      .rejects.toThrow('Antigravity CLI cannot skip its default workspace rules');
+  it('accepts rule exclusion with a frozen profile for Antigravity ACP', async () => {
+    const dir = await fixture();
+    await expect(snapshotSessionInstructions({ instructionFile: 'reviewer.md', skipDefaultInstructions: true }, dir, 'antigravity-acp'))
+      .resolves.toMatchObject({ skipDefaultInstructions: true, instructionSnapshot: { content: 'Review changes. Never implement fixes.' } });
   });
 
   it('rejects unreadable files, directories, empty content and excessive UTF-8 bytes before creation', async () => {

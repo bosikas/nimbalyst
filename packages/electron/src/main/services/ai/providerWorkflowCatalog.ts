@@ -13,7 +13,7 @@
  * whether the catalog is read at all.
  */
 
-import type { AIProvider } from '@nimbalyst/runtime/ai/server/AIProvider';
+import type { AIProvider, SlashCommandCatalogProvider } from '@nimbalyst/runtime/ai/server/AIProvider';
 import { readProviderWorkflowCatalog } from '@nimbalyst/runtime/ai/server/AIProvider';
 import {
   agentCapabilitiesForProviderType,
@@ -23,6 +23,8 @@ import {
 export interface ProviderWorkflowCatalog {
   commands: string[];
   skills: string[];
+  commandDetails?: Array<{ name: string; description: string }>;
+  skillDetails?: Array<{ name: string; description: string }>;
   capabilities: AgentCapabilities;
 }
 
@@ -56,10 +58,15 @@ export function resolveProviderWorkflowCatalog(
   const catalog = instance
     ? readProviderWorkflowCatalog(instance)
     : deps.cachedCatalog?.() ?? { commands: [], skills: [] };
+  const detailed = instance as SlashCommandCatalogProvider | null;
+  const commandDetails = capabilities.slashCommands ? detailed?.getSlashCommandDetails?.() : undefined;
+  const skillDetails = capabilities.skills ? detailed?.getSkillDetails?.() : undefined;
 
   return {
     commands: capabilities.slashCommands ? catalog.commands : [],
     skills: capabilities.skills ? catalog.skills : [],
+    ...(commandDetails && { commandDetails }),
+    ...(skillDetails && { skillDetails }),
     capabilities,
   };
 }

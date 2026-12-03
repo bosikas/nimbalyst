@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { RequestError, type PromptResponse, type SessionConfigOption } from '@agentclientprotocol/sdk';
 import type { ProtocolEvent, ProtocolMessage, SessionOptions } from './ProtocolInterface';
 import { EFFORT_LEVELS, parseEffortLevel, selectSupportedEffortLevel } from '../effortLevels';
@@ -19,6 +22,19 @@ const ANTIGRAVITY_KEY_MESSAGE =
 
 const MODEL_PREFIX = `${ANTIGRAVITY_PROVIDER}:`;
 export const ANTIGRAVITY_DEFAULT_MODEL = `${MODEL_PREFIX}default`;
+const ISOLATED_AGENT = 'nimbalyst-no-default-instructions';
+// ACP advertises every invocable item through the same command notification.
+// These two entries are documented as built-in skills in Antigravity.
+const BUILTIN_SKILLS = new Set(['agy-customizations', 'antigravity-guide']);
+const ISOLATED_PROFILE = `---
+name: ${ISOLATED_AGENT}
+description: Nimbalyst session with default instructions disabled
+mainAgent: true
+subagent: false
+inheritMcp: true
+inheritCustomizations: false
+---
+`;
 
 function selectOption(config: SessionConfigOption[], category: 'model' | 'thought_level' | 'mode') {
   return config.find((option) =>
@@ -80,7 +96,8 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   private apiKey?: string;
   private useMcpWorker = false;
   private launchedMcpWorker?: boolean;
-  private slashCommands: string[] = [];
+  private isolatedProfileHome?: string;
+  private commands: Array<{ name: string; description: string }> = [];
 
   constructor(deps?: GrokACPProtocolDeps) {
     super({
@@ -91,7 +108,11 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
       launchFromWorkspace: true,
       resolveLaunch: (command, args) => {
         this.launchedMcpWorker = this.useMcpWorker;
-        return { command, args: this.useMcpWorker ? [...args, '--process-per-session'] : args };
+        return { command, args: [
+          ...args,
+          ...(this.useMcpWorker ? ['--process-per-session'] : []),
+          ...(this.isolatedProfileHome ? ['--gemini-dir', this.isolatedProfileHome, '--agent', ISOLATED_AGENT] : []),
+        ] };
       },
       supportsAttachments: true,
       supportsSseMcp: false,
@@ -110,7 +131,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
       formatError: (error) => formatAntigravityError(error, !!this.apiKey),
       onSessionUpdate: (update) => {
         if (update.sessionUpdate === 'available_commands_update') {
-          this.slashCommands = update.availableCommands.map(({ name }) => name);
+          this.commands = update.availableCommands.map(({ name, description }) => ({ name, description }));
         }
       },
       isCompactionPrompt: (message) => message.content.trim() === '/compact',
@@ -165,7 +186,45 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   }
 
   getSlashCommands(): string[] {
-    return [...this.slashCommands];
+    return this.getSlashCommandDetails().map(({ name }) => name);
+  }
+
+  getSlashCommandDetails(): Array<{ name: string; description: string }> {
+    const commands = this.commands.filter(({ name }) => !BUILTIN_SKILLS.has(name));
+    if (!commands.some(({ name }) => name === 'compact')) {
+      commands.push({ name: 'compact', description: 'Summarize earlier turns to free context' });
+    }
+    return commands;
+  }
+
+  getSkillDetails(): Array<{ name: string; description: string }> {
+    return this.commands.filter(({ name }) => BUILTIN_SKILLS.has(name));
+  }
+
+  async setIsolatedProfileHome(directory?: string): Promise<void> {
+    if (this.isolatedProfileHome === directory) return;
+    if (directory) {
+      // agy also stores resumable sessions under --gemini-dir. This directory
+      // belongs to the app profile and must survive a process restart.
+      const agents = join(directory, 'agents');
+      const file = join(agents, `${ISOLATED_AGENT}.md`);
+      const existing = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return undefined;
+      });
+      if (existing !== ISOLATED_PROFILE) {
+        await mkdir(agents, { recursive: true, mode: 0o700 });
+        const pending = join(agents, `${randomUUID()}.tmp`);
+        try {
+          await writeFile(pending, ISOLATED_PROFILE, { flag: 'wx', mode: 0o600 });
+          await rename(pending, file);
+        } finally {
+          await rm(pending, { force: true });
+        }
+      }
+    }
+    this.destroy();
+    this.isolatedProfileHome = directory;
   }
 
   override createSession(options: SessionOptions) {
@@ -197,6 +256,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   override destroy(): void {
     super.destroy();
     this.launchedMcpWorker = undefined;
+    this.commands = [];
   }
 
   setApiKey(apiKey: string | undefined): void {
@@ -207,9 +267,9 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
     }
   }
 
-  async discoverModels(workspacePath: string): Promise<AIModel[]> {
-    const connection = await this.getConnection(workspacePath);
+  async discoverModels(workspacePath: string, discoverEffortLevels = true): Promise<AIModel[]> {
     try {
+      const connection = await this.getConnection(workspacePath);
       const session = await connection.newSession({ cwd: workspacePath, mcpServers: [] });
       try {
         const config = session.configOptions ?? [];
@@ -218,15 +278,15 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
         if (modelOption?.type !== 'select' || !available.length) {
           throw new Error('Google Antigravity CLI returned no models. Check your account access and update the CLI.');
         }
-        const models = [model('default', 'Google Antigravity CLI (default)', config)];
+        const models = [model('default', 'Google Antigravity CLI (default)', discoverEffortLevels ? config : [])];
         for (const { value, name } of available) {
           if (value === 'default') continue;
-          const activeConfig = value === modelOption.currentValue
+          const activeConfig = !discoverEffortLevels || value === modelOption.currentValue
             ? config
             : (await connection.setSessionConfigOption({
               sessionId: session.sessionId, configId: modelOption.id, value,
             })).configOptions;
-          models.push(model(value, name, activeConfig));
+          models.push(model(value, name, discoverEffortLevels ? activeConfig : []));
         }
         return models;
       } finally {

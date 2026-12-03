@@ -11,7 +11,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFile } from 'child_process';
-import { decideAvailability, __resetHeadlessAgentAvailabilityForTests, refreshHeadlessAgentAvailability, getCachedHeadlessAgentAvailability } from '../headlessAgentAvailability';
+import { decideAvailability, __resetHeadlessAgentAvailabilityForTests, ensureAntigravityAvailability, refreshHeadlessAgentAvailability, getCachedHeadlessAgentAvailability } from '../headlessAgentAvailability';
+import { AntigravityACPProvider } from '@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider';
 import { resolveProviderEnabled } from '../modelEnablementFilter';
 
 vi.mock('child_process', async (importOriginal) => ({
@@ -19,6 +20,9 @@ vi.mock('child_process', async (importOriginal) => ({
 }));
 vi.mock('fs', async (importOriginal) => ({
   ...await importOriginal<typeof import('fs')>(), existsSync: vi.fn(() => true),
+}));
+vi.mock('@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider', () => ({
+  AntigravityACPProvider: { probeSubscription: vi.fn().mockResolvedValue(false) },
 }));
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); __resetHeadlessAgentAvailabilityForTests(); });
@@ -46,6 +50,19 @@ it.each([undefined, '/fixture/bin'])('does not mistake inherited API keys for CL
 });
 
 const EXE = '/Users/fixture/.local/bin/grok';
+
+it('coalesces subscription probes and enables Antigravity only after an authenticated handshake', async () => {
+  const probe = vi.mocked(AntigravityACPProvider.probeSubscription);
+  probe.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await Promise.all([ensureAntigravityAvailability('/fixture/bin'), ensureAntigravityAvailability('/fixture/bin')]);
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(getCachedHeadlessAgentAvailability('antigravity-acp')).toMatchObject({ installed: true, signedIn: false });
+  expect(resolveProviderEnabled('antigravity-acp', undefined)).toBe(false);
+
+  await ensureAntigravityAvailability('/fixture/bin', true);
+  expect(resolveProviderEnabled('antigravity-acp', undefined)).toBe(true);
+  expect(resolveProviderEnabled('antigravity-acp', { enabled: false })).toBe(false);
+});
 
 describe('decideAvailability', () => {
   it('treats a missing binary as unavailable', () => {

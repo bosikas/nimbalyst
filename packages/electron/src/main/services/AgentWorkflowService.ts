@@ -129,7 +129,7 @@ const CLAUDE_BUILTIN_COMMAND_DESCRIPTIONS: Record<string, string> = {
  * repository's template says.
  */
 function builtinCommandDescriptions(provider: string): Record<string, string> {
-  if (provider === 'opencode') return {};
+  if (provider === 'opencode' || provider === 'antigravity-acp') return {};
   return usesCodexStyleAgentWorkflows(provider)
     ? CODEX_BUILTIN_COMMAND_DESCRIPTIONS
     : CLAUDE_BUILTIN_COMMAND_DESCRIPTIONS;
@@ -577,18 +577,21 @@ export class AgentWorkflowService {
 
   async listEntries(options: AgentWorkflowQueryOptions = {}): Promise<AgentWorkflowEntry[]> {
     const provider = options.provider ?? 'claude-code';
+    let localEntries: AgentWorkflowEntry[];
     if (usesGeminiSkillWorkflows(provider)) {
-      return this.geminiSkillsCache.get(provider, () => this.listGeminiSkills(provider));
-    }
-    const snapshot = await this.getSnapshot();
-    const exportSettings = getAgentWorkflowExportSettings();
+      localEntries = await this.geminiSkillsCache.get(provider, () => this.listGeminiSkills(provider));
+    } else {
+      const snapshot = await this.getSnapshot();
+      const exportSettings = getAgentWorkflowExportSettings();
 
-    if (usesCodexStyleAgentWorkflows(provider) && exportSettings.codexEnabled) {
-      await this.ensureCodexExportsSynced(snapshot);
-    }
+      if (usesCodexStyleAgentWorkflows(provider) && exportSettings.codexEnabled) {
+        await this.ensureCodexExportsSynced(snapshot);
+      }
 
-    if (provider === 'claude-code' && exportSettings.claudeGeneratedExtensionWorkflowsEnabled) {
-      await this.ensureGeneratedClaudePluginsSynced(snapshot);
+      if (provider === 'claude-code' && exportSettings.claudeGeneratedExtensionWorkflowsEnabled) {
+        await this.ensureGeneratedClaudePluginsSynced(snapshot);
+      }
+      localEntries = this.buildDescriptorEntries(snapshot.descriptors, provider);
     }
 
     // #1213: descriptors first, because the dedupe below keeps the first entry
@@ -599,7 +602,7 @@ export class AgentWorkflowService {
     // source/kind. Native entries now only fill in names no file backs: genuine
     // builtins like /compact, and plugin skills we cannot see on disk.
     const providerEntries = [
-      ...this.buildDescriptorEntries(snapshot.descriptors, provider),
+      ...localEntries,
       ...this.buildProviderNativeEntries(provider, options.nativeCommands ?? [], options.nativeSkills ?? []),
     ];
 
@@ -1140,7 +1143,9 @@ export class AgentWorkflowService {
     nativeCommands: ProviderNativeWorkflowInput[],
     nativeSkills: ProviderNativeWorkflowInput[],
   ): AgentWorkflowEntry[] {
-    const nativeSkillProviderLabel = provider === 'opencode'
+    const nativeSkillProviderLabel = provider === 'antigravity-acp'
+      ? 'Antigravity'
+      : provider === 'opencode'
       ? 'OpenCode'
       : usesCodexStyleAgentWorkflows(provider)
         ? 'Codex'
@@ -1176,7 +1181,7 @@ export class AgentWorkflowService {
         id: `provider-native:skill:${native.name}`,
         name: native.name,
         description: native.description || `Invoke the ${native.name} ${nativeSkillProviderLabel} skill`,
-        source: native.source ?? 'plugin',
+        source: native.source ?? (provider === 'antigravity-acp' ? 'builtin' : 'plugin'),
         kind: 'skill',
         sourceType: 'provider-native',
         ...(native.template ? { content: native.template } : {}),

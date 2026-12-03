@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
   ANTIGRAVITY_AUTH_MESSAGE,
   ANTIGRAVITY_DEFAULT_MODEL,
@@ -15,16 +17,18 @@ import {
   type HeadlessCliEnvironmentLoaders,
 } from './HeadlessCliAgentProvider';
 
+type AntigravityLoaders = HeadlessCliEnvironmentLoaders & { isolatedProfileHome?: string };
+
 export class AntigravityACPProvider extends HeadlessCliAgentProvider {
   private static formElicitationHandler?: AcpFormElicitationHandler;
-  private static loaders: HeadlessCliEnvironmentLoaders = {
+  private static loaders: AntigravityLoaders = {
     mcpConfigLoader: null,
     shellEnvironmentLoader: null,
     enhancedPathLoader: null,
     executablePathLoader: null,
   };
 
-  static configureLoaders(loaders: HeadlessCliEnvironmentLoaders): void {
+  static configureLoaders(loaders: AntigravityLoaders): void {
     this.loaders = loaders;
   }
 
@@ -49,6 +53,22 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
 
   static async checkSetup(apiKey?: string, workspacePath?: string): Promise<void> {
     await this.getModels(apiKey, workspacePath);
+  }
+
+  static async probeSubscription(executable: string, enhancedPath?: string, timeoutMs = 5_000): Promise<boolean> {
+    const protocol = new AntigravityACPProtocol();
+    protocol.setExecutablePath(executable);
+    if (enhancedPath) protocol.setProcessEnv({ PATH: enhancedPath });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        protocol.discoverModels(homedir(), false).then(() => true, () => false),
+        new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      protocol.destroy();
+    }
   }
 
   protected readonly descriptor: HeadlessCliAgentDescriptor = {
@@ -80,7 +100,10 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     return AntigravityACPProvider.loaders;
   }
 
-  protected configureProtocol(executablePath: string, env: Record<string, string> | null): void {
+  protected async configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string): Promise<void> {
+    const { skipDefaultInstructions } = await this.sessionDirectives.selection(sessionId);
+    const profileHome = AntigravityACPProvider.loaders.isolatedProfileHome ?? join(homedir(), '.nimbalyst', 'antigravity-acp');
+    await this.protocol.setIsolatedProfileHome(skipDefaultInstructions ? profileHome : undefined);
     this.protocol.setExecutablePath(executablePath);
     this.protocol.setProcessEnv(env);
     this.protocol.setApiKey(this.config?.apiKey);
@@ -94,8 +117,20 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     return this.protocol.getSlashCommands();
   }
 
+  getSlashCommandDetails(): Array<{ name: string; description: string }> {
+    return this.protocol.getSlashCommandDetails();
+  }
+
+  getSkills(): string[] {
+    return this.getSkillDetails().map(({ name }) => name);
+  }
+
+  getSkillDetails(): Array<{ name: string; description: string }> {
+    return this.protocol.getSkillDetails();
+  }
+
   protected override isNativeSlashCommand(message: string): boolean {
-    const command = message.trim().match(/^\/([\w-]+)(?:\s|$)/)?.[1];
-    return command === 'compact' || (command !== undefined && this.getSlashCommands().includes(command));
+    const command = message.trim().match(/^\/([\w:.-]+)(?:\s|$)/)?.[1];
+    return command !== undefined && (this.getSlashCommands().includes(command) || this.getSkills().includes(command));
   }
 }

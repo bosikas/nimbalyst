@@ -32,6 +32,8 @@ import { omitModelsField } from '@nimbalyst/runtime/ai/server/utils/modelConfigU
 import { planWorkstreamStatePrune } from './workstreamStatePrune';
 import type { WorktreeDefaultBaseSetting } from '../services/worktreeBaseBranch';
 import type { OpenCodeModelCatalogCache } from '@nimbalyst/runtime/ai/server';
+import { ANTIGRAVITY_DEFAULT_MODEL } from '@nimbalyst/runtime/ai/server/protocols/AntigravityACPProtocol';
+import { isHeadlessAgentAvailable } from '../services/ai/headlessAgentAvailability';
 
 // Theme can be a built-in theme or an extension theme ID (format: "extensionId:themeId")
 export type AppTheme = 'dark' | 'light' | 'system' | 'auto' | 'crystal-dark' | string;
@@ -2147,8 +2149,21 @@ export function setDeveloperMode(enabled: boolean): void {
 }
 
 // Default AI Model Settings
+let aiModelPreferences: Store | undefined;
+
 export function getDefaultAIModel(): string | undefined {
-  return getAppStore().get('defaultAIModel');
+  const saved = getAppStore().get('defaultAIModel');
+  if (saved || !isHeadlessAgentAvailable('antigravity-acp')) return saved;
+
+  aiModelPreferences ??= new Store({ name: 'ai-settings' });
+  const config = aiModelPreferences.get('providerSettings.antigravity-acp') as {
+    enabled?: boolean;
+    hiddenModels?: string[];
+  } | undefined;
+  if (config?.enabled !== false && !config?.hiddenModels?.includes(ANTIGRAVITY_DEFAULT_MODEL)) {
+    return ANTIGRAVITY_DEFAULT_MODEL;
+  }
+  return undefined;
 }
 
 export function setDefaultAIModel(model: string): void {

@@ -49,6 +49,7 @@ import {
     setAgentWorkflowSourceSettings, setAgentWorkflowExportSettings,
 } from '../utils/store';
 import { getEnhancedPath } from '../services/shellEnvironment';
+import { ensureAntigravityAvailability } from '../services/ai/headlessAgentAvailability';
 import { logger } from '../utils/logger';
 import { getSettingsService, isSettingKey } from '../services/SettingsService';
 import { SessionNamingService } from '../services/SessionNamingService';
@@ -749,7 +750,10 @@ export function registerSettingsHandlers() {
     });
 
     // Default AI model settings
-    safeHandle('settings:get-default-ai-model', () => {
+    safeHandle('settings:get-default-ai-model', async () => {
+        const model = getDefaultAIModel();
+        if (model) return model;
+        await ensureAntigravityAvailability();
         return getDefaultAIModel();
     });
 

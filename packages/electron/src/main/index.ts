@@ -2216,6 +2216,7 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
         executablePathLoader: null,
     });
     AntigravityACPProvider.configureLoaders({
+        isolatedProfileHome: join(app.getPath('userData'), 'antigravity-acp'),
         mcpConfigLoader: (workspacePath) =>
             loadEnabledMcpServersFor(MCP_PROVIDER_IDS.ANTIGRAVITY_ACP, 'Antigravity CLI', workspacePath, {
                 nativeHttpSupported: true,

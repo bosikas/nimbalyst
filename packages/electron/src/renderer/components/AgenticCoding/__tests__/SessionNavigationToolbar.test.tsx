@@ -107,15 +107,15 @@ it('creates a review-style session with explicit policies without changing defau
   await waitFor(() => expect(props.onNew).toHaveBeenCalledWith({ generateSummary: false, autoArchiveAfterMinutes: 30, instructionFile: '', skipDefaultInstructions: false }));
 });
 
-it.each(['antigravity-acp', 'antigravity-gemini-agent'])('submits the Gemini profile without enabling rule exclusion for %s', async provider => {
+it.each([['antigravity-acp', true], ['antigravity-gemini-agent', false]] as const)('submits a Gemini profile and available rule controls for %s', async (provider, canSkip) => {
   const props = setup(provider);
   fireEvent.click(screen.getByRole('button', { name: 'Session options' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'New session with options…' }));
   fireEvent.change(screen.getByRole('textbox', { name: /Instruction file/ }), { target: { value: 'reviewer.md' } });
-  expect((screen.getByRole('checkbox', { name: 'Skip default instruction files' }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole('checkbox', { name: 'Skip default instruction files' }) as HTMLInputElement).disabled).toBe(!canSkip);
   fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
   await waitFor(() => expect(props.onNew).toHaveBeenCalledWith(expect.objectContaining({
     instructionFile: 'reviewer.md',
-    skipDefaultInstructions: false,
+    skipDefaultInstructions: canSkip,
   })));
 });

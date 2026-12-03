@@ -1093,21 +1093,25 @@ export const agentModeSettingsAtom = atom<AgentModeSettings>(defaultAgentModeSet
  * Debounce timer for agent mode settings persistence.
  */
 let agentModePersistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingAgentModeSettings: Partial<AgentModeSettings> = {};
 const AGENT_MODE_PERSIST_DEBOUNCE_MS = 500;
 
 /**
  * Persist agent mode settings to main process.
  */
-function scheduleAgentModePersist(settings: AgentModeSettings): void {
+function scheduleAgentModePersist(updates: Partial<AgentModeSettings>): void {
+  pendingAgentModeSettings = { ...pendingAgentModeSettings, ...updates };
   if (agentModePersistTimer) {
     clearTimeout(agentModePersistTimer);
   }
   agentModePersistTimer = setTimeout(async () => {
     agentModePersistTimer = null;
+    const settings = pendingAgentModeSettings;
+    pendingAgentModeSettings = {};
     if (typeof window !== 'undefined' && window.electronAPI) {
-      await window.electronAPI.invoke('settings:set-default-ai-model', settings.defaultModel);
-      await window.electronAPI.invoke('settings:set-default-effort-level', settings.defaultEffortLevel);
-      await window.electronAPI.invoke('settings:set-default-thinking-mode', settings.defaultThinkingMode);
+      if (settings.defaultModel !== undefined) await window.electronAPI.invoke('settings:set-default-ai-model', settings.defaultModel);
+      if (settings.defaultEffortLevel !== undefined) await window.electronAPI.invoke('settings:set-default-effort-level', settings.defaultEffortLevel);
+      if (settings.defaultThinkingMode !== undefined) await window.electronAPI.invoke('settings:set-default-thinking-mode', settings.defaultThinkingMode);
     }
   }, AGENT_MODE_PERSIST_DEBOUNCE_MS);
 }
@@ -1141,7 +1145,7 @@ export const setAgentModeSettingsAtom = atom(
     const current = get(agentModeSettingsAtom);
     const newSettings = { ...current, ...updates };
     set(agentModeSettingsAtom, newSettings);
-    scheduleAgentModePersist(newSettings);
+    scheduleAgentModePersist(updates);
   }
 );
 

@@ -9,6 +9,7 @@ import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AI
 import { safeSend } from '.././aiServiceUtils';
 import { claudeCliSessionSupportsPlugins } from '.././claudeCliLauncherSingleton';
 import { isModelEnabled, resolveProviderEnabled } from '.././modelEnablementFilter';
+import { ensureAntigravityAvailability } from '../headlessAgentAvailability';
 import { type AIServiceContext } from './AIServiceContext';
 import { ModelRegistry, ProviderFactory } from '@nimbalyst/runtime/ai/server';
 import { type AIProviderType } from '@nimbalyst/runtime/ai/server/types';
@@ -32,6 +33,7 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
       getWindowIdForWindow(BrowserWindow.fromWebContents(event.sender)),
     ) ?? undefined;
     const providerSettings = ctx.getNormalizedProviderSettings() as Record<AIProviderType, any>;
+    if (providerSettings['antigravity-acp']?.enabled === undefined) await ensureAntigravityAvailability();
     const apiKeys = getProviderCredentials().availableKeys();
 
     // Only fetch from providers that are enabled (skip LMStudio network call when disabled)
@@ -44,7 +46,7 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
     if (providerSettings['openai']?.enabled === true && !!apiKeys['openai']) enabledSet.add('openai');
     if (providerSettings['openai-codex']?.enabled === true) enabledSet.add('openai-codex');
     if (providerSettings['mistral-vibe']?.enabled === true) enabledSet.add('mistral-vibe');
-    if (providerSettings['antigravity-acp']?.enabled === true) enabledSet.add('antigravity-acp');
+    if (resolveProviderEnabled('antigravity-acp', providerSettings['antigravity-acp'])) enabledSet.add('antigravity-acp');
     if (providerSettings['opencode']?.enabled === true) enabledSet.add('opencode');
     // Without these the model picker stays empty for an enabled provider:
     // the catalog is only fetched for ids in this set. Both default to
@@ -137,8 +139,8 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
         : request.workspacePath;
       const workflows = await getAgentWorkflowService(workflowPath).listEntries({
         provider: resolvedProvider,
-        nativeCommands: nativeCatalog.commands,
-        nativeSkills: nativeCatalog.skills,
+        nativeCommands: nativeCatalog.commandDetails ?? nativeCatalog.commands,
+        nativeSkills: nativeCatalog.skillDetails ?? nativeCatalog.skills,
         excludePluginCommands,
       });
 
@@ -181,6 +183,7 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
     ) ?? undefined;
     const providerSettings = ctx.getNormalizedProviderSettings() as Record<AIProviderType, any>;
     const apiKeys = getProviderCredentials().availableKeys();
+    if (providerSettings['antigravity-acp']?.enabled === undefined) await ensureAntigravityAvailability();
     const claudeCodeSettings = providerSettings['claude-code'] || {};
 
     // console.log('[AIService] ai:getModels - claude-code settings:', {
@@ -244,7 +247,7 @@ export function registerModelHandlers(ctx: AIServiceContext): void {
         hiddenModels: providerSettings['mistral-vibe']?.hiddenModels
       },
       'antigravity-acp': {
-        enabled: providerSettings['antigravity-acp']?.enabled === true,
+        enabled: resolveProviderEnabled('antigravity-acp', providerSettings['antigravity-acp']),
         models: providerSettings['antigravity-acp']?.models,
         hiddenModels: providerSettings['antigravity-acp']?.hiddenModels,
       },
