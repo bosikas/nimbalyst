@@ -50,6 +50,7 @@ import {
   stopHookReasons,
   userPromptSubmit,
   withHookContext,
+  workspaceSkillIndex,
   type TurnToolCall,
 } from './geminiAntigravity/projectHooks';
 import type { McpConfigService } from '../services/McpConfigService';
@@ -292,6 +293,8 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
           context.push(...(await runProjectHooks(state.workspacePath, 'SessionStart', {
             session_id: sessionId, source: messages && messages.length > 0 ? 'resume' : 'startup',
           })).context);
+          const skills = await workspaceSkillIndex(state.workspacePath);
+          if (skills) context.push(skills);
         }
         const prompt = await userPromptSubmit(sessionId, state.workspacePath, message);
         if (prompt.block) {

@@ -53,6 +53,7 @@ import {
   stopHookReasons,
   userPromptSubmit,
   withHookContext,
+  workspaceSkillIndex,
   type TurnToolCall,
 } from './geminiAntigravity/projectHooks';
 
@@ -293,6 +294,8 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         context.push(...(await runProjectHooks(workspacePath, 'SessionStart', {
           session_id: sessionId, source: _messages && _messages.length > 0 ? 'resume' : 'startup',
         })).context);
+        const skills = await workspaceSkillIndex(workspacePath);
+        if (skills) context.push(skills);
       }
       const submitted = await userPromptSubmit(sessionId!, workspacePath, message);
       if (submitted.block) {

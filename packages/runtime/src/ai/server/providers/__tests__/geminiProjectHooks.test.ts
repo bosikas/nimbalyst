@@ -19,6 +19,7 @@ import {
   stopHookReasons,
   userPromptSubmit,
   withHookContext,
+  workspaceSkillIndex,
 } from '../geminiAntigravity/projectHooks';
 import { McpConfigService } from '../../services/McpConfigService';
 import type { StreamChunk } from '../../types';
@@ -201,5 +202,28 @@ describe('Gemini project hooks', () => {
     expect(getModelResponse).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(getModelResponse.mock.calls[2])).toContain('AWM: report this turn now.');
     expect(chunks.filter((c) => c.type === 'complete').map((c) => c.content)).toEqual(['Reported.']);
+  });
+});
+
+describe('workspace skill index (Gemini and Antigravity CLI)', () => {
+  it('lists each skill once, as the other CLIs read them', async () => {
+    const ws = mkdtempSync(join(tmpdir(), 'skills-'));
+    try {
+      for (const [folder, name, body] of [
+        ['.agents/skills', 'deliver', '---\nname: deliver\ndescription: "The delivery procedure."\n---\n# Deliver'],
+        ['.claude/skills', 'deliver', '---\nname: deliver\ndescription: duplicate\n---\n'],
+        ['.claude/skills', 'pr-review', '---\ndescription: Review a PR.\n---\n'],
+      ]) {
+        mkdirSync(join(ws, folder, name), { recursive: true });
+        writeFileSync(join(ws, folder, name, 'SKILL.md'), body);
+      }
+      const index = await workspaceSkillIndex(ws);
+      expect(index).toContain('- deliver: The delivery procedure. (.agents/skills/deliver/SKILL.md)');
+      expect(index).toContain('- pr-review: Review a PR. (.claude/skills/pr-review/SKILL.md)');
+      expect(index).not.toContain('duplicate');
+      expect(await workspaceSkillIndex(join(ws, 'none'))).toBeNull();
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
   });
 });

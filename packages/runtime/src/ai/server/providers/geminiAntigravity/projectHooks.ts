@@ -245,6 +245,50 @@ export async function postToolUseContext(
   return (await runProjectHooks(workspacePath, event, payload, call.tool_name)).context;
 }
 
+/** Folders the other CLIs read skills from, first match wins per skill name. */
+const SKILL_FOLDERS = ['.agents/skills', '.claude/skills'];
+const MAX_SKILL_DESCRIPTION = 600;
+
+/** `name` and `description` from a SKILL.md front matter. */
+export function skillFrontMatter(text: string): { name?: string; description?: string } {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const out: { name?: string; description?: string } = {};
+  for (const line of (match?.[1] ?? '').split(/\r?\n/)) {
+    const field = /^(name|description):\s*(.*)$/.exec(line);
+    if (field) out[field[1] as 'name' | 'description'] = field[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return out;
+}
+
+/**
+ * The workspace skills, listed as Claude Code, Codex, Vibe and OpenCode list
+ * them, for agents with no skill loader of their own (Gemini, Antigravity CLI).
+ * The model reads a skill's SKILL.md with its read tool; the role guard
+ * (PreToolUse on Read) keeps an AWM role to its own skills, as on the others.
+ */
+export async function workspaceSkillIndex(workspacePath: string): Promise<string | null> {
+  const skills = new Map<string, string>();
+  for (const folder of SKILL_FOLDERS) {
+    let names: string[] = [];
+    try { names = (await fs.readdir(path.join(workspacePath, folder))).sort(); } catch { continue; }
+    for (const dir of names) {
+      const file = path.join(folder, dir, 'SKILL.md');
+      let text: string;
+      try { text = await fs.readFile(path.join(workspacePath, file), 'utf8'); } catch { continue; }
+      const meta = skillFrontMatter(text);
+      const name = meta.name || dir;
+      if (skills.has(name)) continue;
+      const description = (meta.description ?? '').slice(0, MAX_SKILL_DESCRIPTION);
+      skills.set(name, `- ${name}: ${description} (${file})`);
+    }
+  }
+  if (skills.size === 0) return null;
+  return [
+    'Skills in this workspace. When a task matches one, read its SKILL.md with your read tool first and follow it:',
+    ...skills.values(),
+  ].join('\n');
+}
+
 /** SessionStart context for a new session. */
 export async function sessionStartContext(sessionId: string, workspacePath: string): Promise<string[]> {
   return (await runProjectHooks(workspacePath, 'SessionStart', { session_id: sessionId, source: 'startup' })).context;
