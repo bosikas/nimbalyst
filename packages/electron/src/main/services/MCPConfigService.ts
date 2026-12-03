@@ -81,6 +81,7 @@ export interface TrustGatedMcpLoaderOptions {
    * ungated fallback loader — the exact bypass the catch exists to prevent.
    */
   getTrustMode: () => 'ask' | 'allow-all' | 'bypass-all' | null | undefined;
+  remoteOptions?: McpRemoteRequirementOptions;
   log?: { info: (message: string) => void; warn: (message: string, error?: unknown) => void };
 }
 
@@ -114,12 +115,14 @@ export async function loadTrustGatedMcpServers({
   displayName,
   workspacePath,
   getTrustMode,
+  remoteOptions,
   log = logger.mcp,
 }: TrustGatedMcpLoaderOptions): Promise<Record<string, MCPServerConfig>> {
   try {
     const { mcpServers, repositoryProvided } = await service.getMergedConfigWithOrigins(workspacePath);
     const trustMode = getTrustMode();
     const repositoryAllowed = trustMode === 'allow-all' || trustMode === 'bypass-all';
+    const options = { useMcpRemoteForNativeOAuth: true, ...remoteOptions };
 
     const enabledServers: Record<string, MCPServerConfig> = {};
     for (const [name, config] of Object.entries(mcpServers)) {
@@ -134,16 +137,12 @@ export async function loadTrustGatedMcpServers({
         continue;
       }
       if (!isMCPServerEnabledForProvider(config, providerId)) continue;
-      const isAuthorized = await service.isOAuthAuthorized(config, {
-        useMcpRemoteForNativeOAuth: true,
-      });
+      const isAuthorized = await service.isOAuthAuthorized(config, options);
       if (!isAuthorized) {
         log.info(`[MCP] Skipping unauthorized OAuth server for ${displayName}: ${name}`);
         continue;
       }
-      enabledServers[name] = service.processServerConfigForRuntime(config, {
-        useMcpRemoteForNativeOAuth: true,
-      });
+      enabledServers[name] = service.processServerConfigForRuntime(config, options);
     }
     return enabledServers;
   } catch (error) {

@@ -145,6 +145,10 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   /** Point the protocol adapter at the resolved executable and environment. */
   protected abstract configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string): void | Promise<void>;
 
+  protected isNativeSlashCommand(_message: string): boolean {
+    return false;
+  }
+
   constructor(loaders: HeadlessCliEnvironmentLoaders, unifiedMcpTransport?: 'http') {
     super();
     this.mcpConfigService = getMcpConfigService({
@@ -304,6 +308,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
       }
       prompt = withHookContext(prompt, [...context, ...submitted.context]);
     }
+    if (this.isNativeSlashCommand(message)) prompt = message.trim();
 
     if (sessionId) {
       const metadataToLog: Record<string, unknown> = this.withPromptProvenanceMetadata(documentContext);

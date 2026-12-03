@@ -33,6 +33,12 @@ const http = (extra: Partial<MCPServerConfig> = {}): MCPServerConfig =>
   ({ type: 'http', url: 'https://api.example.com/mcp', ...extra }) as MCPServerConfig;
 
 describe('requiresMcpRemote', () => {
+  it('bridges legacy SSE for an HTTP-only CLI even without OAuth', () => {
+    const config = { type: 'sse', url: 'https://test.example/sse' } as const;
+    expect(requiresMcpRemote(config, { nativeHttpSupported: true, nativeSseSupported: false })).toBe(true);
+    expect(requiresMcpRemote(config, { nativeHttpSupported: true })).toBe(false);
+  });
+
   it('does NOT require the wrapper for a static-header server on a native-HTTP CLI', () => {
     // The whole bug: a server authenticating with a plain bearer header needs no
     // OAuth, so mcp-remote buys nothing and costs a process tree plus a token

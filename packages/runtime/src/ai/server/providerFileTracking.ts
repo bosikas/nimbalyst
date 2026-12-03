@@ -189,7 +189,9 @@ export const PROVIDER_EDIT_TOOL_NAMES: Readonly<Record<AIProviderType, readonly 
     // inside its write path, which is strictly better and would collide with a
     // tag written from here for the same toolUseId.
     'antigravity-gemini-agent': Object.freeze([]),
-    'antigravity-acp': Object.freeze([]),
+    // agy reports the native edit kind and path before the write, plus a
+    // fragment diff on completion. Keep the watcher for shell-driven edits.
+    'antigravity-acp': Object.freeze(['Edit']),
   });
 
 /**

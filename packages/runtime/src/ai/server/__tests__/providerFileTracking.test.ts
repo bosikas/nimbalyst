@@ -43,6 +43,8 @@ describe('providerFileTracking', () => {
     expect(isProviderEditTool('openai-codex-acp', 'create')).toBe(false);
     expect(isProviderEditTool('openai-codex-acp', 'ApplyPatch')).toBe(true);
     expect(isProviderEditTool('opencode', 'ApplyPatch')).toBe(false);
+    expect(isProviderEditTool('antigravity-acp', 'Edit')).toBe(true);
+    expect(isProviderEditTool('antigravity-acp', 'Read')).toBe(false);
   });
 
   it('fails closed for providers and tools it does not know', () => {

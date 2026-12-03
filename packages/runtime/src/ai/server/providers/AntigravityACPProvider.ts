@@ -33,7 +33,6 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
   }
 
   static async getModels(apiKey?: string, workspacePath = process.cwd()): Promise<AIModel[]> {
-    if (!apiKey?.trim()) return [];
     const provider = new AntigravityACPProvider();
     const executable = provider.resolveExecutable();
     if (!executable) throw new Error(ANTIGRAVITY_INSTALL_MESSAGE);
@@ -49,16 +48,13 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
   }
 
   static async checkSetup(apiKey?: string, workspacePath?: string): Promise<void> {
-    const provider = new AntigravityACPProvider();
-    if (!provider.resolveExecutable()) throw new Error(ANTIGRAVITY_INSTALL_MESSAGE);
-    if (!apiKey?.trim()) throw new Error(ANTIGRAVITY_AUTH_MESSAGE);
     await this.getModels(apiKey, workspacePath);
   }
 
   protected readonly descriptor: HeadlessCliAgentDescriptor = {
     providerName: ANTIGRAVITY_PROVIDER,
     displayName: 'Google Antigravity CLI',
-    description: 'Google Antigravity CLI over ACP with Gemini API key authentication',
+    description: 'Google Antigravity CLI over ACP with Google account sign-in',
     executableName: ANTIGRAVITY_EXECUTABLE,
     homeRelativeInstallPaths: ANTIGRAVITY_INSTALL_PATHS,
     notInstalledMessage: ANTIGRAVITY_INSTALL_MESSAGE,
@@ -77,7 +73,7 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
   });
 
   constructor() {
-    super(AntigravityACPProvider.loaders);
+    super(AntigravityACPProvider.loaders, 'http');
   }
 
   protected getLoaders(): HeadlessCliEnvironmentLoaders {
@@ -92,5 +88,14 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
 
   protected getDefaultModelId(): string {
     return ANTIGRAVITY_DEFAULT_MODEL;
+  }
+
+  getSlashCommands(): string[] {
+    return this.protocol.getSlashCommands();
+  }
+
+  protected override isNativeSlashCommand(message: string): boolean {
+    const command = message.trim().match(/^\/([\w-]+)(?:\s|$)/)?.[1];
+    return command === 'compact' || (command !== undefined && this.getSlashCommands().includes(command));
   }
 }

@@ -38,6 +38,7 @@ import {
 import { mapCursorRecord } from '../../protocols/headless/CursorAgentRecordMapper';
 
 import { mapVibeSessionUpdate } from '../../protocols/headless/MistralVibeRecordMapper';
+import { mapAntigravitySessionUpdate } from '../../protocols/headless/AntigravityRecordMapper';
 
 export type HeadlessAgentKind = 'grok-build' | 'cursor-agent' | 'mistral-vibe' | 'antigravity-acp';
 
@@ -151,7 +152,7 @@ export class HeadlessAgentRawParser implements IRawMessageParser {
       if (update) {
         const events = this.kind === 'mistral-vibe'
           ? mapVibeSessionUpdate(update)
-          : mapGrokAcpSessionUpdate(update, '');
+          : mapAntigravitySessionUpdate(update, '');
         return events.flatMap((event): CanonicalEventDescriptor[] => {
           if (event.type === 'text' && event.content && msg.metadata?.streamedAssistantText) {
             return [{ type: 'assistant_message', text: event.content, streamChunk: true, createdAt: msg.createdAt }];

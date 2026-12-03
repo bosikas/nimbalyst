@@ -50,6 +50,8 @@ export interface McpRemoteRequirementOptions {
    * Defaults to false so an unknown caller keeps the existing behaviour.
    */
   nativeHttpSupported?: boolean;
+  /** False when a CLI needs the gateway for legacy SSE servers. */
+  nativeSseSupported?: boolean;
   /**
    * Whether Nimbalyst holds a usable OAuth credential for this server
    * (including one imported once from mcp-remote's `~/.mcp-auth`).
@@ -69,7 +71,7 @@ export interface McpRemoteRequirementOptions {
  * True when the server must be routed through Nimbalyst's gateway.
  *
  * `http` servers are bridged when Nimbalyst holds their OAuth or the CLI does
- * not speak HTTP. `sse` is bridged only for callers that cannot run its OAuth.
+ * not speak HTTP. `sse` is also bridged for callers that lack the transport.
  * A stdio entry is bridged only when it is an `npx mcp-remote <url>` command
  * made entirely of options the gateway reproduces (`isBridgeableMcpRemoteCommand`);
  * that replaces the third-party helper and its system Node dependency with the
@@ -82,9 +84,7 @@ export function requiresMcpRemote(
   const declaresOAuth = config.oauth !== undefined && config.oauth !== null;
 
   if (config.type === 'sse') {
-    // sse is already a remote transport the CLIs speak. Only a caller that
-    // cannot run the server's OAuth itself needs Nimbalyst to hold it.
-    return Boolean(options.useMcpRemoteForNativeOAuth && declaresOAuth);
+    return options.nativeSseSupported === false || Boolean(options.useMcpRemoteForNativeOAuth && declaresOAuth);
   }
 
   if (config.type !== 'http') {

@@ -2015,6 +2015,7 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
         providerId: MCPProviderId,
         displayName: string,
         workspacePath?: string,
+        remoteOptions?: Parameters<typeof loadTrustGatedMcpServers>[0]['remoteOptions'],
     ): Promise<Record<string, any>> => {
         if (!mcpConfigService) {
             // Never throw from here: the runtime's config service treats a
@@ -2033,6 +2034,7 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
             providerId,
             displayName,
             workspacePath,
+            remoteOptions,
             getTrustMode: () =>
                 workspacePath ? getPermissionService().getPermissionMode(workspacePath) : null,
         });
@@ -2215,7 +2217,10 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
     });
     AntigravityACPProvider.configureLoaders({
         mcpConfigLoader: (workspacePath) =>
-            loadEnabledMcpServersFor(MCP_PROVIDER_IDS.ANTIGRAVITY_ACP, 'Antigravity CLI', workspacePath),
+            loadEnabledMcpServersFor(MCP_PROVIDER_IDS.ANTIGRAVITY_ACP, 'Antigravity CLI', workspacePath, {
+                nativeHttpSupported: true,
+                nativeSseSupported: false,
+            }),
         shellEnvironmentLoader: () => getShellEnvironment(),
         enhancedPathLoader: () => getEnhancedPath(),
         executablePathLoader: null,

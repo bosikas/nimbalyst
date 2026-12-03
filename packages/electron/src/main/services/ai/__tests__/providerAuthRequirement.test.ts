@@ -20,7 +20,7 @@ describe('resolveProviderAuthRequirement', () => {
   });
 
   it('does not require a host API key for CLI-login agents', () => {
-    for (const provider of ['grok-build', 'cursor-agent', 'antigravity-gemini-agent'] as const) {
+    for (const provider of ['openai-codex-acp', 'claude-code', 'copilot-cli', 'mistral-vibe', 'grok-build', 'cursor-agent', 'antigravity-acp', 'antigravity-gemini-agent'] as const) {
       expect(resolveProviderAuthRequirement(provider)?.requiresApiKey).toBe(false);
     }
   });

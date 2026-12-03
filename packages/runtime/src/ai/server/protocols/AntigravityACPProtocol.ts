@@ -1,9 +1,9 @@
-import { RequestError, type SessionConfigOption } from '@agentclientprotocol/sdk';
+import { RequestError, type PromptResponse, type SessionConfigOption } from '@agentclientprotocol/sdk';
+import type { ProtocolEvent, ProtocolMessage, SessionOptions } from './ProtocolInterface';
 import { EFFORT_LEVELS, parseEffortLevel, selectSupportedEffortLevel } from '../effortLevels';
 import type { AIModel } from '../types';
 import { AcpStdioAgentProtocol, type GrokACPProtocolDeps } from './GrokACPProtocol';
-import { mapGrokAcpSessionUpdate } from './headless/GrokBuildRecordMapper';
-import { readVibeUsage } from './headless/MistralVibeRecordMapper';
+import { mapAntigravitySessionUpdate, normalizeAntigravityToolInput } from './headless/AntigravityRecordMapper';
 
 export const ANTIGRAVITY_PROVIDER = 'antigravity-acp';
 export const ANTIGRAVITY_EXECUTABLE = process.platform === 'win32' ? 'agy.exe' : 'agy';
@@ -13,7 +13,9 @@ export const ANTIGRAVITY_INSTALL_PATHS = process.platform === 'win32'
 export const ANTIGRAVITY_INSTALL_MESSAGE =
   'Install the Google Antigravity CLI, then verify it with `agy --version` and `agy acp --help`.';
 export const ANTIGRAVITY_AUTH_MESSAGE =
-  'Save a Gemini API key in Antigravity CLI settings in Marilyst. In the CLI settings.json, set modelProvider to gemini.';
+  'Google Antigravity CLI is not signed in. Run `agy acp --login` in a terminal, sign in with Google, then try again.';
+const ANTIGRAVITY_KEY_MESSAGE =
+  'Google Antigravity CLI rejected the configured Gemini API key. Update it in Settings or clear it to use your Google sign-in.';
 
 const MODEL_PREFIX = `${ANTIGRAVITY_PROVIDER}:`;
 export const ANTIGRAVITY_DEFAULT_MODEL = `${MODEL_PREFIX}default`;
@@ -52,46 +54,79 @@ function model(id: string, name: string, config: SessionConfigOption[]): AIModel
   };
 }
 
+function formatAntigravityError(error: unknown, usesApiKey: boolean): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if ((error instanceof RequestError && error.code === -32000)
+    || /authentication required|not authenticated|not logged in|not signed in|unauthenticated|unauthorized|invalid api key/i.test(message)) {
+    return usesApiKey ? ANTIGRAVITY_KEY_MESSAGE : ANTIGRAVITY_AUTH_MESSAGE;
+  }
+  if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return ANTIGRAVITY_INSTALL_MESSAGE;
+  return message;
+}
+
+function readAntigravityUsage({ usage }: PromptResponse): ProtocolEvent['usage'] {
+  if (!usage) return undefined;
+  // agy reports uncached input separately from both cache counters.
+  return {
+    input_tokens: usage.inputTokens,
+    output_tokens: usage.outputTokens,
+    total_tokens: usage.totalTokens,
+    cache_read_input_tokens: usage.cachedReadTokens ?? undefined,
+    cache_creation_input_tokens: usage.cachedWriteTokens ?? undefined,
+  };
+}
+
 export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   private apiKey?: string;
+  private useMcpWorker = false;
+  private launchedMcpWorker?: boolean;
+  private slashCommands: string[] = [];
 
   constructor(deps?: GrokACPProtocolDeps) {
     super({
       platform: ANTIGRAVITY_PROVIDER,
       displayName: 'Google Antigravity CLI',
       command: ANTIGRAVITY_EXECUTABLE,
-      args: ['acp', '--process-per-session'],
+      args: ['acp'],
+      launchFromWorkspace: true,
+      resolveLaunch: (command, args) => {
+        this.launchedMcpWorker = this.useMcpWorker;
+        return { command, args: this.useMcpWorker ? [...args, '--process-per-session'] : args };
+      },
       supportsAttachments: true,
-      supportsSseMcp: true,
+      supportsSseMcp: false,
       resumeWithoutReplay: true,
-      authentication: () => {
-        if (!this.apiKey) throw new Error(ANTIGRAVITY_AUTH_MESSAGE);
-        return {
-          methodId: 'gemini-api-key',
-          env: {
-            GEMINI_API_KEY: this.apiKey,
-            AGY_ADC_AUTH: undefined,
-            GOOGLE_APPLICATION_CREDENTIALS: undefined,
-            GOOGLE_CLOUD_ACCESS_TOKEN: undefined,
-            GOOGLE_OAUTH_ACCESS_TOKEN: undefined,
-            GOOGLE_GEMINI_BASE_URL: undefined,
-          },
-        };
+      authentication: () => ({
+        methodId: this.apiKey ? 'gemini-api-key' : undefined,
+        env: {
+          GEMINI_API_KEY: this.apiKey,
+          AGY_ADC_AUTH: undefined,
+          GOOGLE_APPLICATION_CREDENTIALS: undefined,
+          GOOGLE_CLOUD_ACCESS_TOKEN: undefined,
+          GOOGLE_OAUTH_ACCESS_TOKEN: undefined,
+          GOOGLE_GEMINI_BASE_URL: undefined,
+        },
+      }),
+      formatError: (error) => formatAntigravityError(error, !!this.apiKey),
+      onSessionUpdate: (update) => {
+        if (update.sessionUpdate === 'available_commands_update') {
+          this.slashCommands = update.availableCommands.map(({ name }) => name);
+        }
       },
-      formatError: (error) => {
-        if (error instanceof RequestError && error.code === -32000) return ANTIGRAVITY_AUTH_MESSAGE;
-        return error instanceof Error ? error.message : String(error);
-      },
-      mapUpdate: mapGrokAcpSessionUpdate,
-      getUsage: readVibeUsage,
+      isCompactionPrompt: (message) => message.content.trim() === '/compact',
+      mapUpdate: mapAntigravitySessionUpdate,
+      normalizeToolInput: normalizeAntigravityToolInput,
+      getUsage: readAntigravityUsage,
       configureSession: async (connection, sessionId, options, initialConfig) => {
         let config = initialConfig;
         const mode = selectOption(config, 'mode');
-        // agy can restore a mode from disk. Request the documented approval mode before prompting.
+        // Keep the host's approval callbacks active in normal Nimbalyst sessions.
+        const wantedMode = options.permissionMode === 'plan' && choices(mode).some(({ value }) => value === 'plan')
+          ? 'plan' : 'default';
         if (mode?.type === 'select') {
-          if (mode.currentValue !== 'default') {
+          if (mode.currentValue !== wantedMode) {
             ({ configOptions: config } = await connection.setSessionConfigOption({
-              sessionId, configId: mode.id, value: 'default',
+              sessionId, configId: mode.id, value: wantedMode,
             }));
           }
         } else {
@@ -101,7 +136,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
         const configuredModel = selectOption(config, 'model');
         const wanted = options.model?.startsWith(MODEL_PREFIX)
           ? options.model.slice(MODEL_PREFIX.length)
-          : undefined;
+          : options.model;
         if (wanted && wanted !== 'default') {
           if (configuredModel?.type !== 'select' || !choices(configuredModel).some(({ value }) => value === wanted)) {
             throw new Error(`Google Antigravity CLI did not offer model "${wanted}". Choose a model from the current catalog.`);
@@ -119,13 +154,49 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
           const selected = selectSupportedEffortLevel(parseEffortLevel(requestedEffort), levels.map(({ key }) => key));
           const value = levels.find(({ key }) => key === selected)?.value;
           if (value && value !== effort.currentValue) {
-            await connection.setSessionConfigOption({ sessionId, configId: effort.id, value });
+            ({ configOptions: config } = await connection.setSessionConfigOption({ sessionId, configId: effort.id, value }));
           }
         }
         const activeModel = selectOption(config, 'model');
-        return activeModel?.type === 'select' ? activeModel.currentValue : undefined;
+        if (config !== initialConfig) initialConfig.splice(0, initialConfig.length, ...config);
+        return activeModel?.type === 'select' ? `${MODEL_PREFIX}${activeModel.currentValue}` : undefined;
       },
     }, deps);
+  }
+
+  getSlashCommands(): string[] {
+    return [...this.slashCommands];
+  }
+
+  override createSession(options: SessionOptions) {
+    this.configureLaunch(options);
+    return super.createSession(options);
+  }
+
+  override resumeSession(sessionId: string, options: SessionOptions) {
+    this.configureLaunch(options);
+    return super.resumeSession(sessionId, options);
+  }
+
+  protected override buildPromptBlocks(message: ProtocolMessage, systemPrompt?: string) {
+    // agy handles /compact as a native command and expects it as plain text.
+    if (message.content.trim() === '/compact') {
+      return super.buildPromptBlocks({ content: '/compact' });
+    }
+    return super.buildPromptBlocks(message, systemPrompt);
+  }
+
+  private configureLaunch(options: SessionOptions): void {
+    // Google requires the isolated worker for client-provided HTTP MCP servers.
+    const needsWorker = Object.values(options.mcpServers ?? {}).some((server) => 'url' in server && server.type !== 'sse');
+    if (!needsWorker || this.useMcpWorker) return;
+    this.useMcpWorker = true;
+    if (this.launchedMcpWorker === false) this.destroy();
+  }
+
+  override destroy(): void {
+    super.destroy();
+    this.launchedMcpWorker = undefined;
   }
 
   setApiKey(apiKey: string | undefined): void {
@@ -137,20 +208,33 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   }
 
   async discoverModels(workspacePath: string): Promise<AIModel[]> {
-    const connection = await this.getConnection();
-    const session = await connection.newSession({ cwd: workspacePath, mcpServers: [] });
-    const config = session.configOptions ?? [];
-    const modelOption = selectOption(config, 'model');
-    const models = [model('default', 'Google Antigravity CLI (default)', config)];
-    for (const { value, name } of choices(modelOption)) {
-      if (value === 'default' || modelOption?.type !== 'select') continue;
-      const activeConfig = value === modelOption.currentValue
-        ? config
-        : (await connection.setSessionConfigOption({
-          sessionId: session.sessionId, configId: modelOption.id, value,
-        })).configOptions;
-      models.push(model(value, name, activeConfig));
+    const connection = await this.getConnection(workspacePath);
+    try {
+      const session = await connection.newSession({ cwd: workspacePath, mcpServers: [] });
+      try {
+        const config = session.configOptions ?? [];
+        const modelOption = selectOption(config, 'model');
+        const available = choices(modelOption);
+        if (modelOption?.type !== 'select' || !available.length) {
+          throw new Error('Google Antigravity CLI returned no models. Check your account access and update the CLI.');
+        }
+        const models = [model('default', 'Google Antigravity CLI (default)', config)];
+        for (const { value, name } of available) {
+          if (value === 'default') continue;
+          const activeConfig = value === modelOption.currentValue
+            ? config
+            : (await connection.setSessionConfigOption({
+              sessionId: session.sessionId, configId: modelOption.id, value,
+            })).configOptions;
+          models.push(model(value, name, activeConfig));
+        }
+        return models;
+      } finally {
+        // Older versions may not implement session/close.
+        await connection.closeSession({ sessionId: session.sessionId }).catch(() => undefined);
+      }
+    } catch (error) {
+      throw new Error(formatAntigravityError(error, !!this.apiKey), { cause: error });
     }
-    return models;
   }
 }

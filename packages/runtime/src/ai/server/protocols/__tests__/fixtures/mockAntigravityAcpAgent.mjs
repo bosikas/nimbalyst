@@ -5,7 +5,9 @@ const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', 
 const reply = (id, result) => send({ id, result });
 const fail = (id, code, message) => send({ id, error: { code, message } });
 
-let signedIn = false;
+let signedIn = !process.argv.includes('logged-out')
+  && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY
+  && !process.env.GOOGLE_OAUTH_ACCESS_TOKEN && !process.env.GOOGLE_GEMINI_BASE_URL;
 let loaded = false;
 let mode = 'auto';
 let model = 'flash';
@@ -13,6 +15,7 @@ let effort = 'low';
 let pending;
 let form;
 let formSupported = false;
+let changes = 0;
 
 function configOptions() {
   const select = (id, category, currentValue, options) => ({
@@ -29,13 +32,14 @@ function configOptions() {
 }
 
 const toolCall = {
-  toolCallId: 'edit-1', title: 'Edit fixture.txt', kind: 'edit', status: 'pending',
+  toolCallId: 'edit-1', title: 'File fixture.txt', kind: 'edit', status: 'in_progress',
+  rawInput: { Path: 'fixture.txt', Replacement: 'new', Target: 'old' },
 };
 const update = (sessionId, sessionUpdate, data) => send({
   method: 'session/update', params: { sessionId, update: { sessionUpdate, ...data } },
 });
 const finish = (id, stopReason) => reply(id, {
-  stopReason, usage: { inputTokens: 42, cachedReadTokens: 10, outputTokens: 8, totalTokens: 50 },
+  stopReason, usage: { inputTokens: 42, cachedReadTokens: 10, outputTokens: 8, totalTokens: 60 },
 });
 
 for await (const line of createInterface({ input: process.stdin })) {
@@ -45,7 +49,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, {
       protocolVersion: 1,
       agentCapabilities: { loadSession: true },
-      authMethods: [{ id: 'gemini-api-key', name: 'Gemini API key' }],
+      authMethods: [
+        { id: 'oauth-personal', name: 'Log in with Google' },
+        { id: 'gemini-api-key', name: 'Gemini API key' },
+      ],
     });
   } else if (method === 'authenticate') {
     signedIn = params.methodId === 'gemini-api-key' && process.env.GEMINI_API_KEY === 'fixture-key'
@@ -80,10 +87,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     loaded = true;
     reply(id, { configOptions: configOptions() });
   } else if (method === 'session/set_config_option') {
+    changes++;
     if (params.configId === 'agent-mode') mode = params.value;
     if (params.configId === 'google-model') model = params.value;
     if (params.configId === 'google-thinking') effort = params.value;
     reply(id, { configOptions: configOptions() });
+  } else if (method === 'session/close') {
+    reply(id, {});
   } else if (method === 'session/prompt') {
     const { sessionId, prompt } = params;
     if (mode !== 'default') {
@@ -91,6 +101,28 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     const text = prompt.find((block) => block.type === 'text')?.text;
+    if (text === 'report fixture attachments') {
+      const image = prompt.find((block) => block.type === 'image');
+      const document = prompt.find((block) => block.type === 'text' && block.text.startsWith('<file '));
+      update(sessionId, 'agent_message_chunk', { content: {
+        type: 'text', text: JSON.stringify({ image: image?.mimeType, imageData: image?.data, document: document?.text }),
+      } });
+      finish(id, 'end_turn');
+      continue;
+    }
+    if (text === 'report fixture settings') {
+      update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: `${model} ${effort}: ${changes} changes` } });
+      finish(id, 'end_turn');
+      continue;
+    }
+    if (text === '/compact') {
+      if (prompt.length !== 1) {
+        fail(id, -32602, 'Compaction must be sent as a native command');
+        continue;
+      }
+      finish(id, 'end_turn');
+      continue;
+    }
     if (text === 'report fixture guidance') {
       const guidance = prompt.find(block => block.type === 'resource' && block.resource.uri === 'nimbalyst://system-instructions');
       update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: guidance?.resource.text ?? '' } });
@@ -120,8 +152,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: 'waiting' } });
       continue;
     }
+    update(sessionId, 'available_commands_update', {
+      availableCommands: [{ name: 'compact', description: 'Compact this conversation' }],
+    });
     update(sessionId, 'agent_thought_chunk', { content: { type: 'text', text: 'Thinking' } });
+    update(sessionId, 'usage_update', { used: 37, size: 1048576 });
     update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: `${loaded ? 'loaded' : 'new'} ${model} ${effort}` } });
+    update(sessionId, 'tool_call', toolCall);
     pending = { id, sessionId };
     send({
       id: 'permission-1',
@@ -148,6 +185,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     form = undefined;
   } else if (!method && id === 'permission-1' && pending) {
     const { sessionId } = pending;
+    update(sessionId, 'tool_call_update', {
+      toolCallId: toolCall.toolCallId, status: 'completed',
+      content: [{ type: 'diff', path: 'fixture.txt', oldText: 'old', newText: 'new' }],
+    });
     update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: result.outcome.optionId } });
     finish(pending.id, 'end_turn');
     pending = undefined;

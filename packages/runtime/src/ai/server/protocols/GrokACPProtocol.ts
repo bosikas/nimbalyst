@@ -138,7 +138,11 @@ interface AcpAgentBehavior {
   configureSession?(connection: ACPClientConnection, sessionId: string, options: SessionOptions, config: SessionConfigOption[]): Promise<string | undefined>;
   onPromptPrepared?(session: ProtocolSession, message: ProtocolMessage, systemPrompt: string | undefined, attachmentCount: number, nativeInstructions: boolean): void;
   resolveLaunch?(command: string, args: string[]): { command: string; args: string[] };
-  authentication?(): { methodId: string; env: NodeJS.ProcessEnv };
+  launchFromWorkspace?: boolean;
+  authentication?(): { methodId?: string; env: NodeJS.ProcessEnv };
+  onSessionUpdate?(update: SessionNotification['update']): void;
+  isCompactionPrompt?(message: ProtocolMessage): boolean;
+  normalizeToolInput?(input: Record<string, unknown>): Record<string, unknown>;
   resumeWithoutReplay?: boolean;
   supportsFork?: boolean;
   supportsAttachments?: boolean;
@@ -274,8 +278,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   }
 
   async createSession(options: SessionOptions): Promise<ProtocolSession> {
-    const connection = await this.getConnection();
     const cwd = await resolveGrokCwd(options.workspacePath);
+    const connection = await this.getConnection(cwd);
     const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
     let result;
     try {
@@ -298,8 +302,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   }
 
   async resumeSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
-    const connection = await this.getConnection();
     const cwd = await resolveGrokCwd(options.workspacePath);
+    const connection = await this.getConnection(cwd);
 
     let state = this.sessionStates.get(sessionId);
     if (!state) {
@@ -402,13 +406,13 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     session: ProtocolSession,
     message: ProtocolMessage,
   ): AsyncIterable<ProtocolEvent> {
-    const connection = await this.getConnection();
     const raw = session.raw as GrokSessionRaw | undefined;
     const workspacePath = raw?.workspacePath;
     if (!workspacePath) {
       yield { type: 'error', error: `${this.agent.displayName} ACP session is missing its workspace path.` };
       return;
     }
+    const connection = await this.getConnection(workspacePath);
 
     const queue = new AsyncEventQueue<ProtocolEvent>();
     const signal = message.abortSignal ?? new AbortController().signal;
@@ -463,6 +467,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
           ...(usage ? { usage } : {}),
           metadata: {
             stopReason: response.stopReason,
+            ...(response.stopReason === 'end_turn' && this.agent.isCompactionPrompt?.(message)
+              ? { contextCompacted: true } : {}),
             ...(response._meta ? { grokMeta: response._meta } : {}),
           },
         });
@@ -536,19 +542,19 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     };
   }
 
-  protected async getConnection(): Promise<ACPClientConnection> {
-    if (this.connection) return this.connection;
+  protected async getConnection(workspacePath?: string): Promise<ACPClientConnection> {
     if (!this.initializationPromise) {
-      this.initializationPromise = this.initializeConnection();
+      if (this.connection) return this.connection;
+      this.initializationPromise = this.initializeConnection(workspacePath);
     }
     await this.initializationPromise;
     if (!this.connection) {
-      throw new Error('Failed to initialize Grok ACP connection');
+      throw new Error(`Failed to initialize the ${this.agent.displayName} ACP connection`);
     }
     return this.connection;
   }
 
-  private async initializeConnection(): Promise<void> {
+  private async initializeConnection(workspacePath?: string): Promise<void> {
     this.processExitError = null;
     // Scrub AFTER the merge, never before. `extraEnv` is already sanitized by
     // `HeadlessCliAgentProvider.buildChildEnvironment()`, but a deleted key is
@@ -565,7 +571,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
         ...scrubProviderApiKeys({ ...process.env, ...this.extraEnv }),
         ...authentication?.env,
       },
-      cwd: this.initialCwd ?? process.cwd(),
+      cwd: this.initialCwd ?? (this.agent.launchFromWorkspace ? workspacePath : undefined) ?? process.cwd(),
     });
     this.childProcess = child;
 
@@ -633,7 +639,12 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
         clientCapabilities: this.onFormElicitation ? { elicitation: { form: {} } } : {},
       });
       this.initializeMeta = response._meta ?? null;
-      if (authentication) await connection.authenticate({ methodId: authentication.methodId });
+      if (authentication?.methodId) {
+        if (!response.authMethods?.some(({ id }) => id === authentication.methodId)) {
+          throw new Error(`The CLI did not offer the "${authentication.methodId}" authentication method. Update the CLI or use its account sign-in.`);
+        }
+        await connection.authenticate({ methodId: authentication.methodId });
+      }
     } catch (error) {
       const detail = this.formatError(this.processExitError ?? error);
       this.destroy();
@@ -678,6 +689,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   }
 
   private handleSessionUpdate(params: SessionNotification): void {
+    this.agent.onSessionUpdate?.(params.update);
     if (this.agent.configureSession && params.update.sessionUpdate === 'config_option_update') {
       const state = this.sessionStates.get(params.sessionId);
       if (state) state.config = params.update.configOptions;
@@ -715,6 +727,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     const turn = this.activeTurns.get(params.sessionId);
     const providerToolName = deriveGrokProviderToolName(params.toolCall);
     const toolName = deriveHostToolName(providerToolName, params.toolCall.kind);
+    const rawInput = normalizeArguments(params.toolCall.rawInput);
+    const normalizedInput = rawInput && this.agent.normalizeToolInput?.(rawInput);
 
     turn?.queue.push({
       type: 'raw_event',
@@ -731,7 +745,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
       toolCall: {
         id: params.toolCall.toolCallId,
         name: toolName,
-        arguments: normalizeArguments(params.toolCall.rawInput),
+        arguments: normalizedInput ?? rawInput,
       },
       metadata: {
         rawEvent: {
@@ -756,7 +770,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
       providerToolName,
       toolTitle: params.toolCall.title ?? toolName,
       toolKind: params.toolCall.kind,
-      toolInput: params.toolCall.rawInput,
+      toolInput: normalizedInput ?? params.toolCall.rawInput,
       toolCall: params.toolCall,
       options: params.options,
       signal: turn.signal,

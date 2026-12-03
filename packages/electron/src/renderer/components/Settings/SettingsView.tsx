@@ -955,7 +955,8 @@ export function SettingsView({
           <GeminiPanel config={commonProps.config} onToggle={commonProps.onToggle} />,
         );
       case 'antigravity-acp':
-        return wrapWithOverride('antigravity-acp', 'Antigravity CLI', <AntigravityACPPanel {...commonProps} />);
+        return wrapWithOverride('antigravity-acp', 'Antigravity CLI',
+          <AntigravityACPPanel {...commonProps} hasSavedApiKey={aiProviderSettings.apiKeys['antigravity-acp'] === SAVED_CREDENTIAL} />);
       case 'lmstudio':
         return wrapWithOverride('lmstudio', 'LM Studio', <LMStudioPanel {...commonProps} />);
       case 'advanced':
