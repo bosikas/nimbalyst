@@ -261,6 +261,7 @@ import {configureClaudeShellTracking, registerClaudeShellSession, releaseClaudeS
 import {setShellWindowLifecycle} from './services/ai/HooklessAgentFileWatcher';
 import { createGrokAskUserQuestionHandler } from './services/ai/grokAskUserQuestionHandler';
 import { executeGeminiTool } from './services/ai/geminiToolExecutor';
+import { createGeminiMcpBridge } from './services/ai/geminiMcpBridge';
 import { sessionFileTracker } from './services/SessionFileTracker';
 import {
   refreshHeadlessAgentAvailability,
@@ -2227,6 +2228,15 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
     // runtime package, which cannot import from main, so the executor is
     // injected rather than imported.
     GeminiAntigravityProvider.setToolExecutor(executeGeminiTool);
+    // Gemini gets the session's MCP servers like every other agent; Nimbalyst
+    // is its MCP client because its tool loop runs here.
+    GeminiAntigravityProvider.configureMcp(
+        createGeminiMcpBridge({
+            env: () => ({ ...(process.env as Record<string, string>), PATH: getEnhancedPath() }),
+            log: (message, error) => logger.mcp.warn(message, error),
+        }),
+        (workspacePath) => loadEnabledMcpServersFor(MCP_PROVIDER_IDS.ANTIGRAVITY_ACP, 'Gemini', workspacePath),
+    );
     // The Antigravity language server enforces a supported-build floor against
     // --override_ide_version and rejects anything below it. Reading the value
     // from settings means a user hit by a vendor-side bump can raise it without

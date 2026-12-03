@@ -48,6 +48,13 @@ import { TranscriptMigrationRepository } from '../../../storage/repositories/Tra
 import type { GrokACPPermissionDecision, GrokACPPermissionRequest } from '../protocols/GrokACPProtocol';
 import { generateToolPattern } from '../permissions/toolPermissionHelpers';
 import { handleToolPermissionFallback } from './claudeCode/toolAuthorization';
+import {
+  runProjectHooks,
+  stopHookReasons,
+  userPromptSubmit,
+  withHookContext,
+  type TurnToolCall,
+} from './geminiAntigravity/projectHooks';
 
 export interface HeadlessCliEnvironmentLoaders {
   mcpConfigLoader: ((workspacePath?: string) => Promise<Record<string, MCPServerConfig>>) | null;
@@ -100,9 +107,20 @@ export interface HeadlessCliAgentDescriptor {
   supportsToolPermissions?: boolean;
   /** Project assistant text from native chunks in their original order. */
   streamedAssistantText?: boolean;
+  /**
+   * The CLI reads no project hook file, so Nimbalyst runs the workspace's
+   * `.claude/settings.json` hooks around it (geminiAntigravity/projectHooks):
+   * SessionStart and UserPromptSubmit before the prompt, PreToolUse on each
+   * permission request, PostToolUse on each tool result, Stop at turn end.
+   */
+  runsProjectHooks?: boolean;
 }
 
 export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
+  /** Sessions whose SessionStart hooks ran in this process. */
+  private readonly hookStartedSessions = new Set<string>();
+  /** Tool calls whose PostToolUse hooks ran (ids are unique per CLI session). */
+  private readonly hookPostedCalls = new Set<string>();
   protected readonly mcpConfigService: McpConfigService;
 
   private _initData: {
@@ -266,7 +284,23 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
       });
     }
 
-    const prompt = messageWithContext;
+    let prompt = messageWithContext;
+    const hooks = this.descriptor.runsProjectHooks === true && !!sessionId;
+    if (hooks) {
+      const context: string[] = [];
+      if (!this.hookStartedSessions.has(sessionId!)) {
+        this.hookStartedSessions.add(sessionId!);
+        context.push(...(await runProjectHooks(workspacePath, 'SessionStart', {
+          session_id: sessionId, source: _messages && _messages.length > 0 ? 'resume' : 'startup',
+        })).context);
+      }
+      const submitted = await userPromptSubmit(sessionId!, workspacePath, message);
+      if (submitted.block) {
+        yield { type: 'error', error: `A project hook blocked this prompt: ${submitted.block}` };
+        return;
+      }
+      prompt = withHookContext(prompt, [...context, ...submitted.context]);
+    }
 
     if (sessionId) {
       const metadataToLog: Record<string, unknown> = this.withPromptProvenanceMetadata(documentContext);
@@ -354,9 +388,14 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
 
       let context: Pick<StreamChunk, 'contextFillTokens' | 'contextWindow'> = {};
       let contextCompacted = false;
+      // A blocking Stop hook sends its reason back once per turn, as Claude Code does.
+      const turnCalls = new Map<string, TurnToolCall>();
+      let content = prompt;
+      for (let pass = 0; ; pass++) {
+      let stopFeedback: string | null = null;
       for await (const event of this.protocol.sendMessage(session, {
-        content: prompt,
-        attachments,
+        content,
+        attachments: pass === 0 ? attachments : undefined,
         sessionId,
         mode: documentContext?.mode || 'agent',
         abortSignal: abortController.signal,
@@ -397,12 +436,23 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
               yield { type: 'text', content: item.text };
               break;
             case 'tool_call':
+              if (hooks) await this.recordHookToolCall(turnCalls, sessionId!, workspacePath, item.toolCall);
               yield { type: 'tool_call', toolCall: item.toolCall };
+              break;
+            case 'tool_result':
+              if (hooks) await this.recordHookToolCall(turnCalls, sessionId!, workspacePath, item.toolResult);
               break;
             case 'complete':
               if (sessionId && fullText) {
                 await this.storeAssistantResponse(sessionId, fullText);
                 await this.processTranscriptMessages(sessionId);
+              }
+              if (hooks && pass === 0 && !abortController.signal.aborted) {
+                const reasons = await stopHookReasons(sessionId!, workspacePath, message, fullText, [...turnCalls.values()]);
+                if (reasons.length > 0) {
+                  stopFeedback = reasons.join('\n\n');
+                  break;
+                }
               }
               yield {
                 type: 'complete',
@@ -422,6 +472,13 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
               break;
           }
         }
+      }
+      if (stopFeedback === null || abortController.signal.aborted) break;
+      content = stopFeedback;
+      fullText = '';
+      if (sessionId) {
+        await this.logAgentMessageBestEffort(sessionId, 'input', content, { metadata: { source: 'stop-hook' } });
+      }
       }
     } catch (error) {
       if (error instanceof AgentTurnInterruptedError) throw error;
@@ -589,10 +646,51 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
     return { decision: 'deny', reason: this.descriptor.permissionModeMessage };
   }
 
+  /**
+   * Keep a turn's tool calls for the Stop hooks' transcript, and run the
+   * PostToolUse (or PostToolUseFailure) hooks once a call has its result. The
+   * CLI already has the result, so their context cannot reach the model;
+   * they run for what they record (the AWM report check).
+   */
+  private async recordHookToolCall(
+    calls: Map<string, TurnToolCall>,
+    sessionId: string,
+    workspacePath: string,
+    raw: unknown,
+  ): Promise<void> {
+    const t = (raw ?? {}) as Record<string, unknown>;
+    const id = typeof t.id === 'string' && t.id ? t.id : `call-${calls.size + 1}`;
+    const known = calls.get(id);
+    const name = typeof t.name === 'string' && t.name ? t.name : known?.name ?? '';
+    const input = (t.arguments && typeof t.arguments === 'object' ? t.arguments : known?.input ?? {}) as Record<string, unknown>;
+    const call: TurnToolCall = { id, name, input, isError: t.isError === true || known?.isError };
+    calls.set(id, call);
+    if (t.result === undefined || !name || this.hookPostedCalls.has(id)) return;
+    this.hookPostedCalls.add(id);
+    const result = typeof t.result === 'string' ? t.result : safeJSONSerialize(t.result);
+    await runProjectHooks(workspacePath, call.isError ? 'PostToolUseFailure' : 'PostToolUse', call.isError
+      ? { session_id: sessionId, tool_name: name, tool_input: input, error: result }
+      : { session_id: sessionId, tool_name: name, tool_input: input, tool_response: result }, name);
+  }
+
   protected async handleProtocolPermissionRequest(
     request: GrokACPPermissionRequest,
   ): Promise<GrokACPPermissionDecision> {
     const permissionsPath = request.permissionsPath || request.workspacePath;
+    // Project PreToolUse hooks (shell guards, AWM role limits) run before any
+    // trust shortcut, so an allow-all workspace still gets them.
+    if (this.descriptor.runsProjectHooks && request.workspacePath) {
+      const denial = (await runProjectHooks(request.workspacePath, 'PreToolUse', {
+        session_id: request.nimbalystSessionId,
+        tool_name: request.toolName,
+        tool_input: request.toolInput ?? {},
+      }, request.toolName)).block;
+      if (denial) {
+        await this.logAgentMessageBestEffort(request.nimbalystSessionId ?? '', 'output',
+          `A project hook blocked ${request.toolName}: ${denial}`);
+        return { decision: 'deny' as const, scope: 'once' as const };
+      }
+    }
     const trust = BaseAgentProvider.trustChecker?.(permissionsPath);
     if (!trust) return { decision: 'allow' as const, scope: 'once' as const };
     if (!trust.trusted) return { decision: 'deny' as const, scope: 'once' as const };

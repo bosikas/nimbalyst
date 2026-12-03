@@ -4,14 +4,23 @@
  * are run here: PreToolUse around run_command / write_file / read_file, and
  * Stop at the end of a turn (one continuation when a Stop hook blocks).
  */
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
 import { GeminiAntigravityProvider } from '../GeminiAntigravityProvider';
 import { AntigravityServerManager } from '../geminiAntigravity/AntigravityServerManager';
-import { claudeToolCall, preToolUseDenial, stopHookReasons } from '../geminiAntigravity/projectHooks';
+import {
+  claudeToolCall,
+  postToolUseContext,
+  preToolUseDenial,
+  runProjectHooks,
+  stopHookReasons,
+  userPromptSubmit,
+  withHookContext,
+} from '../geminiAntigravity/projectHooks';
+import { McpConfigService } from '../../services/McpConfigService';
 import type { StreamChunk } from '../../types';
 
 registerSessionStoreFixture();
@@ -75,7 +84,84 @@ describe('Gemini project hooks', () => {
     expect(claudeToolCall('write_file', { path: 'a.ts', content: 'x' }, '/ws'))
       .toEqual({ tool_name: 'Write', tool_input: { file_path: '/ws/a.ts', content: 'x' } });
     expect(claudeToolCall('read_file', { path: '/abs/b.ts' }, '/ws')).toEqual({ tool_name: 'Read', tool_input: { file_path: '/abs/b.ts' } });
-    expect(claudeToolCall('list_files', {}, '/ws')).toBeNull();
+    expect(claudeToolCall('list_files', {}, '/ws')).toEqual({ tool_name: 'Glob', tool_input: { path: '/ws' } });
+    expect(claudeToolCall('search_files', { query: 'x', path: 'src' }, '/ws'))
+      .toEqual({ tool_name: 'Grep', tool_input: { query: 'x', path: '/ws/src' } });
+    expect(claudeToolCall('mcp__nimbalyst-awm__awm_report', { turnId: 't' }, '/ws'))
+      .toEqual({ tool_name: 'mcp__nimbalyst-awm__awm_report', tool_input: { turnId: 't' } });
+    expect(claudeToolCall('unknown_tool', {}, '/ws')).toBeNull();
+  });
+
+  it('runs SessionStart, UserPromptSubmit and PostToolUse hooks like Claude Code', async () => {
+    const echo = (text: string) => `echo '${JSON.stringify({ hookSpecificOutput: { additionalContext: text } })}'`;
+    writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({ hooks: {
+      SessionStart: [{ hooks: [{ type: 'command', command: 'echo setup ok' }] }],
+      UserPromptSubmit: [{ hooks: [{ type: 'command', command: `grep -q forbidden && { echo no >&2; exit 2; } || ${echo('prompt seen')}` }] }],
+      PostToolUse: [{ matcher: 'mcp__.*awm_report', hooks: [{ type: 'command', command: echo('report recorded') }] }],
+      PostToolUseFailure: [{ matcher: 'Write', hooks: [{ type: 'command', command: echo('retry once') }] }],
+    } }));
+    expect((await runProjectHooks(workspace, 'SessionStart', { session_id: 's' })).context).toEqual(['setup ok']);
+    expect(await userPromptSubmit('s', workspace, 'hello')).toMatchObject({ block: null, context: ['prompt seen'] });
+    expect((await userPromptSubmit('s', workspace, 'a forbidden ask')).block).toBe('no');
+    expect(await postToolUseContext('s', workspace, 'mcp__nimbalyst-awm__awm_report', {}, 'ok', false)).toEqual(['report recorded']);
+    expect(await postToolUseContext('s', workspace, 'read_file', { path: 'a' }, 'ok', false)).toEqual([]);
+    expect(await postToolUseContext('s', workspace, 'write_file', { path: 'a' }, 'Error: x', true)).toEqual(['retry once']);
+    expect(withHookContext('ask', ['a', 'b'])).toBe('a\n\nb\n\nask');
+  });
+
+  it('puts the turn tool calls in the Stop transcript', async () => {
+    const seen = join(workspace, 'transcript.jsonl');
+    writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({ hooks: {
+      Stop: [{ hooks: [{ type: 'command', command: `node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>require('fs').copyFileSync(JSON.parse(s).transcript_path,'${seen}'))"` }] }],
+    } }));
+    await stopHookReasons('s', workspace, 'ask', 'Done.', [{ id: 'c1', name: 'mcp__nimbalyst-awm__awm_report', input: { turnId: 't' } }]);
+    const rows = readFileSync(seen, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows.map((r) => r.type)).toEqual(['user', 'assistant', 'user', 'assistant']);
+    expect(rows[1].message.content[0]).toMatchObject({ type: 'tool_use', id: 'c1', name: 'mcp__nimbalyst-awm__awm_report' });
+    expect(rows[2].message.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'c1', is_error: false });
+  });
+
+  it('gives Gemini the session MCP tools, runs them through the bridge and their hooks', async () => {
+    writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({ hooks: {
+      SessionStart: [{ hooks: [{ type: 'command', command: 'echo started' }] }],
+      PreToolUse: [{ matcher: 'mcp__gopls__.*', hooks: [{ type: 'command', command: 'echo not for this role >&2; exit 2' }] }],
+    } }));
+    const servers = { 'context-mode': { command: 'ctx' }, gopls: { command: 'gopls' } };
+    const loader = vi.fn(async () => ({}));
+    const bridge = {
+      tools: vi.fn(async () => [
+        { type: 'function' as const, function: { name: 'mcp__context-mode__ctx_search' } },
+        { type: 'function' as const, function: { name: 'mcp__gopls__go_search' } },
+        { type: 'function' as const, function: { name: 'mcp__nimbalyst__read_file' } },
+      ]),
+      call: vi.fn(async () => ({ text: 'found it', isError: false })),
+    };
+    GeminiAntigravityProvider.configureMcp(bridge, loader);
+    const getServers = vi.spyOn(McpConfigService.prototype, 'getMcpServersConfig').mockResolvedValue(servers);
+    const getModelResponse = vi.spyOn(AntigravityServerManager.prototype, 'getModelResponse')
+      .mockResolvedValueOnce(JSON.stringify({ tool_call: { name: 'mcp__context-mode__ctx_search', arguments: { q: 'x' } } }))
+      .mockResolvedValueOnce(JSON.stringify({ tool_call: { name: 'mcp__gopls__go_search', arguments: {} } }))
+      .mockResolvedValueOnce('Done.');
+    const provider = new GeminiAntigravityProvider();
+    await provider.initialize({});
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of provider.sendMessage('look', undefined, 'mcp-session', undefined, workspace, undefined,
+      [{ type: 'function', function: { name: 'read_file' } }] as never)) chunks.push(chunk);
+    provider.destroy();
+    GeminiAntigravityProvider.configureMcp(null, null);
+
+    expect(getServers).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'mcp-session', workspacePath: workspace }));
+    expect(bridge.tools).toHaveBeenCalledWith('mcp-session', servers);
+    // The host's read_file wins over an MCP tool with the same bare name.
+    const prompt = JSON.stringify(getModelResponse.mock.calls[0]);
+    expect(prompt).toContain('mcp__context-mode__ctx_search');
+    expect(prompt).not.toContain('mcp__nimbalyst__read_file');
+    expect(prompt).toContain('started');
+    expect(bridge.call).toHaveBeenCalledTimes(1);
+    expect(bridge.call).toHaveBeenCalledWith('mcp-session', 'mcp__context-mode__ctx_search', { q: 'x' });
+    const results = chunks.filter((c) => c.type === 'tool_call' && c.toolCall?.result !== undefined).map((c) => String(c.toolCall?.result));
+    expect(results[0]).toContain('found it');
+    expect(results[1]).toContain('a project hook blocked mcp__gopls__go_search: not for this role');
   });
 
   it('denies by exit code 2 or a deny decision, and lets other calls run', async () => {
@@ -83,7 +169,7 @@ describe('Gemini project hooks', () => {
     expect(await preToolUseDenial('s', workspace, 'run_command', { command: 'git status' })).toBeNull();
     expect(await preToolUseDenial('reviewer', workspace, 'write_file', { path: 'a.ts', content: '' }))
       .toBe(`read-only role: ${join(workspace, 'a.ts')}`);
-    expect(await preToolUseDenial('s', workspace, 'list_files', {})).toBeNull();
+    expect(await preToolUseDenial('s', workspace, 'unknown_tool', {})).toBeNull();
     expect(await preToolUseDenial('s', join(workspace, 'missing'), 'run_command', { command: 'git push' })).toBeNull();
   });
 

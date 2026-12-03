@@ -1,20 +1,26 @@
 /**
- * Project hooks for the built-in Gemini provider.
+ * Project hooks for agents whose tools Nimbalyst sees but whose CLI reads no
+ * hook file: the built-in Gemini provider (Nimbalyst runs its tools) and the
+ * Antigravity CLI over ACP (Nimbalyst answers its permission requests).
  *
- * Gemini runs its tools inside Nimbalyst, so no agent CLI reads the project's
- * hook files. To give a Gemini session the same guards as Claude Code, this
- * runs the Claude-format hooks in `<workspace>/.claude/settings.json`:
+ * To give those sessions the same checks as Claude Code, this runs the
+ * Claude-format hooks in `<workspace>/.claude/settings.json` for every event
+ * the other agents run:
  *
- * - PreToolUse around `run_command` (as `Bash`), `write_file` (as `Write`) and
- *   `read_file` (as `Read`). Exit code 2 or a `permissionDecision: "deny"`
- *   blocks the call; anything else lets it run.
+ * - SessionStart once per session; its context goes to the first prompt.
+ * - UserPromptSubmit per turn; a block refuses the turn, context is added.
+ * - PreToolUse before a tool runs. Exit code 2, `permissionDecision: "deny"`
+ *   or `decision: "block"` blocks the call; anything else lets it run.
+ * - PostToolUse after a successful tool, PostToolUseFailure after a failed
+ *   one; their context (or block reason) goes back with the tool result.
  * - Stop when the turn ends. A `decision: "block"` reason goes back to the
- *   model as one more user message, once per turn (`stop_hook_active` is how
- *   Claude marks that second stop; the provider does not stop-check it).
+ *   model as one more user message, once per turn.
+ *
+ * Tools are matched under their Claude Code names (`claudeToolCall`); MCP
+ * tools keep their `mcp__<server>__<tool>` name, as in Claude Code.
  *
  * Only `settings.json` is read, not `settings.local.json`: local hooks belong
- * to the user's Claude Code setup (for example context-mode, whose tools a
- * Gemini session does not have). Hooks receive `CLAUDE_PROJECT_DIR` and the
+ * to the user's Claude Code setup. Hooks receive `CLAUDE_PROJECT_DIR` and the
  * Nimbalyst session id as `session_id`. A hook that fails to start, times out
  * or prints something unparsable never blocks.
  */
@@ -27,7 +33,27 @@ import * as path from 'path';
 interface HookCommand { type?: string; command?: string; timeout?: number }
 interface HookEntry { matcher?: string; hooks?: HookCommand[] }
 
-const CLAUDE_TOOL: Record<string, string> = { run_command: 'Bash', write_file: 'Write', read_file: 'Read' };
+export type ProjectHookEvent =
+  | 'SessionStart'
+  | 'UserPromptSubmit'
+  | 'PreToolUse'
+  | 'PostToolUse'
+  | 'PostToolUseFailure'
+  | 'Stop';
+
+/** What one event's hooks decided: a block reason, and context for the model. */
+export interface ProjectHookOutcome { block: string | null; blocks: string[]; context: string[] }
+
+/** A tool call of the turn, for the Stop hooks' transcript. */
+export interface TurnToolCall { id: string; name: string; input: Record<string, unknown>; isError?: boolean }
+
+const CLAUDE_TOOL: Record<string, string> = {
+  run_command: 'Bash',
+  write_file: 'Write',
+  read_file: 'Read',
+  list_files: 'Glob',
+  search_files: 'Grep',
+};
 const DEFAULT_TIMEOUT_SEC = 60;
 const MAX_OUTPUT = 64 * 1024;
 
@@ -37,9 +63,14 @@ export function claudeToolCall(
   args: Record<string, unknown>,
   workspacePath: string,
 ): { tool_name: string; tool_input: Record<string, unknown> } | null {
+  if (name.startsWith('mcp__')) return { tool_name: name, tool_input: { ...args } };
   const toolName = CLAUDE_TOOL[name];
   if (!toolName) return null;
   if (toolName === 'Bash') return { tool_name: toolName, tool_input: { command: args.command } };
+  if (toolName === 'Glob' || toolName === 'Grep') {
+    const dir = typeof args.path === 'string' ? path.resolve(workspacePath, args.path) : workspacePath;
+    return { tool_name: toolName, tool_input: { ...args, path: dir } };
+  }
   const file = typeof args.path === 'string' ? path.resolve(workspacePath, args.path) : undefined;
   return {
     tool_name: toolName,
@@ -47,7 +78,7 @@ export function claudeToolCall(
   };
 }
 
-async function hookEntries(workspacePath: string, event: 'PreToolUse' | 'Stop'): Promise<HookEntry[]> {
+async function hookEntries(workspacePath: string, event: ProjectHookEvent): Promise<HookEntry[]> {
   try {
     const settings = JSON.parse(await fs.readFile(path.join(workspacePath, '.claude', 'settings.json'), 'utf8'));
     const entries = settings?.hooks?.[event];
@@ -55,6 +86,11 @@ async function hookEntries(workspacePath: string, event: 'PreToolUse' | 'Stop'):
   } catch {
     return [];
   }
+}
+
+/** True when the workspace defines hooks for this event. */
+export async function hasProjectHooks(workspacePath: string, event: ProjectHookEvent): Promise<boolean> {
+  return (await hookEntries(workspacePath, event)).length > 0;
 }
 
 function matches(matcher: string | undefined, tool: string): boolean {
@@ -103,36 +139,80 @@ export function runHookCommand(
   });
 }
 
-function parse(stdout: string): Record<string, any> {
+function parse(stdout: string): Record<string, any> | null {
   try {
     const value = JSON.parse(stdout.trim() || '{}');
-    return value && typeof value === 'object' ? value : {};
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   } catch {
-    return {};
+    return null;
   }
 }
 
-async function runEvent(
+/** One hook's verdict under Claude Code's rules for the event. */
+function verdict(
+  event: ProjectHookEvent,
+  r: { code: number | null; stdout: string; stderr: string },
+): { block: string | null; context: string | null } {
+  const fallback = 'Blocked by a project hook.';
+  if (r.code === 2) {
+    const reason = r.stderr.trim();
+    if (event === 'Stop') return { block: reason || null, context: null };
+    if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { block: null, context: reason || null };
+    if (event === 'SessionStart') return { block: null, context: null };
+    return { block: reason || fallback, context: null };
+  }
+  if (r.code !== 0) return { block: null, context: null };
+  const out = parse(r.stdout);
+  // SessionStart and UserPromptSubmit add plain stdout as context, as in Claude Code.
+  if (out === null) {
+    const text = r.stdout.trim();
+    return { block: null, context: text && (event === 'SessionStart' || event === 'UserPromptSubmit') ? text : null };
+  }
+  const specific = out.hookSpecificOutput ?? {};
+  const context = typeof specific.additionalContext === 'string' && specific.additionalContext.trim()
+    ? specific.additionalContext
+    : null;
+  if (event === 'PreToolUse') {
+    if (specific.permissionDecision === 'deny') return { block: String(specific.permissionDecisionReason || fallback), context };
+    if (out.decision === 'block') return { block: String(out.reason || fallback), context };
+    return { block: null, context };
+  }
+  if (out.decision === 'block') {
+    const reason = out.reason ? String(out.reason) : null;
+    if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { block: null, context: reason ?? context };
+    if (event === 'Stop') return { block: reason, context: null };
+    return { block: reason || fallback, context };
+  }
+  return { block: null, context };
+}
+
+/**
+ * Run the workspace's hooks for one event. `tool` filters by matcher (tool
+ * events only). Every event but Stop stops at the first block; Stop collects
+ * every hook's block reason in `blocks`.
+ */
+export async function runProjectHooks(
   workspacePath: string,
-  event: 'PreToolUse' | 'Stop',
-  tool: string | null,
+  event: ProjectHookEvent,
   payload: Record<string, unknown>,
-  verdict: (result: { code: number | null; stdout: string; stderr: string }) => string | null,
-  firstOnly: boolean,
-): Promise<string[]> {
-  const reasons: string[] = [];
+  tool: string | null = null,
+): Promise<ProjectHookOutcome> {
+  const blocks: string[] = [];
+  const context: string[] = [];
+  const full = { cwd: workspacePath, ...payload, hook_event_name: event };
   for (const entry of await hookEntries(workspacePath, event)) {
     if (tool !== null && !matches(entry.matcher, tool)) continue;
     for (const hook of entry.hooks ?? []) {
       if (hook.type !== 'command' || typeof hook.command !== 'string') continue;
-      const reason = verdict(await runHookCommand(hook.command, hook.timeout, payload, workspacePath));
-      if (reason) {
-        reasons.push(reason);
-        if (firstOnly) return reasons;
+      const v = verdict(event, await runHookCommand(hook.command, hook.timeout, full, workspacePath));
+      if (v.context) context.push(v.context);
+      if (v.block) {
+        blocks.push(v.block);
+        if (event !== 'Stop') return { block: v.block, blocks, context };
       }
     }
   }
-  return reasons;
+  return { block: blocks.length ? blocks.join('\n\n') : null, blocks, context };
 }
 
 /** The reason a project PreToolUse hook denies this Gemini tool call, else null. */
@@ -144,49 +224,80 @@ export async function preToolUseDenial(
 ): Promise<string | null> {
   const call = claudeToolCall(name, args, workspacePath);
   if (!call) return null;
-  const payload = { session_id: sessionId, cwd: workspacePath, hook_event_name: 'PreToolUse', ...call };
-  const [reason] = await runEvent(workspacePath, 'PreToolUse', call.tool_name, payload, (r) => {
-    if (r.code === 2) return r.stderr.trim() || 'Blocked by a project hook.';
-    const out = parse(r.stdout);
-    const specific = out.hookSpecificOutput ?? {};
-    if (specific.permissionDecision === 'deny') return String(specific.permissionDecisionReason || 'Blocked by a project hook.');
-    if (out.decision === 'block') return String(out.reason || 'Blocked by a project hook.');
-    return null;
-  }, true);
-  return reason ?? null;
+  return (await runProjectHooks(workspacePath, 'PreToolUse', { session_id: sessionId, ...call }, call.tool_name)).block;
+}
+
+/** Context the project's PostToolUse (or PostToolUseFailure) hooks add to a Gemini tool result. */
+export async function postToolUseContext(
+  sessionId: string,
+  workspacePath: string,
+  name: string,
+  args: Record<string, unknown>,
+  result: string,
+  failed: boolean,
+): Promise<string[]> {
+  const call = claudeToolCall(name, args, workspacePath);
+  if (!call) return [];
+  const event = failed ? 'PostToolUseFailure' : 'PostToolUse';
+  const payload = failed
+    ? { session_id: sessionId, ...call, error: result }
+    : { session_id: sessionId, ...call, tool_response: result };
+  return (await runProjectHooks(workspacePath, event, payload, call.tool_name)).context;
+}
+
+/** SessionStart context for a new session. */
+export async function sessionStartContext(sessionId: string, workspacePath: string): Promise<string[]> {
+  return (await runProjectHooks(workspacePath, 'SessionStart', { session_id: sessionId, source: 'startup' })).context;
+}
+
+/** UserPromptSubmit: a block reason refuses the turn; context goes with the prompt. */
+export async function userPromptSubmit(
+  sessionId: string,
+  workspacePath: string,
+  prompt: string,
+): Promise<ProjectHookOutcome> {
+  return runProjectHooks(workspacePath, 'UserPromptSubmit', { session_id: sessionId, prompt });
+}
+
+/** Prepend hook context to a prompt, as Claude Code adds it before the model sees the turn. */
+export function withHookContext(prompt: string, context: string[]): string {
+  return context.length ? `${context.join('\n\n')}\n\n${prompt}` : prompt;
 }
 
 /**
  * Reasons the project's Stop hooks give to continue the turn. The hooks read a
- * Claude-format transcript holding the turn's prompt and final text.
+ * Claude-format transcript holding the turn's prompt, its tool calls and the
+ * final text.
  */
 export async function stopHookReasons(
   sessionId: string,
   workspacePath: string,
   prompt: string,
   finalText: string,
+  toolCalls: TurnToolCall[] = [],
 ): Promise<string[]> {
-  if ((await hookEntries(workspacePath, 'Stop')).length === 0) return [];
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nimbalyst-gemini-stop-'));
+  if (!(await hasProjectHooks(workspacePath, 'Stop'))) return [];
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nimbalyst-hook-stop-'));
   const transcriptPath = path.join(dir, 'transcript.jsonl');
   try {
-    await fs.writeFile(transcriptPath, [
-      { type: 'user', message: { role: 'user', content: prompt } },
-      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: finalText }] } },
-    ].map((row) => JSON.stringify(row)).join('\n') + '\n');
-    const payload = {
+    const rows: unknown[] = [{ type: 'user', message: { role: 'user', content: prompt } }];
+    for (const call of toolCalls) {
+      rows.push({ type: 'assistant', message: { role: 'assistant', content: [
+        { type: 'tool_use', id: call.id, name: call.name, input: call.input },
+      ] } });
+      rows.push({ type: 'user', message: { role: 'user', content: [
+        { type: 'tool_result', tool_use_id: call.id, is_error: !!call.isError },
+      ] } });
+    }
+    rows.push({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: finalText }] } });
+    await fs.writeFile(transcriptPath, rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+    const outcome = await runProjectHooks(workspacePath, 'Stop', {
       session_id: sessionId,
-      cwd: workspacePath,
-      hook_event_name: 'Stop',
       transcript_path: transcriptPath,
       stop_hook_active: false,
       last_assistant_message: finalText,
-    };
-    return await runEvent(workspacePath, 'Stop', null, payload, (r) => {
-      if (r.code === 2) return r.stderr.trim() || null;
-      const out = parse(r.stdout);
-      return out.decision === 'block' && out.reason ? String(out.reason) : null;
-    }, false);
+    });
+    return outcome.blocks;
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }

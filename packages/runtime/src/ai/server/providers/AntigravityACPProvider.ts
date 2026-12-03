@@ -66,6 +66,9 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     permissionModeMessage: 'Google Antigravity CLI could not request workspace permission.',
     supportsToolPermissions: true,
     streamedAssistantText: true,
+    // agy reads no project hook file; Nimbalyst runs .claude/settings.json's
+    // hooks around it, so AWM read-only and skill limits hold here too.
+    runsProjectHooks: true,
   };
 
   protected readonly protocol = new AntigravityACPProtocol({

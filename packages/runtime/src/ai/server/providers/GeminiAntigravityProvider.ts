@@ -43,7 +43,17 @@ import {
   AntigravityVersionGateError,
 } from './geminiAntigravity/AntigravityServerManager';
 import { AntigravityToolLoopProtocol } from './geminiAntigravity/AntigravityToolLoopProtocol';
-import { preToolUseDenial, stopHookReasons } from './geminiAntigravity/projectHooks';
+import {
+  postToolUseContext,
+  preToolUseDenial,
+  runProjectHooks,
+  stopHookReasons,
+  userPromptSubmit,
+  withHookContext,
+  type TurnToolCall,
+} from './geminiAntigravity/projectHooks';
+import type { McpConfigService } from '../services/McpConfigService';
+import { getMcpConfigService } from '../services/mcpServerConfig';
 import {
   DEFAULT_GEMINI_MODEL_KEY,
   bareGeminiModelKey,
@@ -91,6 +101,28 @@ export interface GeminiToolExecutorArgs {
 
 export type GeminiToolExecutor = (args: GeminiToolExecutorArgs) => Promise<GeminiToolExecutionResult>;
 
+/** An OpenAI-shape tool, as the tool loop takes them. */
+export interface GeminiToolDefinition {
+  type: 'function';
+  function: { name: string; description?: string; parameters?: Record<string, unknown> };
+}
+
+/**
+ * Connects a Gemini session to its MCP servers. Electron main owns the MCP
+ * client; the runtime cannot import it, so it is injected like the executor.
+ * Tools are named `mcp__<server>__<tool>`, as Claude Code names them, so the
+ * project hooks' matchers apply unchanged.
+ */
+export interface GeminiMcpBridge {
+  /** Connect (or reuse) the session's servers and list their tools. */
+  tools(sessionId: string, servers: Record<string, unknown>): Promise<GeminiToolDefinition[]>;
+  /** Call one `mcp__<server>__<tool>` tool; the result as model-visible text. */
+  call(sessionId: string, name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }>;
+}
+
+/** Loads the MCP servers the user and workspace configured for Gemini (trust-gated by the host). */
+export type GeminiMcpConfigLoader = (workspacePath?: string) => Promise<Record<string, any>>;
+
 /** Server tuning the Electron main process reads out of settings. */
 export interface GeminiServerConfig {
   overrideIdeVersion?: string;
@@ -103,6 +135,10 @@ interface SessionState {
   modelKey: string;
   toolLoop: AntigravityToolLoopProtocol;
   abortController: AbortController | null;
+  /** SessionStart hooks ran for this session in this process. */
+  started?: boolean;
+  /** The turn's tool calls, for the Stop hooks' transcript. */
+  turnCalls: TurnToolCall[];
 }
 
 // run_command tuning. The command runs in this process with the session's
@@ -120,6 +156,21 @@ function clampCommandOutput(text: string): string {
 export class GeminiAntigravityProvider extends BaseAgentProvider {
   private static toolExecutor: GeminiToolExecutor | null = null;
   private static serverConfigLoader: (() => GeminiServerConfig) | null = null;
+  private static mcpBridge: GeminiMcpBridge | null = null;
+  private static mcpConfig: McpConfigService | null = null;
+
+  /**
+   * Give Gemini the session's MCP servers, as Claude, Codex, Vibe and OpenCode
+   * get them: the same McpConfigService list (Nimbalyst's own servers plus the
+   * user's and the workspace's `.mcp.json`), narrowed to the session's MCP
+   * allowlist, served through the injected bridge.
+   */
+  static configureMcp(bridge: GeminiMcpBridge | null, loader: GeminiMcpConfigLoader | null): void {
+    GeminiAntigravityProvider.mcpBridge = bridge;
+    GeminiAntigravityProvider.mcpConfig = bridge
+      ? getMcpConfigService({ mcpConfigLoader: loader, claudeSettingsEnvLoader: null, shellEnvironmentLoader: null })
+      : null;
+  }
 
   private readonly sessionStates = new Map<string, SessionState>();
   private readonly server: AntigravityServerManager;
@@ -229,13 +280,33 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
     // back as one more user message, once per turn, as Claude Code does.
     let turnMessage = message;
     let stopFeedback: string | null = null;
+    state.turnCalls = [];
 
     try {
+      // SessionStart (once per session in this process) and UserPromptSubmit
+      // run before the model sees the turn; their context goes with the prompt.
+      if (state.workspacePath) {
+        const context: string[] = [];
+        if (!state.started) {
+          state.started = true;
+          context.push(...(await runProjectHooks(state.workspacePath, 'SessionStart', {
+            session_id: sessionId, source: messages && messages.length > 0 ? 'resume' : 'startup',
+          })).context);
+        }
+        const prompt = await userPromptSubmit(sessionId, state.workspacePath, message);
+        if (prompt.block) {
+          yield { type: 'error', error: `A project hook blocked this prompt: ${prompt.block}` };
+          return;
+        }
+        turnMessage = withHookContext(message, [...context, ...prompt.context]);
+      }
+      const turnTools = await this.turnTools(state, sessionId, documentContext, tools);
+
       for (let pass = 0; ; pass++) {
         for await (const step of state.toolLoop.run(
           turnMessage,
           turnSystemPrompt,
-          (tools ?? []) as Array<{ type: 'function'; function: { name: string } }>,
+          turnTools,
           (name, args) => this.executeTool(state, name, args),
           undefined,
           abortController.signal,
@@ -301,7 +372,7 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
               metadata: { role: 'assistant', timestamp: Date.now(), model: state.modelKey },
             });
             if (pass === 0 && state.workspacePath && !abortController.signal.aborted) {
-              const reasons = await stopHookReasons(sessionId, state.workspacePath, message, persisted);
+              const reasons = await stopHookReasons(sessionId, state.workspacePath, message, persisted, state.turnCalls);
               if (reasons.length > 0) {
                 stopFeedback = reasons.join('\n\n');
                 continue;
@@ -368,16 +439,43 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
   ): Promise<string> {
     // The project's PreToolUse hooks (shell guards, AWM role limits) see the
     // call under its Claude Code name before it runs.
+    const call: TurnToolCall = { id: `call-${state.turnCalls.length + 1}`, name, input: args };
+    state.turnCalls.push(call);
     if (state.workspacePath) {
       const denial = await preToolUseDenial(state.sessionId, state.workspacePath, name, args);
-      if (denial) return `Error: a project hook blocked ${name}: ${denial}`;
+      if (denial) {
+        call.isError = true;
+        return `Error: a project hook blocked ${name}: ${denial}`;
+      }
     }
+    const { text, isError } = await this.runTool(state, name, args);
+    call.isError = isError;
+    if (!state.workspacePath) return text;
+    // PostToolUse (or PostToolUseFailure) context goes back with the result.
+    const context = await postToolUseContext(state.sessionId, state.workspacePath, name, args, text, isError);
+    return context.length ? `${text}\n\n${context.join('\n\n')}` : text;
+  }
+
+  private async runTool(
+    state: SessionState,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<{ text: string; isError: boolean }> {
+    const failed = (text: string) => ({ text, isError: /^Error\b/.test(text) });
     if (name === 'run_command') {
-      return this.runCommand(state.workspacePath, args);
+      return failed(await this.runCommand(state.workspacePath, args));
+    }
+    const bridge = GeminiAntigravityProvider.mcpBridge;
+    if (name.startsWith('mcp__') && bridge) {
+      try {
+        return await bridge.call(state.sessionId, name, args);
+      } catch (error) {
+        return { text: `Error: ${name} failed: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+      }
     }
     const executor = GeminiAntigravityProvider.toolExecutor;
     if (!executor) {
-      return `Error: "${name}" cannot run -- no tool executor is installed for this provider.`;
+      return { text: `Error: "${name}" cannot run -- no tool executor is installed for this provider.`, isError: true };
     }
     const result = await executor({
       sessionId: state.sessionId,
@@ -386,7 +484,40 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
       args,
     });
     if (result.fileWrite) this.pendingEditSnapshots.push(result.fileWrite);
-    return result.text;
+    return failed(result.text);
+  }
+
+  /**
+   * The turn's tools: the host's tool-loop tools plus the session's MCP tools.
+   * An MCP tool whose bare name the host already supplies is left out, so a
+   * meta-agent session does not see its orchestration tools twice. MCP
+   * failures leave the host's tools in place rather than failing the turn.
+   */
+  private async turnTools(
+    state: SessionState,
+    sessionId: string,
+    documentContext: DocumentContext | undefined,
+    tools: AgentToolDefinition[] | undefined,
+  ): Promise<GeminiToolDefinition[]> {
+    const own = (tools ?? []) as unknown as GeminiToolDefinition[];
+    const bridge = GeminiAntigravityProvider.mcpBridge;
+    const mcpConfig = GeminiAntigravityProvider.mcpConfig;
+    if (!bridge || !mcpConfig || !state.workspacePath) return own;
+    try {
+      const servers = await mcpConfig.getMcpServersConfig({
+        sessionId,
+        workspacePath: documentContext?.mcpConfigWorkspacePath || state.workspacePath,
+        profile: 'standard',
+        allowlist: (await this.sessionDirectives.selection(sessionId)).mcpServers,
+      });
+      const names = new Set(own.map((t) => t.function.name));
+      const mcp = (await bridge.tools(sessionId, servers))
+        .filter((t) => !names.has(t.function.name) && !names.has(t.function.name.split('__').slice(2).join('__')));
+      return [...own, ...mcp];
+    } catch (error) {
+      console.warn('[GeminiAntigravity] MCP tools unavailable for this turn:', error);
+      return own;
+    }
   }
 
   /**
@@ -509,6 +640,7 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
       modelKey,
       toolLoop: new AntigravityToolLoopProtocol({ modelKey, server: this.server }),
       abortController: null,
+      turnCalls: [],
     };
     this.sessionStates.set(sessionId, state);
     return state;
