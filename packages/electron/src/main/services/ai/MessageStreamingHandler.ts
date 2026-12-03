@@ -1502,6 +1502,11 @@ export class MessageStreamingHandler {
           maxTokens: (session.providerConfig as any)?.maxTokens,
           temperature: (session.providerConfig as any)?.temperature,
           ...(turnEffortLevel && { effortLevel: turnEffortLevel }),
+          // Vibe shows the Extended toggle for models that can turn thinking
+          // off; its protocol maps a disabled mode to Vibe's `off` level.
+          ...(session.provider === 'mistral-vibe' && {
+            thinkingMode: resolveThinkingMode((session.metadata as any)?.thinkingMode, getDefaultThinkingMode()),
+          }),
         };
         const fullTurnModel = session.model || session.providerConfig?.model;
         if (fullTurnModel) {

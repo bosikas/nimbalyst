@@ -149,7 +149,9 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
           }
         }
         const model = readConfigValue(activeConfig, 'model');
-        const wanted = options.model?.startsWith(MODEL_PREFIX) ? options.model.slice(MODEL_PREFIX.length) : undefined;
+        // The turn path hands over the bare model ID (extractModelForProvider
+        // strips the provider prefix); the catalog and session paths keep it.
+        const wanted = options.model?.startsWith(MODEL_PREFIX) ? options.model.slice(MODEL_PREFIX.length) : options.model;
         if (wanted && wanted !== 'default' && wanted !== model) {
           const result = await connection.setSessionConfigOption({ sessionId, configId: 'model', value: wanted });
           activeConfig = result.configOptions;
@@ -170,6 +172,10 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
           }
           activeConfig = result.configOptions;
         }
+        // The base protocol caches this array per session and passes it back on
+        // the next turn of the same process. Keep it current, or a later switch
+        // back to the session's first model looks like a no-op and is skipped.
+        if (activeConfig !== config) config.splice(0, config.length, ...activeConfig);
         const selected = readConfigValue(activeConfig, 'model');
         return selected ? MODEL_PREFIX + selected : undefined;
       },

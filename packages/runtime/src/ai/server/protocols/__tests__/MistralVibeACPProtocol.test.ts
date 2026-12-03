@@ -276,6 +276,29 @@ describe('Mistral Vibe ACP', () => {
     }
   });
 
+  it('applies a bare model ID from the turn path and switches back within one process', async () => {
+    const protocol = new MistralVibeACPProtocol({ command: process.execPath, args: [fixture] });
+    const report = async (session: Awaited<ReturnType<typeof protocol.createSession>>) => {
+      const events: ProtocolEvent[] = [];
+      for await (const event of protocol.sendMessage(session, { content: '/report-config' })) events.push(event);
+      return events;
+    };
+    try {
+      // MessageStreamingHandler passes extractModelForProvider's result: no provider prefix.
+      const created = await protocol.createSession({ ...options, model: 'deepseek', raw: { effortLevel: 'low' } });
+      expect(created.appliedModel).toBe('mistral-vibe:deepseek');
+      expect(await report(created)).toContainEqual(expect.objectContaining({ type: 'text', content: 'deepseek:low' }));
+
+      // The cached session config must follow the switch, or returning to the
+      // session's first model is skipped as already selected.
+      const back = await protocol.resumeSession(created.id, { ...options, model: 'mistral-medium' });
+      expect(back.appliedModel).toBe('mistral-vibe:mistral-medium');
+      expect(await report(back)).toContainEqual(expect.objectContaining({ type: 'text', content: 'mistral-medium:high' }));
+    } finally {
+      protocol.destroy();
+    }
+  });
+
   it('resumes through a new process and streams permission, edits, context and usage', async () => {
     const onPermissionRequest = vi.fn(async () => ({ decision: 'allow', scope: 'once' } as const));
     const createProtocol = () => new MistralVibeACPProtocol({
