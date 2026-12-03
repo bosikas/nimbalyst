@@ -131,10 +131,11 @@ describe('Gemini project hooks', () => {
     const servers = { 'context-mode': { command: 'ctx' }, gopls: { command: 'gopls' } };
     const loader = vi.fn(async () => ({}));
     const bridge = {
+      // Always-load here so the model can call them straight away; deferral has its own test.
       tools: vi.fn(async () => [
-        { type: 'function' as const, function: { name: 'mcp__context-mode__ctx_search' } },
-        { type: 'function' as const, function: { name: 'mcp__gopls__go_search' } },
-        { type: 'function' as const, function: { name: 'mcp__nimbalyst__read_file' } },
+        { type: 'function' as const, function: { name: 'mcp__context-mode__ctx_search' }, alwaysLoad: true },
+        { type: 'function' as const, function: { name: 'mcp__gopls__go_search' }, alwaysLoad: true },
+        { type: 'function' as const, function: { name: 'mcp__nimbalyst__read_file' }, alwaysLoad: true },
       ]),
       call: vi.fn(async () => ({ text: 'found it', isError: false })),
     };
@@ -164,6 +165,43 @@ describe('Gemini project hooks', () => {
     const results = chunks.filter((c) => c.type === 'tool_call' && c.toolCall?.result !== undefined).map((c) => String(c.toolCall?.result));
     expect(results[0]).toContain('found it');
     expect(results[1]).toContain('a project hook blocked mcp__gopls__go_search: not for this role');
+  });
+
+  it('defers MCP tools that are not always-load until tool_search loads them, for the whole session', async () => {
+    writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({ hooks: {} }));
+    const bridge = {
+      tools: vi.fn(async () => [
+        { type: 'function' as const, function: { name: 'mcp__nimbalyst__update_session_meta' }, alwaysLoad: true },
+        { type: 'function' as const, function: { name: 'mcp__nimbalyst-backlog__backlog_get', description: 'Read one backlog item' } },
+      ]),
+      call: vi.fn(async () => ({ text: 'AIF-1', isError: false })),
+    };
+    GeminiAntigravityProvider.configureMcp(bridge, vi.fn(async () => ({})));
+    vi.spyOn(McpConfigService.prototype, 'getMcpServersConfig').mockResolvedValue({ 'nimbalyst-backlog': {} });
+    const getModelResponse = vi.spyOn(AntigravityServerManager.prototype, 'getModelResponse')
+      .mockResolvedValueOnce(JSON.stringify({ tool_call: { name: 'mcp__nimbalyst-backlog__backlog_get', arguments: {} } }))
+      .mockResolvedValueOnce(JSON.stringify({ tool_call: { name: 'tool_search', arguments: { query: 'select:backlog_get' } } }))
+      .mockResolvedValueOnce(JSON.stringify({ tool_call: { name: 'mcp__nimbalyst-backlog__backlog_get', arguments: { id: 1 } } }))
+      .mockResolvedValueOnce('Got it.')
+      .mockResolvedValueOnce('Next turn.');
+    const provider = new GeminiAntigravityProvider();
+    await provider.initialize({});
+    for await (const _ of provider.sendMessage('find AIF-1', undefined, 'defer-session', undefined, workspace)) { /* drain */ }
+    for await (const _ of provider.sendMessage('again', undefined, 'defer-session', undefined, workspace)) { /* drain */ }
+    provider.destroy();
+    GeminiAntigravityProvider.configureMcp(null, null);
+
+    const prompts = getModelResponse.mock.calls.map((call: unknown[]) => String(call[0]));
+    // Only its name, in tool_search's list, until loaded; the call before loading is refused.
+    expect(prompts[0]).toContain('mcp__nimbalyst__update_session_meta');
+    expect(prompts[0]).toContain('"name": "mcp__nimbalyst__update_session_meta"');
+    expect(prompts[0]).not.toContain('"name": "mcp__nimbalyst-backlog__backlog_get"');
+    expect(prompts[0]).toContain('Deferred tools:\\nmcp__nimbalyst-backlog__backlog_get');
+    expect(bridge.call).toHaveBeenCalledTimes(1);
+    expect(bridge.call).toHaveBeenCalledWith('defer-session', 'mcp__nimbalyst-backlog__backlog_get', { id: 1 });
+    // Loaded tools stay in the prompt on the next turn, and tool_search goes once nothing is deferred.
+    expect(prompts[4]).toContain('Read one backlog item');
+    expect(prompts[4]).not.toContain('Load deferred tools');
   });
 
   it('denies by exit code 2 or a deny decision, and lets other calls run', async () => {
