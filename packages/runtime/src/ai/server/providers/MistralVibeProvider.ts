@@ -39,6 +39,16 @@ async function removeProbeHome(home: string): Promise<void> {
   }
 }
 
+/**
+ * Limits the session's Vibe process to the allowlisted skills: Vibe drops the
+ * others from its listing and its skill tool. An empty `enabled_skills` means
+ * all skills, so an empty allowlist becomes a pattern no skill name matches.
+ * Vibe's own `vibe:*` plugin skills are not covered by `enabled_skills`.
+ */
+export function vibeSkillEnv(skills: readonly string[]): Record<string, string> {
+  return { VIBE_ENABLED_SKILLS: JSON.stringify(skills.length ? skills : ['re:^$']) };
+}
+
 export class MistralVibeProvider extends HeadlessCliAgentProvider {
   static readAccountUsage() {
     return this.withIsolatedProtocol(null, (protocol, workspace) => protocol.readAccountUsage(workspace));
@@ -179,10 +189,10 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
   }
 
   protected async configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string): Promise<void> {
-    const { skipDefaultInstructions } = await this.sessionDirectives.selection(sessionId);
+    const { skipDefaultInstructions, skillAllowlist } = await this.sessionDirectives.selection(sessionId);
     this.protocol.setSkipDefaultInstructions(skipDefaultInstructions);
     this.protocol.setExecutablePath(executablePath);
-    this.protocol.setProcessEnv(env);
+    this.protocol.setProcessEnv(skillAllowlist ? { ...env, ...vibeSkillEnv(skillAllowlist) } : env);
   }
 
   async steerTurn(sessionId: string, messageId: string, message: string, documentContext?: DocumentContext, attachments?: ChatAttachment[], waitingOnly = false) {

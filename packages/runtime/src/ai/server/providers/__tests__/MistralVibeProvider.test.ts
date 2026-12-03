@@ -191,3 +191,33 @@ it('uses the signed-in settings to discover Vibe models without changing the act
     await rm(userHome, { recursive: true, force: true });
   }
 });
+
+it('limits the Vibe process to the session skill allowlist', async () => {
+  const sessions: Record<string, Record<string, unknown>> = {
+    listed: { skillAllowlist: ['aifredas-domain', 'ui-review'] },
+    none: { skillAllowlist: [] },
+    open: {},
+  };
+  const get = vi.spyOn(AISessionsRepository, 'get').mockImplementation(async (id: string) => ({
+    id, provider: 'mistral-vibe', messages: [], createdAt: 0, updatedAt: 0, metadata: sessions[id],
+  }) as never);
+  class TestProvider extends MistralVibeProvider {
+    envFor(sessionId: string) {
+      let env: Record<string, string> | null = null;
+      // The protocol class is mocked in this file; stub the setters configureProtocol calls.
+      Object.assign(this.protocol, {
+        setSkipDefaultInstructions() {},
+        setExecutablePath() {},
+        setProcessEnv(value: Record<string, string> | null) { env = value; },
+      });
+      return this.configureProtocol('/bin/vibe-acp', { KEEP: '1' }, sessionId).then(() => env);
+    }
+  }
+  try {
+    expect(await new TestProvider().envFor('listed')).toEqual({ KEEP: '1', VIBE_ENABLED_SKILLS: '["aifredas-domain","ui-review"]' });
+    expect(await new TestProvider().envFor('none')).toEqual({ KEEP: '1', VIBE_ENABLED_SKILLS: '["re:^$"]' });
+    expect(await new TestProvider().envFor('open')).toEqual({ KEEP: '1' });
+  } finally {
+    get.mockRestore();
+  }
+});
