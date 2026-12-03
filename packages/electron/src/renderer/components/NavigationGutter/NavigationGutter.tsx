@@ -13,6 +13,7 @@ import { ExtensionDevIndicator } from '../ExtensionDevIndicator';
 import { ClaudeUsageIndicator } from '../ClaudeUsageIndicator';
 import { CodexUsageIndicator } from '../CodexUsageIndicator';
 import { VibeUsageIndicator } from '../VibeUsageIndicator';
+import { GeminiUsageIndicator } from '../GeminiUsageIndicator';
 import { VoiceModeButton } from '../UnifiedAI/VoiceModeButton';
 import { useExtensionGutterButtons, useExtensionBottomPanelButtons } from '../../extensions/panels/usePanels';
 import { PanelGutterBadgeBubble } from '../../extensions/panels/PanelGutterBadgeBubble';
@@ -493,6 +494,10 @@ export const NavigationGutter: React.FC<NavigationGutterProps> = ({
     {
       id: 'vibe-usage', section: 'indicators', icon: 'speed', label: 'Mistral Vibe Usage', hideable: true, scope: 'app',
       render: () => <VibeUsageIndicator />,
+    },
+    {
+      id: 'gemini-usage', section: 'indicators', icon: 'gemini', label: 'Gemini Usage', hideable: true, scope: 'app',
+      render: () => <GeminiUsageIndicator />,
     },
     {
       id: 'extension-dev', section: 'indicators', icon: 'extension', label: 'Extension Dev', hideable: true, scope: 'app',

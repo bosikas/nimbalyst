@@ -3,6 +3,7 @@ import type { SessionMeta } from '@nimbalyst/runtime/ai/adapters/sessionStore';
 import type { PanelGutterBadgeTone, ThemeContribution } from '@nimbalyst/extension-sdk';
 import type { ClaudeUsageData } from './claudeUsage';
 import type { CodexUsageData } from '../main/services/CodexUsageService';
+import type { GeminiUsageData } from '../main/services/GeminiUsageService';
 import type { MistralVibeProvider } from '@nimbalyst/runtime/ai/server';
 
 export type VibeUsageData = Awaited<ReturnType<typeof MistralVibeProvider.readAccountUsage>>;
@@ -10,7 +11,7 @@ export type BrowserUsageProvider = 'claude' | 'codex' | 'gemini' | 'vibe';
 export interface BrowserHostRailStatus {
   claude: ClaudeUsageData | null;
   codex: CodexUsageData | null;
-  gemini: null;
+  gemini: GeminiUsageData | null;
   vibe: VibeUsageData;
   badges: Record<string, { count: number; tone: PanelGutterBadgeTone }>;
 }

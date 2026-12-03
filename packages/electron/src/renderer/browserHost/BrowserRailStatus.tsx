@@ -3,9 +3,11 @@ import { useStore } from 'jotai';
 import type { BrowserHostRailStatus, BrowserUsageProvider } from '../../shared/browserHost';
 import { ClaudeUsageIndicator } from '../components/ClaudeUsageIndicator';
 import { CodexUsageIndicator } from '../components/CodexUsageIndicator';
+import { GeminiUsageIndicator } from '../components/GeminiUsageIndicator';
 import { VibeUsageIndicator } from '../components/VibeUsageIndicator';
 import { claudeUsageAtom } from '../store/atoms/claudeUsageAtoms';
 import { codexUsageAtom } from '../store/atoms/codexUsageAtoms';
+import { geminiUsageAtom } from '../store/atoms/geminiUsageAtoms';
 import { vibeUsageAtom } from '../store/listeners/vibeUsageListeners';
 import { useBrowserRefresh } from './useBrowserRefresh';
 import { prunePanelGutterBadges, setPanelGutterBadge } from '../extensions/panels/panelGutterBadges';
@@ -37,6 +39,7 @@ export function useBrowserRailStatus(request: Request) {
     lastApplied.current = generation;
     store.set(claudeUsageAtom, snapshot.claude);
     store.set(codexUsageAtom, snapshot.codex);
+    store.set(geminiUsageAtom, snapshot.gemini);
     store.set(vibeUsageAtom, snapshot.vibe);
     const badges = snapshot.badges;
     for (const panelId of Object.keys(previousBadges.current)) {
@@ -62,6 +65,7 @@ export function BrowserUsageIndicators({ refresh }: { refresh: (provider: Browse
   return <div className="browser-host-usage" aria-label="Provider usage">
     <ClaudeUsageIndicator onRefresh={() => refresh('claude')} />
     <CodexUsageIndicator onRefresh={() => refresh('codex')} />
+    <GeminiUsageIndicator onRefresh={() => refresh('gemini')} />
     <VibeUsageIndicator onRefresh={() => refresh('vibe')} />
   </div>;
 }

@@ -5,6 +5,7 @@ import { readBrowserRailStatus } from '../browserRailStatus';
 vi.mock('../../extensions/backendPanelBadges', () => ({ listBackendPanelGutterBadges: vi.fn() }));
 vi.mock('../../services/ClaudeUsageService', () => ({ claudeUsageService: { getCachedUsage: () => null, refresh: async () => null } }));
 vi.mock('../../services/CodexUsageService', () => ({ codexUsageService: { getCachedUsage: () => null, refresh: async () => null } }));
+vi.mock('../../services/GeminiUsageService', () => ({ geminiUsageService: { getCachedUsage: () => null, refresh: async () => null } }));
 vi.mock('../../services/VibeUsageService', () => ({ readVibeUsage: async () => null }));
 
 it('returns only badges from the browser workspace and preserves unread dots', async () => {

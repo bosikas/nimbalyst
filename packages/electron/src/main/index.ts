@@ -230,6 +230,8 @@ import { claudeUsageService } from './services/ClaudeUsageService';
 import { registerCodexUsageHandlers } from './ipc/CodexUsageHandlers';
 import { readVibeUsage } from './services/VibeUsageService';
 import { codexUsageService } from './services/CodexUsageService';
+import { registerGeminiUsageHandlers } from './ipc/GeminiUsageHandlers';
+import { geminiUsageService } from './services/GeminiUsageService';
 import { codexAuthService } from './services/CodexAuthService';
 import { registerExtensionHandlers, getClaudePluginPaths, initializeExtensionFileTypes } from './ipc/ExtensionHandlers';
 import { registerExtensionPermissionHandlers } from './ipc/ExtensionPermissionHandlers';
@@ -1771,6 +1773,8 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
     safeHandle('vibe-usage:get', () => readVibeUsage());
     safeHandle('vibe-usage:refresh', () => readVibeUsage(true));
     codexUsageService.initialize();
+    registerGeminiUsageHandlers();
+    geminiUsageService.initialize();
     registerPermissionHandlers();
     registerGitStatusHandlers();
     registerShellCommandHandlers();

@@ -45,6 +45,7 @@ import { useDialog } from '../../contexts/DialogContext';
 import { FileGutter } from '../AIChat/FileGutter';
 import { recordClaudeActivity } from '../../store/listeners/claudeUsageListeners';
 import { recordCodexActivity } from '../../store/listeners/codexUsageListeners';
+import { recordGeminiActivity } from '../../store/listeners/geminiUsageListeners';
 import { revealOwnedTerminal } from '../../store/listeners/terminalRevealListeners';
 import { PendingReviewBanner } from '../AIChat/PendingReviewBanner';
 import { WakeupBanner } from '../AIChat/WakeupBanner';
@@ -1381,6 +1382,8 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         recordClaudeActivity();
       } else if (provider === 'openai-codex') {
         recordCodexActivity();
+      } else if (provider === 'antigravity-acp') {
+        recordGeminiActivity();
       }
     } catch (error) {
       console.error('[SessionTranscript] Failed to send message:', error);
