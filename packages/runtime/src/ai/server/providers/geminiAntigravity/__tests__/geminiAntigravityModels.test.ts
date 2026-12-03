@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_GEMINI_MODEL_KEY,
   SEED_GEMINI_MODELS,
-  isOfferedFlashModel,
+  isOfferedGeminiModel,
   selectGeminiModels,
 } from '../geminiAntigravityModels';
 import type { AntigravityModelInfo } from '../AntigravityServerManager';
@@ -86,21 +86,50 @@ describe('selectGeminiModels', () => {
   });
 });
 
-describe('isOfferedFlashModel', () => {
+describe('isOfferedGeminiModel', () => {
   it('accepts a generation newer than the floor without a code change', () => {
     // The point of a floor rather than an allowlist: the next generation is
     // offered the moment the server reports it.
-    expect(isOfferedFlashModel('Gemini 3.9 Flash (High)')).toBe(true);
-    expect(isOfferedFlashModel('Gemini 4.0 Flash')).toBe(true);
+    expect(isOfferedGeminiModel('Gemini 3.9 Flash (High)')).toBe(true);
+    expect(isOfferedGeminiModel('Gemini 4.0 Flash')).toBe(true);
     // Compared component-wise, so a two-digit minor sorts after 3.9, not before 3.2.
-    expect(isOfferedFlashModel('Gemini 3.10 Flash')).toBe(true);
+    expect(isOfferedGeminiModel('Gemini 3.10 Flash')).toBe(true);
   });
 
   it('rejects lookalike products that merely share the prefix', () => {
     // Real labels from the 2.12.2 catalog -- different products, not Flash tiers.
-    expect(isOfferedFlashModel('Gemini 3.5 Flash Lite')).toBe(false);
-    expect(isOfferedFlashModel('Gemini 3.1 Flash Image')).toBe(false);
-    expect(isOfferedFlashModel('Gemini 3.1 Pro (High)')).toBe(false);
+    expect(isOfferedGeminiModel('Gemini 3.5 Flash Lite')).toBe(false);
+    expect(isOfferedGeminiModel('Gemini 3.1 Flash Image')).toBe(false);
+    expect(isOfferedGeminiModel('Gemini 3.1 Pro (High)')).toBe(false);
+    expect(isOfferedGeminiModel('Gemini 4 Hydrogen (Orchestrator)')).toBe(false);
+  });
+});
+
+/** Labels verbatim from GetAvailableModels on Antigravity 2.37.0 (Pro account). */
+describe('Gemini 4 families', () => {
+  it('offers the named Gemini 4 families at every effort tier', () => {
+    expect(isOfferedGeminiModel('Gemini 4 Carbon (Low)')).toBe(true);
+    expect(isOfferedGeminiModel('Gemini 4 Hydrogen (XHigh)')).toBe(true);
+    expect(isOfferedGeminiModel('Gemini 4 Neon (Medium)')).toBe(true);
+  });
+
+  it('keeps Gemini 3 families and Gemini 4 utility products out', () => {
+    expect(isOfferedGeminiModel('Gemini 3 Flash')).toBe(false);
+    expect(isOfferedGeminiModel('Gemini 3.5 Flash Lite')).toBe(false);
+    expect(isOfferedGeminiModel('Gemini 4 Lite')).toBe(false);
+  });
+
+  it('drops a duplicate label so the picker shows one row per model', () => {
+    const catalog = catalogOf(
+      ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'],
+      ['gemini-4-hydrogen-tiered-high', 'Gemini 4 Hydrogen (High)'],
+      ['gemini-4-carbon-medium', 'Gemini 4 Carbon (Medium)'],
+    );
+
+    expect(selectGeminiModels(catalog, new Set())).toEqual([
+      { key: 'gemini-4-carbon-medium', displayName: 'Gemini 4 Carbon (Medium)' },
+      { key: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)' },
+    ]);
   });
 });
 
@@ -113,7 +142,7 @@ describe('seed catalog', () => {
 
   it('seeds only models the picker would accept from live discovery', () => {
     for (const { displayName } of SEED_GEMINI_MODELS) {
-      expect(isOfferedFlashModel(displayName)).toBe(true);
+      expect(isOfferedGeminiModel(displayName)).toBe(true);
     }
   });
 });

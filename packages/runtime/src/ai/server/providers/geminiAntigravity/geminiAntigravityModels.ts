@@ -47,34 +47,43 @@ const GOOGLE_API_PROVIDER = 'API_PROVIDER_GOOGLE_GEMINI';
 const MIN_FLASH_GENERATION: readonly [major: number, minor: number] = [3, 7];
 
 /**
- * Matches the Flash agent labels and nothing else.
+ * Oldest major generation offered for the named Gemini 4 families (Carbon,
+ * Hydrogen, Neon, ...). Antigravity 2.37 dropped the "X.Y Flash" labels
+ * entirely: a Pro account's entitled Google models are all "Gemini 4 <Family>
+ * (<Tier>)", so a Flash-only filter left the picker on a seed list the server
+ * no longer knows.
+ */
+const MIN_FAMILY_MAJOR = 4;
+
+/**
+ * Matches agent labels: one family word after the version, then an optional
+ * effort tier.
  *
  * Anchored on both ends deliberately. The catalog also carries "Gemini 3.5
  * Flash Lite" and "Gemini 3.1 Flash Image", which are different products that
- * happen to share the prefix -- an unanchored match would drag them in.
+ * happen to share the prefix -- the single family word keeps them out.
  */
-const FLASH_LABEL = /^Gemini (\d+)(?:\.(\d+))? Flash(?: \((?:High|Medium|Low)\))?$/;
+const AGENT_LABEL = /^Gemini (\d+)(?:\.(\d+))? ([A-Z][a-z]+)(?: \((?:High|Medium|Low|XHigh)\))?$/;
+
+/** Family words that name a utility product, never an agent model. */
+const NON_AGENT_FAMILIES = new Set(['Lite', 'Image', 'Embedding']);
 
 /**
- * Generation of a Flash agent label as `[major, minor]`, or null when the
- * label is not a Flash agent at all.
- */
-function flashGeneration(displayName: string): [number, number] | null {
-  const match = FLASH_LABEL.exec(displayName);
-  if (!match) return null;
-  return [Number(match[1]), match[2] === undefined ? 0 : Number(match[2])];
-}
-
-/**
- * True when `displayName` is a Flash agent at or above `MIN_FLASH_GENERATION`.
+ * True when `displayName` is an agent model the picker should offer: a Flash
+ * agent at or above `MIN_FLASH_GENERATION`, or a named family at or above
+ * `MIN_FAMILY_MAJOR`.
  *
  * Compared component-wise rather than as a decimal so a future "Gemini 3.10
  * Flash" sorts after 3.9 instead of before 3.2.
  */
-export function isOfferedFlashModel(displayName: string): boolean {
-  const generation = flashGeneration(displayName);
-  if (!generation) return false;
-  const [major, minor] = generation;
+export function isOfferedGeminiModel(displayName: string): boolean {
+  const match = AGENT_LABEL.exec(displayName);
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = match[2] === undefined ? 0 : Number(match[2]);
+  const family = match[3];
+  if (NON_AGENT_FAMILIES.has(family)) return false;
+  if (family !== 'Flash') return major >= MIN_FAMILY_MAJOR;
   const [minMajor, minMinor] = MIN_FLASH_GENERATION;
   return major !== minMajor ? major > minMajor : minor >= minMinor;
 }
@@ -82,21 +91,20 @@ export function isOfferedFlashModel(displayName: string): boolean {
 /**
  * Fallback catalog, used only until the language server has been reached once.
  *
- * Seeded with 3.7 rather than the newer 3.8 on purpose: this list is what a
- * user sees before discovery has run, so it has to be a generation every
- * entitled account can actually serve, and 3.7 Flash is the one the backend
- * itself names in the #1519 error. Discovery adds 3.8 as soon as the server is
- * reachable.
+ * Gemini 4 Hydrogen is the fast tier (the server's own "flash worker" slot is a
+ * Hydrogen model) and was entitled and answering on a Pro account with
+ * Antigravity 2.37 on 2026-12-03, when the older 3.7 Flash keys had left the
+ * catalog. Discovery replaces this list as soon as the server is reachable.
  */
 export const SEED_GEMINI_MODELS: ReadonlyArray<{ key: string; displayName: string }> =
   Object.freeze([
-    { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' },
-    { key: 'gemini-3.7-flash-low', displayName: 'Gemini 3.7 Flash (Low)' },
-    { key: 'gemini-3.7-flash-medium', displayName: 'Gemini 3.7 Flash (Medium)' },
+    { key: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)' },
+    { key: 'gemini-4-hydrogen-low', displayName: 'Gemini 4 Hydrogen (Low)' },
+    { key: 'gemini-4-hydrogen-medium', displayName: 'Gemini 4 Hydrogen (Medium)' },
   ]);
 
 /** Default model key for a new Gemini session. */
-export const DEFAULT_GEMINI_MODEL_KEY = 'gemini-3.7-flash-medium';
+export const DEFAULT_GEMINI_MODEL_KEY = 'gemini-4-hydrogen-medium';
 
 /**
  * Strip the `antigravity-gemini-agent:` namespace off a stored model id.
@@ -119,7 +127,7 @@ export function bareGeminiModelKey(raw: string | undefined | null): string {
  * entitlement set is empty (an older server that does not report it) the
  * catalog is used unfiltered rather than showing nothing.
  *
- * Also restricted to Flash agents at or above `MIN_FLASH_GENERATION`. Retired
+ * Also restricted to agent models `isOfferedGeminiModel` accepts. Retired
  * tiers stay in the live catalog and stay entitled long after the backend
  * stops serving them, so neither signal can be relied on -- see #1519.
  *
@@ -139,7 +147,10 @@ export function selectGeminiModels(
     // An unlabelled entry is an internal/experimental slot (the server returns
     // several with no displayName). Nothing useful to show the user.
     if (!info.displayName) continue;
-    if (!isOfferedFlashModel(info.displayName)) continue;
+    if (!isOfferedGeminiModel(info.displayName)) continue;
+    // The catalog lists some labels twice (e.g. a "-tiered-" twin of
+    // "Gemini 4 Hydrogen (High)"); two identical picker rows help nobody.
+    if (out.some((m) => m.displayName === info.displayName)) continue;
     out.push({ key: info.key, displayName: info.displayName });
   }
   return out.sort((a, b) => a.displayName.localeCompare(b.displayName));
