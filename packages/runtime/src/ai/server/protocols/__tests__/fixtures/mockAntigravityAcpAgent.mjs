@@ -174,13 +174,22 @@ for await (const line of createInterface({ input: process.stdin })) {
     update(sessionId, 'agent_thought_chunk', { content: { type: 'text', text: 'Thinking' } });
     update(sessionId, 'usage_update', { used: 37, size: 1048576 });
     update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: `${loaded ? 'loaded' : 'new'} ${model} ${effort}` } });
-    update(sessionId, 'tool_call', toolCall);
-    pending = { id, sessionId };
+    const shellTool = {
+      toolCallId: 'shell-1', title: 'printf fixture', kind: 'execute', status: 'pending',
+      rawInput: { CommandLine: 'printf fixture', WaitMsBeforeAsync: 100 },
+    };
+    const reportTool = {
+      toolCallId: 'mcp-1', title: 'Run mcp_nimbalyst_awm_awm_report', kind: 'other', status: 'pending',
+      rawInput: { toolSummary: 'Submit result' },
+    };
+    const requestedTool = text === 'run fixture shell' ? shellTool : text === 'submit fixture report' ? reportTool : toolCall;
+    update(sessionId, 'tool_call', requestedTool);
+    pending = { id, sessionId, requestedTool };
     send({
       id: 'permission-1',
       method: 'session/request_permission',
       params: {
-        sessionId, toolCall, options: [
+        sessionId, toolCall: requestedTool, options: [
           { optionId: 'allow', kind: 'allow_once', name: 'Allow once' },
           { optionId: 'deny', kind: 'reject_once', name: 'Deny' },
         ],
@@ -200,10 +209,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     form = undefined;
   } else if (!method && id === 'permission-1' && pending) {
-    const { sessionId } = pending;
+    const { sessionId, requestedTool } = pending;
     update(sessionId, 'tool_call_update', {
-      toolCallId: toolCall.toolCallId, status: 'completed',
-      content: [{ type: 'diff', path: 'fixture.txt', oldText: 'old', newText: 'new' }],
+      toolCallId: requestedTool.toolCallId, status: 'completed',
+      content: requestedTool.kind === 'edit'
+        ? [{ type: 'diff', path: 'fixture.txt', oldText: 'old', newText: 'new' }]
+        : [{ type: 'content', content: { type: 'text', text: 'fixture' } }],
     });
     update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: result.outcome.optionId } });
     finish(pending.id, 'end_turn');

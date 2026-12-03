@@ -29,7 +29,7 @@ import type {
   AIProviderType,
   ChatAttachment,
 } from '../types';
-import type { AgentProtocol, ProtocolEvent, ToolResult } from '../protocols/ProtocolInterface';
+import type { AgentProtocol, ProtocolEvent, SessionOptions, ToolResult } from '../protocols/ProtocolInterface';
 import { AgentTurnInterruptedError } from '../protocols/ProtocolInterface';
 import type { FileChangeFidelity } from '../providerFileTracking';
 import type { McpConfigService } from '../services/McpConfigService';
@@ -145,7 +145,13 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   getFileChangeFidelity?(): FileChangeFidelity;
 
   /** Point the protocol adapter at the resolved executable and environment. */
-  protected abstract configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string, workspacePath?: string): void | Promise<void>;
+  protected abstract configureProtocol(
+    executablePath: string,
+    env: Record<string, string> | null,
+    sessionId?: string,
+    workspacePath?: string,
+    mcpServers?: NonNullable<SessionOptions['mcpServers']>,
+  ): void | Promise<void>;
 
   protected isNativeSlashCommand(_message: string): boolean {
     return false;
@@ -340,19 +346,19 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         yield { type: 'error', error: this.descriptor.notInstalledMessage };
         return;
       }
-      await this.configureProtocol(
-        executablePath ?? this.descriptor.executableName,
-        this.buildChildEnvironment(),
-        sessionId,
-        workspacePath,
-      );
-
       const mcpServers = await this.mcpConfigService.getMcpServersConfig({
         sessionId,
         workspacePath: documentContext?.mcpConfigWorkspacePath || workspacePath,
         profile: 'standard',
         allowlist: (await this.sessionDirectives.selection(sessionId)).mcpServers,
       });
+      await this.configureProtocol(
+        executablePath ?? this.descriptor.executableName,
+        this.buildChildEnvironment(),
+        sessionId,
+        workspacePath,
+        mcpServers,
+      );
 
       const existingSessionId = this.sessions.getSessionId(sessionId || '');
       const branchSource = this.descriptor.supportsNativeBranch ? documentContext?.branchedFromProviderSessionId : undefined;

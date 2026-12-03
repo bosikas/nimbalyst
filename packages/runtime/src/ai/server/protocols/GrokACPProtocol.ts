@@ -143,6 +143,7 @@ interface AcpAgentBehavior {
   onSessionUpdate?(update: SessionNotification['update']): void;
   isCompactionPrompt?(message: ProtocolMessage): boolean;
   normalizeToolInput?(input: Record<string, unknown>): Record<string, unknown>;
+  normalizeToolName?(title: string, mcpNames: readonly string[], input: unknown, nativeName: unknown): string;
   resumeWithoutReplay?: boolean;
   supportsFork?: boolean;
   forkFromStorage?: boolean;
@@ -188,6 +189,7 @@ interface ActiveTurnState {
   sessionId: string;
   nimbalystSessionId?: string;
   workspacePath: string;
+  mcpNames: readonly string[];
   permissionsPath?: string;
   signal: AbortSignal;
   finished: AbortController;
@@ -421,6 +423,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
       sessionId: session.id,
       nimbalystSessionId: message.sessionId,
       workspacePath,
+      mcpNames: Object.keys(raw.options.mcpServers ?? {}),
       permissionsPath: typeof raw.options.raw?.permissionsPath === 'string'
         ? raw.options.raw.permissionsPath
         : undefined,
@@ -713,7 +716,10 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     if (turn.nimbalystSessionId && !turn.signal.aborted && !turn.interruptionError) {
       this.agent.onActiveTurnUpdate?.(turn.nimbalystSessionId, update);
     }
-    for (const event of this.agent.mapUpdate(update, turn.workspacePath)) {
+    const mappedUpdate = update.sessionUpdate === 'tool_call' && typeof update.title === 'string' && this.agent.normalizeToolName
+      ? { ...update, title: this.agent.normalizeToolName(update.title, turn.mcpNames, update.rawInput, update.name) }
+      : update;
+    for (const event of this.agent.mapUpdate(mappedUpdate, turn.workspacePath)) {
       turn.queue.push(event);
       if (!turn.signal.aborted && !turn.interruptionError) {
         turn.interruptionError = turn.checkInterruption?.(event);
@@ -727,7 +733,11 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   ): Promise<RequestPermissionResponse> {
     const turn = this.activeTurns.get(params.sessionId);
     const providerToolName = deriveGrokProviderToolName(params.toolCall);
-    const toolName = deriveHostToolName(providerToolName, params.toolCall.kind);
+    const hostToolName = deriveHostToolName(providerToolName, params.toolCall.kind);
+    const nativeName = 'name' in params.toolCall ? params.toolCall.name : undefined;
+    const toolName = this.agent.normalizeToolName?.(
+      hostToolName, turn?.mcpNames ?? [], params.toolCall.rawInput, nativeName,
+    ) ?? hostToolName;
     const rawInput = normalizeArguments(params.toolCall.rawInput);
     const normalizedInput = rawInput && this.agent.normalizeToolInput?.(rawInput);
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { fileURLToPath } from 'node:url';
-import { spawn, type SpawnOptions } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,8 @@ import type { MCPServerConfig, ProtocolEvent } from '../ProtocolInterface';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
 import { AntigravityACPProvider } from '../../providers/AntigravityACPProvider';
 import type { AcpFormElicitationHandler } from '../GrokACPProtocol';
+import { prepareAntigravityManagedHome } from '../headless/antigravityProfileFiles';
+import { readAntigravityClaudeAgents, writeAntigravityClaudeAgents } from '../headless/antigravityClaudeAgents';
 
 const fixture = fileURLToPath(new URL('./fixtures/mockAntigravityAcpAgent.mjs', import.meta.url));
 const options = { workspacePath: process.cwd(), mcpServers: {} };
@@ -102,6 +104,112 @@ describe('Google Antigravity CLI ACP', () => {
     await expect(restarted.resumeSession('missing', options)).rejects.toThrow('Unknown fixture session');
     await expect(restarted.resumeSession(original.id, { ...options, model: 'antigravity-acp:removed' }))
       .rejects.toThrow('did not offer model "removed"');
+  });
+
+  it('passes the native shell command to the host hook and permission handlers', async () => {
+    const { protocol, permission } = createProtocol();
+    const session = await protocol.createSession(options);
+    const events = await Array.fromAsync(protocol.sendMessage(session, { content: 'run fixture shell' }));
+
+    expect(permission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      toolName: 'Bash',
+      toolInput: expect.objectContaining({ command: 'printf fixture' }),
+    }));
+    expect(events).toContainEqual(expect.objectContaining({
+      type: 'tool_call',
+      toolCall: expect.objectContaining({
+        name: 'Bash',
+        arguments: expect.objectContaining({ command: 'printf fixture' }),
+      }),
+    }));
+  });
+
+  it('uses the same MCP tool name for permission checks and report receipts', async () => {
+    const { protocol, permission } = createProtocol();
+    const session = await protocol.createSession({
+      ...options,
+      mcpServers: {
+        nimbalyst: { command: 'nimbalyst' },
+        nimbalyst_awm: { command: 'nimbalyst-awm' },
+      },
+    });
+    const events = await Array.fromAsync(protocol.sendMessage(session, { content: 'submit fixture report' }));
+    const toolName = 'mcp__nimbalyst_awm__awm_report';
+    const calls = events.filter(event => event.type === 'tool_call');
+
+    expect(calls.map(event => event.toolCall?.name)).toEqual([toolName, toolName]);
+    expect(permission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolName }));
+    expect(events).toContainEqual(expect.objectContaining({
+      type: 'tool_result', toolResult: expect.objectContaining({ id: 'mcp-1' }),
+    }));
+  });
+
+  it('preserves the regular CLI store and writes an approval hook for native tools', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'antigravity-hook-home-'));
+    try {
+      const source = join(root, 'native');
+      const managed = join(root, 'managed');
+      await mkdir(join(source, 'config'), { recursive: true });
+      await mkdir(join(source, 'antigravity-cli'));
+      await writeFile(join(source, 'config', 'hooks.json'), '{"custom":{"Stop":[]}}');
+      const plugin = join(source, 'config', 'plugins', 'custom');
+      await mkdir(plugin, { recursive: true });
+      await writeFile(join(source, 'config', 'mcp_config.json'), '{}');
+      await writeFile(join(plugin, 'plugin.json'), '{}');
+      await writeFile(join(plugin, 'mcp_config.json'), '{}');
+      const hook = await prepareAntigravityManagedHome(source, managed, true, false, true);
+
+      expect(await realpath(join(managed, 'antigravity-cli'))).toBe(await realpath(join(source, 'antigravity-cli')));
+      expect(await readFile(join(source, 'config', 'hooks.json'), 'utf8')).toBe('{"custom":{"Stop":[]}}');
+      expect(await readFile(hook!, 'utf8')).toContain('force_ask');
+      expect(JSON.parse(await readFile(hook!, 'utf8'))).toMatchObject({ custom: { Stop: [] } });
+      await expect(readFile(join(managed, 'config', 'mcp_config.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(join(managed, 'config', 'plugins', 'custom', 'mcp_config.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(join(managed, 'config', 'plugins', 'custom', 'plugin.json'), 'utf8')).resolves.toBe('{}');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('imports Claude profiles while intersecting their tools with the session MCP allowlist', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'antigravity-claude-agents-'));
+    try {
+      const agents = join(root, '.claude', 'agents');
+      await mkdir(agents, { recursive: true });
+      await writeFile(join(agents, 'reviewer.md'), [
+        '---', 'name: reviewer', 'description: Review changes',
+        'tools: Bash, Read, mcp__allowed__shape, mcp__filtered__write',
+        'disallowedTools: Bash', 'mcpServers: [allowed, filtered, unlisted]', 'skills: [review]',
+        '---', 'Check the patch.',
+      ].join('\n'));
+      const destination = join(root, 'managed');
+      const profiles = await readAntigravityClaudeAgents(root, join(root, 'user'));
+      await writeAntigravityClaudeAgents(destination, profiles, {
+        allowed: { command: 'allowed' },
+        unlisted: { command: 'unlisted' },
+      }, true, '/managed/hooks.json', async names => names.map(name => `/skills/${name}`));
+      const profile = await readFile(join(destination, 'nimbalyst-claude-reviewer.md'), 'utf8');
+
+      expect(profile).toContain('tools: ["read_file","send_message"]');
+      expect(profile).toContain('mcpServers: [{"name":"allowed","command":"allowed","enabledTools":["shape"]}]');
+      expect(profile).toContain('inheritMcp: false');
+      expect(profile).toContain('skills: ["/skills/review"]');
+      expect(profile).toContain('hooks: ["/managed/hooks.json",');
+      expect(profile).toContain('Check the patch.');
+      const launch = (toolCall: Record<string, unknown>) => {
+        const result = spawnSync(process.execPath, [
+          join(root, 'nimbalyst-agent-hooks', 'check-mcp.cjs'), 'nimbalyst-claude-reviewer',
+        ], { input: JSON.stringify({ toolCall }), encoding: 'utf8' });
+        expect(result.status).toBe(0);
+        return JSON.parse(result.stdout).decision;
+      };
+      expect(launch({ name: 'call_mcp_tool', args: { ServerName: 'allowed', ToolName: 'shape' } })).toBe('force_ask');
+      expect(launch({ name: 'mcp_allowed_shape' })).toBe('force_ask');
+      expect(launch({ name: 'mcp_unlisted_shape' })).toBe('deny');
+      expect(launch({ name: 'call_mcp_tool', args: { ServerName: 'allowed', ToolName: 'write' } })).toBe('deny');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('reuses the process and saved configuration on follow-up turns', async () => {

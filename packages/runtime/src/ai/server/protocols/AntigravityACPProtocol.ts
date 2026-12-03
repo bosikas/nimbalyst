@@ -1,12 +1,12 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { RequestError, type PromptResponse, type SessionConfigOption } from '@agentclientprotocol/sdk';
 import type { ProtocolEvent, ProtocolMessage, SessionOptions } from './ProtocolInterface';
 import { EFFORT_LEVELS, parseEffortLevel, selectSupportedEffortLevel } from '../effortLevels';
 import type { AIModel } from '../types';
 import { AcpStdioAgentProtocol, type GrokACPProtocolDeps } from './GrokACPProtocol';
-import { mapAntigravitySessionUpdate, normalizeAntigravityToolInput } from './headless/AntigravityRecordMapper';
+import { mapAntigravitySessionUpdate, normalizeAntigravityToolInput, normalizeAntigravityToolName } from './headless/AntigravityRecordMapper';
+import { writeAntigravityApprovalHook, writeAntigravityProfileFile } from './headless/antigravityProfileFiles';
 
 export const ANTIGRAVITY_PROVIDER = 'antigravity-acp';
 export const ANTIGRAVITY_EXECUTABLE = process.platform === 'win32' ? 'agy.exe' : 'agy';
@@ -27,7 +27,7 @@ const ISOLATED_AGENT = 'nimbalyst-no-default-instructions';
 // These two entries are documented as built-in skills in Antigravity.
 const BUILTIN_SKILLS = new Set(['agy-customizations', 'antigravity-guide']);
 const isNativeSkill = (name: string) => BUILTIN_SKILLS.has(name) || name.includes(':');
-function isolatedProfile(name: string, skills: readonly string[]): string {
+function isolatedProfile(name: string, skills: readonly string[], hookPath?: string): string {
   return `---
 name: ${name}
 description: Nimbalyst session with default instructions disabled
@@ -36,7 +36,7 @@ subagent: false
 inheritMcp: true
 inheritCustomizations: false
 skills: ${JSON.stringify(skills)}
----
+${hookPath ? `hooks: ${JSON.stringify([hookPath])}\n` : ''}---
 `;
 }
 
@@ -115,7 +115,8 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
         return { command, args: [
           ...args,
           ...(this.useMcpWorker ? ['--process-per-session'] : []),
-          ...(this.isolatedProfile ? ['--gemini-dir', this.isolatedProfile.directory, '--agent', this.isolatedProfile.agent] : []),
+          ...(this.isolatedProfile ? ['--gemini-dir', this.isolatedProfile.directory] : []),
+          ...(this.isolatedProfile?.agent ? ['--agent', this.isolatedProfile.agent] : []),
         ] };
       },
       supportsAttachments: true,
@@ -143,6 +144,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
       isCompactionPrompt: (message) => message.content.trim() === '/compact',
       mapUpdate: mapAntigravitySessionUpdate,
       normalizeToolInput: normalizeAntigravityToolInput,
+      normalizeToolName: normalizeAntigravityToolName,
       getUsage: readAntigravityUsage,
       configureSession: async (connection, sessionId, options, initialConfig) => {
         let config = initialConfig;
@@ -207,7 +209,12 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
     return this.commands.filter(({ name }) => isNativeSkill(name));
   }
 
-  async setIsolatedProfileHome(directory?: string, workspacePath?: string, skills: readonly string[] = []): Promise<void> {
+  async setIsolatedProfileHome(
+    directory?: string,
+    workspacePath?: string,
+    skills: readonly string[] = [],
+    projectHooks = false,
+  ): Promise<void> {
     if (!directory) {
       if (this.isolatedProfile) this.destroy();
       this.isolatedProfile = undefined;
@@ -217,29 +224,22 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
       ? createHash('sha256').update(JSON.stringify([workspacePath, skills])).digest('hex').slice(0, 20)
       : undefined;
     const agent = profileKey ? `${ISOLATED_AGENT}-${profileKey}` : ISOLATED_AGENT;
-    const content = isolatedProfile(agent, skills);
+    const hookPath = projectHooks ? join(directory, 'nimbalyst-approval-hooks.json') : undefined;
+    const content = isolatedProfile(agent, skills, hookPath);
     if (this.isolatedProfile?.directory === directory && this.isolatedProfile.content === content) return;
 
     // agy also stores resumable sessions under --gemini-dir. This directory
     // belongs to the app profile and must survive a process restart.
-    const agents = join(directory, 'agents');
-    const file = join(agents, `${agent}.md`);
-    const existing = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-      return undefined;
-    });
-    if (existing !== content) {
-      await mkdir(agents, { recursive: true, mode: 0o700 });
-      const pending = join(agents, `${randomUUID()}.tmp`);
-      try {
-        await writeFile(pending, content, { flag: 'wx', mode: 0o600 });
-        await rename(pending, file);
-      } finally {
-        await rm(pending, { force: true });
-      }
-    }
+    if (hookPath) await writeAntigravityApprovalHook(hookPath);
+    await writeAntigravityProfileFile(join(directory, 'agents', `${agent}.md`), content);
     this.destroy();
     this.isolatedProfile = { directory, agent, content };
+  }
+
+  setManagedProfileHome(directory: string): void {
+    if (this.isolatedProfile?.directory === directory && !this.isolatedProfile.agent) return;
+    this.destroy();
+    this.isolatedProfile = { directory, agent: '', content: '' };
   }
 
   override createSession(options: SessionOptions) {

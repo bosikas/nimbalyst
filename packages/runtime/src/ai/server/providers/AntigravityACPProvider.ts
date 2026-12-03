@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -18,6 +19,10 @@ import {
   type HeadlessCliAgentDescriptor,
   type HeadlessCliEnvironmentLoaders,
 } from './HeadlessCliAgentProvider';
+import { hasProjectHooks } from './geminiAntigravity/projectHooks';
+import type { MCPServerConfig } from '../protocols/ProtocolInterface';
+import { prepareAntigravityManagedHome } from '../protocols/headless/antigravityProfileFiles';
+import { readAntigravityClaudeAgents, writeAntigravityClaudeAgents } from '../protocols/headless/antigravityClaudeAgents';
 
 type AntigravityLoaders = HeadlessCliEnvironmentLoaders & {
   isolatedProfileHome?: string;
@@ -32,6 +37,7 @@ export interface AntigravityPluginRoot {
 }
 
 export class AntigravityACPProvider extends HeadlessCliAgentProvider {
+  private managedProfile?: Promise<string | undefined>;
   private static formElicitationHandler?: AcpFormElicitationHandler;
   private static loaders: AntigravityLoaders = {
     mcpConfigLoader: null,
@@ -134,17 +140,61 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     return AntigravityACPProvider.loaders;
   }
 
-  protected async configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string, workspacePath?: string): Promise<void> {
-    const { skipDefaultInstructions, skillAllowlist } = await this.sessionDirectives.selection(sessionId);
+  protected async configureProtocol(
+    executablePath: string,
+    env: Record<string, string> | null,
+    sessionId?: string,
+    workspacePath?: string,
+    mcpServers: Record<string, MCPServerConfig> = {},
+  ): Promise<void> {
+    const { skipDefaultInstructions, skillAllowlist, mcpServers: allowedMcp } = await this.sessionDirectives.selection(sessionId);
     const loaders = AntigravityACPProvider.loaders;
     const profileHome = loaders.isolatedProfileHome ?? join(homedir(), '.nimbalyst', 'antigravity-acp');
+    const projectHooks = !!(sessionId && workspacePath && await hasProjectHooks(workspacePath, 'PreToolUse'));
     const skills = skipDefaultInstructions && workspacePath
       ? await loaders.skillDirectoriesLoader?.(workspacePath, skillAllowlist)
       : undefined;
-    await this.protocol.setIsolatedProfileHome(skipDefaultInstructions ? profileHome : undefined, workspacePath, skills);
+    if (skipDefaultInstructions) {
+      await this.protocol.setIsolatedProfileHome(profileHome, workspacePath, skills, projectHooks);
+    } else if (sessionId && workspacePath) {
+      this.managedProfile ??= this.prepareStandardProfile(
+        profileHome, sessionId, workspacePath, projectHooks, mcpServers, allowedMcp !== undefined,
+      ).catch(error => {
+        this.managedProfile = undefined;
+        throw error;
+      });
+      const managed = await this.managedProfile;
+      if (managed) this.protocol.setManagedProfileHome(managed);
+    } else {
+      await this.protocol.setIsolatedProfileHome();
+    }
     this.protocol.setExecutablePath(executablePath);
     this.protocol.setProcessEnv(env);
     this.protocol.setApiKey(this.config?.apiKey);
+  }
+
+  private async prepareStandardProfile(
+    base: string,
+    sessionId: string,
+    workspacePath: string,
+    projectHooks: boolean,
+    mcpServers: Record<string, MCPServerConfig>,
+    scoped: boolean,
+  ): Promise<string | undefined> {
+    const userHome = homedir();
+    const profiles = await readAntigravityClaudeAgents(workspacePath, userHome);
+    if (!projectHooks && !profiles.length && !scoped) return undefined;
+    const key = createHash('sha256').update(sessionId).digest('hex').slice(0, 20);
+    const home = join(base, 'standard', key);
+    const hook = await prepareAntigravityManagedHome(join(userHome, '.gemini'), home, projectHooks, !!profiles.length, scoped);
+    if (profiles.length) {
+      const loader = AntigravityACPProvider.loaders.skillDirectoriesLoader;
+      await writeAntigravityClaudeAgents(
+        join(home, 'config', 'agents'), profiles, mcpServers, scoped, hook,
+        loader ? (names) => loader(workspacePath, names) : undefined,
+      );
+    }
+    return home;
   }
 
   protected getDefaultModelId(): string {

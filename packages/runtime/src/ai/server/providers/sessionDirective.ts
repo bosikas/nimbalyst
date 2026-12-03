@@ -43,6 +43,8 @@ export class FrozenSessionDirectives {
         .then(() => AISessionsRepository.get(sessionId))
         .then((session) => {
           const metadata = session?.metadata as Record<string, unknown> | undefined;
+          const owner = metadata?.sessionOwner as { extensionId?: unknown } | undefined;
+          const awm = (metadata?.ownerMetadata as { awm?: { skills?: unknown } } | undefined)?.awm;
           const value = metadata?.sessionDirective;
           const snapshot = metadata?.instructionSnapshot as { path?: string; content?: string } | undefined;
           const parts = [typeof value === 'string' && value.trim() ? value : undefined];
@@ -58,7 +60,9 @@ export class FrozenSessionDirectives {
             startupSkills: Array.isArray(metadata?.startupSkills) ? metadata.startupSkills.filter((s): s is string => typeof s === 'string') : undefined,
             guidanceProfile: isGuidanceProfile(metadata?.guidanceProfile) ? metadata.guidanceProfile : undefined,
             mcpServers: stringList(metadata?.mcpServerAllowlist),
-            skillAllowlist: stringList(metadata?.skillAllowlist),
+            skillAllowlist: stringList(metadata?.skillAllowlist)
+              ?? (session?.provider === 'antigravity-acp' && owner?.extensionId === 'com.marius.awm'
+                ? stringList(awm?.skills) : undefined),
             generateSummary: readSessionPolicy(metadata).generateSummary,
           };
         })

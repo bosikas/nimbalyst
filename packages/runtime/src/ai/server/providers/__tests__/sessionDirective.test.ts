@@ -42,4 +42,23 @@ describe('frozen instruction selection', () => {
     expect(plain.mcpServers).toBeUndefined();
     expect(plain.skillAllowlist).toBeUndefined();
   });
+
+  it('reads AWM role skills for Antigravity without trusting arbitrary owner metadata', async () => {
+    getSession.mockResolvedValue({
+      provider: 'antigravity-acp',
+      metadata: {
+        sessionOwner: { extensionId: 'com.marius.awm' },
+        ownerMetadata: { awm: { skills: ['pr-review'] } },
+      },
+    } as any);
+    expect(await new FrozenSessionDirectives().selection('review')).toMatchObject({ skillAllowlist: ['pr-review'] });
+    getSession.mockResolvedValue({
+      provider: 'antigravity-acp',
+      metadata: {
+        sessionOwner: { extensionId: 'com.example.other' },
+        ownerMetadata: { awm: { skills: ['other'] } },
+      },
+    } as any);
+    expect((await new FrozenSessionDirectives().selection('other')).skillAllowlist).toBeUndefined();
+  });
 });
