@@ -43,6 +43,7 @@ import {
   AntigravityVersionGateError,
 } from './geminiAntigravity/AntigravityServerManager';
 import { AntigravityToolLoopProtocol } from './geminiAntigravity/AntigravityToolLoopProtocol';
+import { preToolUseDenial, stopHookReasons } from './geminiAntigravity/projectHooks';
 import {
   DEFAULT_GEMINI_MODEL_KEY,
   bareGeminiModelKey,
@@ -224,77 +225,99 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
     // what file attribution and pre-edit history tags correlate on.
     const pendingCalls = new Map<string, { id: string; name: string; args: Record<string, unknown> }>();
 
-    try {
-      for await (const step of state.toolLoop.run(
-        message,
-        turnSystemPrompt,
-        (tools ?? []) as Array<{ type: 'function'; function: { name: string } }>,
-        (name, args) => this.executeTool(state, name, args),
-        undefined,
-        abortController.signal,
-      )) {
-        if (abortController.signal.aborted) break;
+    // A project Stop hook that blocks (AWM report, delivery) sends its reason
+    // back as one more user message, once per turn, as Claude Code does.
+    let turnMessage = message;
+    let stopFeedback: string | null = null;
 
-        if (step.type === 'tool_call') {
-          const id = `agy-${Date.now()}-${toolCallSeq++}`;
-          pendingCalls.set(step.name, { id, name: step.name, args: step.args });
-          yield { type: 'tool_call', toolCall: { id, name: step.name, arguments: step.args } };
-        } else if (step.type === 'tool_result') {
-          const pending = pendingCalls.get(step.name);
-          if (!pending) {
-            // No id to attribute a write to. Drop any buffered snapshot rather
-            // than letting it ride along to the NEXT tool's id, which would
-            // pin one tool's file change onto an unrelated call in the diff
-            // view. Losing the snapshot degrades to watcher attribution;
-            // mis-attributing it is a wrong answer stated confidently.
-            this.pendingEditSnapshots.length = 0;
-            continue;
+    try {
+      for (let pass = 0; ; pass++) {
+        for await (const step of state.toolLoop.run(
+          turnMessage,
+          turnSystemPrompt,
+          (tools ?? []) as Array<{ type: 'function'; function: { name: string } }>,
+          (name, args) => this.executeTool(state, name, args),
+          undefined,
+          abortController.signal,
+        )) {
+          if (abortController.signal.aborted) break;
+
+          if (step.type === 'tool_call') {
+            const id = `agy-${Date.now()}-${toolCallSeq++}`;
+            pendingCalls.set(step.name, { id, name: step.name, args: step.args });
+            yield { type: 'tool_call', toolCall: { id, name: step.name, arguments: step.args } };
+          } else if (step.type === 'tool_result') {
+            const pending = pendingCalls.get(step.name);
+            if (!pending) {
+              // No id to attribute a write to. Drop any buffered snapshot rather
+              // than letting it ride along to the NEXT tool's id, which would
+              // pin one tool's file change onto an unrelated call in the diff
+              // view. Losing the snapshot degrades to watcher attribution;
+              // mis-attributing it is a wrong answer stated confidently.
+              this.pendingEditSnapshots.length = 0;
+              continue;
+            }
+            // Emit the edit snapshots BEFORE the terminal tool_call chunk. That
+            // chunk closes the attribution window, and a snapshot arriving after
+            // it would tag a file the host has stopped associating with the call.
+            for (const snapshot of this.drainEditSnapshots(pending.id)) {
+              yield snapshot;
+            }
+            await this.logAgentMessageBestEffort(
+              sessionId,
+              'output',
+              JSON.stringify({ name: step.name, result: step.result, args: pending.args }),
+              // `toolUseId` is what makes a reloaded transcript agree with the
+              // live one: without it the parser has to mint a synthetic id, and
+              // the reloaded tool card is a different event from the streamed
+              // one. Rows written before this existed have none, which is why
+              // `GeminiAntigravityRawParser` still has a synthetic fallback.
+              { metadata: { role: 'tool', timestamp: Date.now(), toolUseId: pending.id } },
+            );
+            yield {
+              type: 'tool_call',
+              toolCall: {
+                id: pending.id,
+                name: pending.name,
+                arguments: pending.args,
+                result: step.result,
+              },
+            };
+            pendingCalls.delete(step.name);
+          } else if (step.type === 'text') {
+            finalText = step.content;
+            sawText = true;
+            // Always surface something: an empty assistant turn would otherwise
+            // leave the transcript with no assistant message at all for the turn.
+            yield {
+              type: 'text',
+              content: finalText.trim().length === 0 ? '(model returned no text)' : finalText,
+            };
+          } else if (step.type === 'complete') {
+            const persisted = finalText.trim().length === 0
+              ? (sawText ? '(model returned no text)' : '(no model response)')
+              : finalText;
+            await this.logAgentMessageBestEffort(sessionId, 'output', persisted, {
+              metadata: { role: 'assistant', timestamp: Date.now(), model: state.modelKey },
+            });
+            if (pass === 0 && state.workspacePath && !abortController.signal.aborted) {
+              const reasons = await stopHookReasons(sessionId, state.workspacePath, message, persisted);
+              if (reasons.length > 0) {
+                stopFeedback = reasons.join('\n\n');
+                continue;
+              }
+            }
+            yield { type: 'complete', content: persisted, isComplete: true };
           }
-          // Emit the edit snapshots BEFORE the terminal tool_call chunk. That
-          // chunk closes the attribution window, and a snapshot arriving after
-          // it would tag a file the host has stopped associating with the call.
-          for (const snapshot of this.drainEditSnapshots(pending.id)) {
-            yield snapshot;
-          }
-          await this.logAgentMessageBestEffort(
-            sessionId,
-            'output',
-            JSON.stringify({ name: step.name, result: step.result, args: pending.args }),
-            // `toolUseId` is what makes a reloaded transcript agree with the
-            // live one: without it the parser has to mint a synthetic id, and
-            // the reloaded tool card is a different event from the streamed
-            // one. Rows written before this existed have none, which is why
-            // `GeminiAntigravityRawParser` still has a synthetic fallback.
-            { metadata: { role: 'tool', timestamp: Date.now(), toolUseId: pending.id } },
-          );
-          yield {
-            type: 'tool_call',
-            toolCall: {
-              id: pending.id,
-              name: pending.name,
-              arguments: pending.args,
-              result: step.result,
-            },
-          };
-          pendingCalls.delete(step.name);
-        } else if (step.type === 'text') {
-          finalText = step.content;
-          sawText = true;
-          // Always surface something: an empty assistant turn would otherwise
-          // leave the transcript with no assistant message at all for the turn.
-          yield {
-            type: 'text',
-            content: finalText.trim().length === 0 ? '(model returned no text)' : finalText,
-          };
-        } else if (step.type === 'complete') {
-          const persisted = finalText.trim().length === 0
-            ? (sawText ? '(model returned no text)' : '(no model response)')
-            : finalText;
-          await this.logAgentMessageBestEffort(sessionId, 'output', persisted, {
-            metadata: { role: 'assistant', timestamp: Date.now(), model: state.modelKey },
-          });
-          yield { type: 'complete', content: persisted, isComplete: true };
         }
+        if (stopFeedback === null || abortController.signal.aborted) break;
+        turnMessage = stopFeedback;
+        stopFeedback = null;
+        finalText = '';
+        sawText = false;
+        await this.logAgentMessageBestEffort(sessionId, 'input', turnMessage, {
+          metadata: { role: 'user', timestamp: Date.now(), model: state.modelKey, source: 'stop-hook' },
+        });
       }
     } catch (error) {
       if (abortController.signal.aborted) return;
@@ -343,6 +366,12 @@ export class GeminiAntigravityProvider extends BaseAgentProvider {
     name: string,
     args: Record<string, unknown>,
   ): Promise<string> {
+    // The project's PreToolUse hooks (shell guards, AWM role limits) see the
+    // call under its Claude Code name before it runs.
+    if (state.workspacePath) {
+      const denial = await preToolUseDenial(state.sessionId, state.workspacePath, name, args);
+      if (denial) return `Error: a project hook blocked ${name}: ${denial}`;
+    }
     if (name === 'run_command') {
       return this.runCommand(state.workspacePath, args);
     }

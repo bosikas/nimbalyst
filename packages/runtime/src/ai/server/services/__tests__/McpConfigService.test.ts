@@ -594,4 +594,11 @@ describe('filterMcpServersByAllowlist', () => {
   it('keeps every server without an allowlist', () => {
     expect(filterMcpServersByAllowlist(config, undefined)).toBe(config);
   });
+
+  it('starts an opt-in server only when the allowlist names it, without the marker', () => {
+    const config = { nimbalyst: { url: 'x' }, playwright: { command: 'npx' }, gopls: { command: 'gopls', optIn: true } };
+    expect(filterMcpServersByAllowlist(config, undefined)).toEqual({ nimbalyst: { url: 'x' }, playwright: { command: 'npx' } });
+    expect(filterMcpServersByAllowlist(config, ['gopls'])).toEqual({ nimbalyst: { url: 'x' }, gopls: { command: 'gopls' } });
+    expect(filterMcpServersByAllowlist({ gopls: { command: 'gopls', optIn: false } }, undefined)).toEqual({ gopls: { command: 'gopls' } });
+  });
 });

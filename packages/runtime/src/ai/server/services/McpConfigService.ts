@@ -25,15 +25,25 @@ import { getHostEnvironment } from '../../../host/hostEnvironment';
 /**
  * Keep only the allowlisted server config keys. The core `nimbalyst` server is
  * always kept: session glue (permissions, prompts, edits) runs through it.
- * No allowlist keeps every server.
+ * No allowlist keeps every server except those marked `"optIn": true`: such a
+ * server (a heavy one like gopls that a role chooses) starts only when an
+ * allowlist names it. The marker is removed before a provider sees the config.
  */
 export function filterMcpServersByAllowlist<T>(
   config: Record<string, T>,
   allowlist: readonly string[] | undefined
 ): Record<string, T> {
-  if (!allowlist) return config;
-  const allowed = new Set([MCP_CORE, ...allowlist]);
-  return Object.fromEntries(Object.entries(config).filter(([name]) => allowed.has(name)));
+  const marked = (server: T): server is T & { optIn?: unknown } =>
+    !!server && typeof server === 'object' && 'optIn' in server;
+  if (!allowlist && !Object.values(config).some(marked)) return config;
+  const allowed = allowlist ? new Set([MCP_CORE, ...allowlist]) : null;
+  return Object.fromEntries(Object.entries(config)
+    .filter(([name, server]) => allowed ? allowed.has(name) : !(marked(server) && server.optIn === true))
+    .map(([name, server]) => {
+      if (!marked(server)) return [name, server];
+      const { optIn: _optIn, ...rest } = server;
+      return [name, rest as T];
+    }));
 }
 
 function requireLiteralConfig(serverName: string, value: unknown, key = ''): void {

@@ -121,6 +121,7 @@ registerSessionStoreFixture(async id => id === 'reviewer' ? {
   metadata: {
     instructionSnapshot: { path: 'review.md', content: 'Review the complete diff.' },
     startupSkills: ['pr-review (tools/pr-review/SKILL.md)'],
+    mcpServerAllowlist: ['gopls'],
   },
 } : null);
 
@@ -626,6 +627,22 @@ describe('OpenCodeProvider', () => {
     const options = vi.mocked(protocol.createSession).mock.calls[0][0] as { raw: { systemPrompt: string } };
     expect(options.raw.systemPrompt).toContain('Review the complete diff.');
     expect(options.raw.systemPrompt).toContain('pr-review (tools/pr-review/SKILL.md)');
+  });
+
+  it("keeps only the session's MCP list, like the other providers", async () => {
+    OpenCodeProvider.setMcpConfigLoader(async () => ({
+      gopls: { command: 'gopls', args: ['mcp'], optIn: true },
+      playwright: { command: 'npx', args: ['@playwright/mcp'] },
+    }));
+    const protocol = createMockProtocol();
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:default' });
+    for await (const _chunk of provider.sendMessage('Review the branch', undefined, 'reviewer', [], process.cwd())) {
+      // Drain the stream so the protocol receives the servers.
+    }
+    const options = vi.mocked(protocol.createSession).mock.calls[0][0] as { mcpServers: Record<string, unknown> };
+    expect(Object.keys(options.mcpServers)).toEqual(['gopls']);
+    expect(options.mcpServers.gopls).not.toHaveProperty('optIn');
   });
 
   it('streams text chunks from protocol text events', async () => {
