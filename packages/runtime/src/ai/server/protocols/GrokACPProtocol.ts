@@ -145,6 +145,7 @@ interface AcpAgentBehavior {
   normalizeToolInput?(input: Record<string, unknown>): Record<string, unknown>;
   resumeWithoutReplay?: boolean;
   supportsFork?: boolean;
+  forkFromStorage?: boolean;
   supportsAttachments?: boolean;
   supportsSseMcp?: boolean;
 }
@@ -387,9 +388,9 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
 
   async forkSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
     if (!this.agent.supportsFork) return this.createSession(options);
-    await this.resumeSession(sessionId, options);
-    const connection = await this.getConnection();
+    if (!this.agent.forkFromStorage) await this.resumeSession(sessionId, options);
     const cwd = await resolveGrokCwd(options.workspacePath);
+    const connection = await this.getConnection(cwd);
     const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
     const result = await connection.unstable_forkSession({ sessionId, cwd, mcpServers });
     const state: GrokSessionState = {

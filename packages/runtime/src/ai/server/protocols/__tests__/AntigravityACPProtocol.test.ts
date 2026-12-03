@@ -95,7 +95,10 @@ describe('Google Antigravity CLI ACP', () => {
       toolName: 'Edit', toolInput: expect.objectContaining({ file_path: 'fixture.txt' }),
     }));
     expect(restarted.getSlashCommands()).toEqual(['compact']);
-    expect(restarted.getSkillDetails()).toEqual([{ name: 'antigravity-guide', description: 'Use the built-in guide' }]);
+    expect(restarted.getSkillDetails()).toEqual([
+      { name: 'antigravity-guide', description: 'Use the built-in guide' },
+      { name: 'sample:review', description: 'Review with the sample plugin' },
+    ]);
     await expect(restarted.resumeSession('missing', options)).rejects.toThrow('Unknown fixture session');
     await expect(restarted.resumeSession(original.id, { ...options, model: 'antigravity-acp:removed' }))
       .rejects.toThrow('did not offer model "removed"');
@@ -114,6 +117,13 @@ describe('Google Antigravity CLI ACP', () => {
     expect(events).toContainEqual({ type: 'text', content: 'pro extra: 3 changes' });
     expect(launch).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/agy/), ['acp'],
       expect.objectContaining({ cwd: await realpath(cwd) }));
+  });
+
+  it('forks the persisted native history without loading the source into the new process', async () => {
+    const { protocol } = createProtocol(undefined, undefined, 'fork-from-storage');
+    const fork = await protocol.forkSession('agy-fixture-session', { ...options, model: 'pro' });
+    expect(fork).toMatchObject({ id: 'agy-fixture-fork', appliedModel: 'antigravity-acp:pro' });
+    await expect(protocol.forkSession('missing-source', options)).rejects.toThrow('Unknown fork source');
   });
 
   it('sends native compaction without an instruction block and reports completion', async () => {
@@ -138,15 +148,17 @@ describe('Google Antigravity CLI ACP', () => {
     const launchArgs = ['acp', '--gemini-dir', home, '--agent', 'nimbalyst-no-default-instructions'];
     try {
       const original = freshProtocol();
-      await original.setIsolatedProfileHome(home);
+      const selectedSkills = [join(workspacePath, 'skills', 'selected')];
+      await original.setIsolatedProfileHome(home, undefined, selectedSkills);
       const file = await readFile(join(home, 'agents', 'nimbalyst-no-default-instructions.md'), 'utf8');
       expect(file).toContain('inheritCustomizations: false');
       expect(file).toContain('inheritMcp: true');
+      expect(file).toContain(`skills: ${JSON.stringify(selectedSkills)}`);
       const session = await original.createSession({ workspacePath });
       original.destroy();
 
       const restarted = freshProtocol();
-      await restarted.setIsolatedProfileHome(home);
+      await restarted.setIsolatedProfileHome(home, undefined, selectedSkills);
       await expect(restarted.resumeSession(session.id, { workspacePath })).resolves.toMatchObject({ id: session.id });
       expect(launch.mock.calls.map(([, args, options]) => [args, options.cwd])).toEqual([
         [launchArgs, workspacePath], [launchArgs, workspacePath],

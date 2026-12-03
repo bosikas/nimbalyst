@@ -981,9 +981,17 @@ export class SessionManager {
       branchTitle = `(branch ${maxCounter + 1}) ${baseTitle}`;
     }
 
-    // Store source session's providerSessionId so we can fork from it
-    // This is the Claude SDK's session ID that we need to resume from
+    // Store the native source ID so the provider can fork with its history.
     const branchedFromProviderSessionId = parentSession.providerSessionId;
+    // Antigravity stores sessions with an isolated --gemini-dir when defaults
+    // are skipped. The branch must keep that selection to find its parent.
+    const parentMetadata = parentSession.metadata;
+    const metadata = parentSession.provider === 'antigravity-acp' && parentMetadata
+      ? Object.fromEntries([
+          'skipDefaultInstructions', 'instructionSnapshot', 'sessionDirective', 'startupSkills',
+          'guidanceProfile', 'mcpServerAllowlist', 'skillAllowlist',
+        ].filter(key => parentMetadata[key] !== undefined).map(key => [key, parentMetadata[key]]))
+      : undefined;
 
     // Create the branch session with branch tracking
     // NOTE: branchedFromSessionId is SEPARATE from parentSessionId (hierarchical workstreams)
@@ -1004,6 +1012,7 @@ export class SessionManager {
       branchedFromSessionId: parentSessionId,  // The session this branch was forked from
       branchPointMessageId,
       branchedAt: now,
+      metadata,
     });
 
     const session: SessionData = {
@@ -1027,6 +1036,7 @@ export class SessionManager {
       branchedAt: now,
       // Store source session's provider session ID for forking
       branchedFromProviderSessionId,
+      metadata,
     };
 
     this.currentSession = session;

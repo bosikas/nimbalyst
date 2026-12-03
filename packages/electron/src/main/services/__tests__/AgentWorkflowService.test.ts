@@ -86,6 +86,38 @@ describe('AgentWorkflowService', () => {
     }
   });
 
+  it('retains plugin and project skill provenance and keeps selected skills available to private profiles', async () => {
+    const plugin = path.join(workspacePath, '.agents', 'plugins', 'review-tools');
+    const bundled = path.join(plugin, 'skills', 'check');
+    const installed = path.join(userHomePath, 'installed-audit');
+    const installedSkill = path.join(installed, 'skills', 'summarize');
+    const internal = path.join(workspacePath, '.agents', 'skills', 'internal');
+    for (const dir of [bundled, installedSkill, internal]) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'plugin.json'), JSON.stringify({ name: 'review-tools', version: '1.0.0' }));
+    fs.writeFileSync(path.join(bundled, 'SKILL.md'), '---\nname: check\ndescription: Check the project\n---\nRead the plugin checklist.');
+    fs.writeFileSync(path.join(installedSkill, 'SKILL.md'), '---\nname: summarize\ndescription: Summarize findings\n---\nWrite an audit summary.');
+    fs.writeFileSync(path.join(internal, 'SKILL.md'), '---\nname: internal\nuser-invocable: false\n---\nInternal guidance.');
+    const service = new AgentWorkflowService(workspacePath, {
+      userHomePath,
+      antigravityPluginsLoader: async () => [{ name: 'audit', path: installed }],
+    });
+    const provider = 'antigravity-acp';
+    const catalog = await service.listEntries({
+      provider,
+      nativeCommands: [{ name: 'check', description: 'Check the project' }, { name: 'review', description: 'Use the CLI review command' }],
+      nativeSkills: [{ name: 'audit:summarize', description: 'Summarize findings' }],
+    });
+    expect(catalog.map(({ name, kind, source }) => ({ name, kind, source }))).toEqual([
+      { name: 'review-tools:check', kind: 'skill', source: 'plugin' },
+      { name: 'audit:summarize', kind: 'skill', source: 'plugin' },
+      { name: 'review', kind: 'command', source: 'builtin' },
+    ]);
+    await expect(service.expandGeminiSkillInvocation('/review-tools:check patch', provider)).resolves.toContain('Read the plugin checklist.');
+    await expect(service.getAntigravitySkillDirectories()).resolves.toEqual([bundled, installedSkill, internal].sort());
+    await expect(service.getAntigravitySkillDirectories(['audit:summarize'])).resolves.toEqual([installedSkill]);
+    await expect(service.getAntigravitySkillDirectories([])).resolves.toEqual([]);
+  });
+
   it('loads extension agentWorkflows into the picker and exports them for Claude and Codex', async () => {
     const extensionPath = path.join(extensionsDir, 'repair-tools');
     const workflowsPath = path.join(extensionPath, 'agent-workflows');

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * agy reads no project hook file, so Nimbalyst runs the workspace's
- * .claude/settings.json hooks around it: PreToolUse on each permission request
+ * Nimbalyst runs the workspace's .claude/settings.json hooks around agy:
+ * PreToolUse on each permission request
  * (before any trust shortcut) and PostToolUse once a call has its result.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';

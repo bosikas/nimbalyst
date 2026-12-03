@@ -145,6 +145,23 @@ describe('SessionManager (runtime server)', () => {
     expect(session).toMatchObject({ parentSessionId: 'parent', createdBySessionId: 'parent', worktreeId: 'wt' });
   });
 
+  it('carries an Antigravity native branch into the same instruction profile with its allowlists', async () => {
+    const metadata = {
+      skipDefaultInstructions: true,
+      instructionSnapshot: { path: '/profiles/review.md', content: 'Review first.' },
+      mcpServerAllowlist: ['repository'],
+      skillAllowlist: ['audit:check'],
+    };
+    vi.spyOn(manager, 'loadSession').mockResolvedValueOnce({
+      id: 'parent', provider: 'antigravity-acp', providerSessionId: 'native-parent', workspacePath: 'ws',
+      messages: [], createdAt: 0, updatedAt: 0, metadata: { ...metadata, sessionOwner: 'parent-only' },
+    });
+    const insert = vi.spyOn(store, 'create');
+    const branch = await manager.branchSession('parent', undefined, 'ws');
+    expect(branch).toMatchObject({ branchedFromProviderSessionId: 'native-parent', metadata });
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ branchedFromSessionId: 'parent', metadata }));
+  });
+
   it('returns persisted tool messages when listing sessions', async () => {
     const session = await manager.createSession('claude-code', { content: 'text' }, 'ws');
 

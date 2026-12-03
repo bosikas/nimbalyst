@@ -66,7 +66,7 @@ export function SessionCreationOptions({ open, onClose, onCreate, provider }: { 
         <label className="session-custom-control"><span>Skip default instruction files</span><input type="checkbox" checked={canSkipDefaultInstructions && instructions.skipDefaultInstructions} disabled={busy || !canSkipDefaultInstructions} onChange={event => setInstructions(previous => ({ ...previous, skipDefaultInstructions: event.target.checked }))} /></label>
         <p className="session-custom-note">
           {antigravityCli
-            ? 'Skipping defaults disables inherited Antigravity rules, skills, and CLI hooks. You can still select a project skill from the slash menu.'
+            ? 'Skipping defaults keeps discovered skills available. Antigravity CLI hooks are disabled in this mode.'
             : provider === 'antigravity-gemini-agent'
               ? 'The Gemini Connect-RPC bridge has no native workspace rule loading.'
               : 'Codex skips AGENTS.md. Claude Agent skips CLAUDE.md and rules.'}{' '}

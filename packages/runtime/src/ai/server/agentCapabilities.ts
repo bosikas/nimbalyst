@@ -201,7 +201,7 @@ export const BUILTIN_AGENT_CAPABILITIES: Readonly<Record<AIProviderType, AgentCa
     slashCommands: true,
     skills: true,
     compaction: 'slash-command',
-    contextReporting: 'token-counts',
+    contextReporting: 'context-window',
   },
 });
 

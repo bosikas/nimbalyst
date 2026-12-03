@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RequestError, type PromptResponse, type SessionConfigOption } from '@agentclientprotocol/sdk';
@@ -26,15 +26,19 @@ const ISOLATED_AGENT = 'nimbalyst-no-default-instructions';
 // ACP advertises every invocable item through the same command notification.
 // These two entries are documented as built-in skills in Antigravity.
 const BUILTIN_SKILLS = new Set(['agy-customizations', 'antigravity-guide']);
-const ISOLATED_PROFILE = `---
-name: ${ISOLATED_AGENT}
+const isNativeSkill = (name: string) => BUILTIN_SKILLS.has(name) || name.includes(':');
+function isolatedProfile(name: string, skills: readonly string[]): string {
+  return `---
+name: ${name}
 description: Nimbalyst session with default instructions disabled
 mainAgent: true
 subagent: false
 inheritMcp: true
 inheritCustomizations: false
+skills: ${JSON.stringify(skills)}
 ---
 `;
+}
 
 function selectOption(config: SessionConfigOption[], category: 'model' | 'thought_level' | 'mode') {
   return config.find((option) =>
@@ -96,7 +100,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   private apiKey?: string;
   private useMcpWorker = false;
   private launchedMcpWorker?: boolean;
-  private isolatedProfileHome?: string;
+  private isolatedProfile?: { directory: string; agent: string; content: string };
   private commands: Array<{ name: string; description: string }> = [];
 
   constructor(deps?: GrokACPProtocolDeps) {
@@ -111,12 +115,14 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
         return { command, args: [
           ...args,
           ...(this.useMcpWorker ? ['--process-per-session'] : []),
-          ...(this.isolatedProfileHome ? ['--gemini-dir', this.isolatedProfileHome, '--agent', ISOLATED_AGENT] : []),
+          ...(this.isolatedProfile ? ['--gemini-dir', this.isolatedProfile.directory, '--agent', this.isolatedProfile.agent] : []),
         ] };
       },
       supportsAttachments: true,
       supportsSseMcp: false,
       resumeWithoutReplay: true,
+      supportsFork: true,
+      forkFromStorage: true,
       authentication: () => ({
         methodId: this.apiKey ? 'gemini-api-key' : undefined,
         env: {
@@ -190,7 +196,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   }
 
   getSlashCommandDetails(): Array<{ name: string; description: string }> {
-    const commands = this.commands.filter(({ name }) => !BUILTIN_SKILLS.has(name));
+    const commands = this.commands.filter(({ name }) => !isNativeSkill(name));
     if (!commands.some(({ name }) => name === 'compact')) {
       commands.push({ name: 'compact', description: 'Summarize earlier turns to free context' });
     }
@@ -198,33 +204,42 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   }
 
   getSkillDetails(): Array<{ name: string; description: string }> {
-    return this.commands.filter(({ name }) => BUILTIN_SKILLS.has(name));
+    return this.commands.filter(({ name }) => isNativeSkill(name));
   }
 
-  async setIsolatedProfileHome(directory?: string): Promise<void> {
-    if (this.isolatedProfileHome === directory) return;
-    if (directory) {
-      // agy also stores resumable sessions under --gemini-dir. This directory
-      // belongs to the app profile and must survive a process restart.
-      const agents = join(directory, 'agents');
-      const file = join(agents, `${ISOLATED_AGENT}.md`);
-      const existing = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-        return undefined;
-      });
-      if (existing !== ISOLATED_PROFILE) {
-        await mkdir(agents, { recursive: true, mode: 0o700 });
-        const pending = join(agents, `${randomUUID()}.tmp`);
-        try {
-          await writeFile(pending, ISOLATED_PROFILE, { flag: 'wx', mode: 0o600 });
-          await rename(pending, file);
-        } finally {
-          await rm(pending, { force: true });
-        }
+  async setIsolatedProfileHome(directory?: string, workspacePath?: string, skills: readonly string[] = []): Promise<void> {
+    if (!directory) {
+      if (this.isolatedProfile) this.destroy();
+      this.isolatedProfile = undefined;
+      return;
+    }
+    const profileKey = workspacePath
+      ? createHash('sha256').update(JSON.stringify([workspacePath, skills])).digest('hex').slice(0, 20)
+      : undefined;
+    const agent = profileKey ? `${ISOLATED_AGENT}-${profileKey}` : ISOLATED_AGENT;
+    const content = isolatedProfile(agent, skills);
+    if (this.isolatedProfile?.directory === directory && this.isolatedProfile.content === content) return;
+
+    // agy also stores resumable sessions under --gemini-dir. This directory
+    // belongs to the app profile and must survive a process restart.
+    const agents = join(directory, 'agents');
+    const file = join(agents, `${agent}.md`);
+    const existing = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return undefined;
+    });
+    if (existing !== content) {
+      await mkdir(agents, { recursive: true, mode: 0o700 });
+      const pending = join(agents, `${randomUUID()}.tmp`);
+      try {
+        await writeFile(pending, content, { flag: 'wx', mode: 0o600 });
+        await rename(pending, file);
+      } finally {
+        await rm(pending, { force: true });
       }
     }
     this.destroy();
-    this.isolatedProfileHome = directory;
+    this.isolatedProfile = { directory, agent, content };
   }
 
   override createSession(options: SessionOptions) {
@@ -235,6 +250,11 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   override resumeSession(sessionId: string, options: SessionOptions) {
     this.configureLaunch(options);
     return super.resumeSession(sessionId, options);
+  }
+
+  override forkSession(sessionId: string, options: SessionOptions) {
+    this.configureLaunch(options);
+    return super.forkSession(sessionId, options);
   }
 
   protected override buildPromptBlocks(message: ProtocolMessage, systemPrompt?: string) {

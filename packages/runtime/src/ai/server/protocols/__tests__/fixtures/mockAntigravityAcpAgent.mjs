@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -80,12 +81,23 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     reply(id, { sessionId: 'agy-fixture-session', configOptions: configOptions() });
   } else if (method === 'session/resume') {
+    if (process.argv.includes('fork-from-storage')) {
+      fail(id, -32602, 'Forking must not load or reconfigure the source');
+      continue;
+    }
     if (params.sessionId !== 'agy-fixture-session') {
       fail(id, -32602, 'Unknown fixture session');
       continue;
     }
     loaded = true;
     reply(id, { configOptions: configOptions() });
+  } else if (method === 'session/fork') {
+    if (params.sessionId !== 'agy-fixture-session') {
+      fail(id, -32602, 'Unknown fork source');
+      continue;
+    }
+    loaded = true;
+    reply(id, { sessionId: 'agy-fixture-fork', configOptions: configOptions() });
   } else if (method === 'session/set_config_option') {
     changes++;
     if (params.configId === 'agent-mode') mode = params.value;
@@ -156,6 +168,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       availableCommands: [
         { name: 'compact', description: 'Compact this conversation' },
         { name: 'antigravity-guide', description: 'Use the built-in guide' },
+        { name: 'sample:review', description: 'Review with the sample plugin' },
       ],
     });
     update(sessionId, 'agent_thought_chunk', { content: { type: 'text', text: 'Thinking' } });

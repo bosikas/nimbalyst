@@ -268,6 +268,19 @@ describe('ContextUsageDisplay - cumulative rows are labeled as session totals (#
 });
 
 describe('ContextUsageDisplay - measured provider support (#914)', () => {
+  it('renders Antigravity current context fill using the CLI window', () => {
+    renderMeter(<ContextUsageDisplay
+      provider="antigravity-acp"
+      inputTokens={100_000}
+      outputTokens={20_000}
+      totalTokens={120_000}
+      contextWindow={200_000}
+      currentContext={{ tokens: 40_000, contextWindow: 200_000 }}
+    />);
+
+    expect(screen.getByTestId('context-indicator').textContent).toContain('20%');
+  });
+
   it('does not render an indicator for a provider that reports no usage', () => {
     renderMeter(
       <ContextUsageDisplay

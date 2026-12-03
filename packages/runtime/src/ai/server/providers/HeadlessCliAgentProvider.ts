@@ -106,6 +106,8 @@ export interface HeadlessCliAgentDescriptor {
   permissionModeMessage: string;
   /** Whether this transport can pause and round-trip per-tool approval. */
   supportsToolPermissions?: boolean;
+  /** Branched sessions can preserve the provider's native conversation history. */
+  supportsNativeBranch?: boolean;
   /** Project assistant text from native chunks in their original order. */
   streamedAssistantText?: boolean;
   /**
@@ -143,7 +145,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   getFileChangeFidelity?(): FileChangeFidelity;
 
   /** Point the protocol adapter at the resolved executable and environment. */
-  protected abstract configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string): void | Promise<void>;
+  protected abstract configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string, workspacePath?: string): void | Promise<void>;
 
   protected isNativeSlashCommand(_message: string): boolean {
     return false;
@@ -342,6 +344,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         executablePath ?? this.descriptor.executableName,
         this.buildChildEnvironment(),
         sessionId,
+        workspacePath,
       );
 
       const mcpServers = await this.mcpConfigService.getMcpServersConfig({
@@ -352,7 +355,8 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
       });
 
       const existingSessionId = this.sessions.getSessionId(sessionId || '');
-      const isResumedSession = !!existingSessionId;
+      const branchSource = this.descriptor.supportsNativeBranch ? documentContext?.branchedFromProviderSessionId : undefined;
+      const isResumedSession = !!(existingSessionId || branchSource);
       const resolvedModel = this.config?.model || this.getDefaultModelId();
 
       const sessionOptions = {
@@ -367,9 +371,11 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
           thinkingMode: this.config?.thinkingMode,
         },
       };
-      const session = isResumedSession
+      const session = existingSessionId
         ? await this.protocol.resumeSession(existingSessionId, sessionOptions)
-        : await this.protocol.createSession(sessionOptions);
+        : branchSource
+          ? await this.protocol.forkSession(branchSource, sessionOptions)
+          : await this.protocol.createSession(sessionOptions);
 
       // Persist the provider session id before the turn runs. Both CLIs mint
       // the id up front precisely so a turn that dies early still leaves a

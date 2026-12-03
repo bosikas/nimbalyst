@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { promisify } from 'node:util';
 import {
   ANTIGRAVITY_AUTH_MESSAGE,
   ANTIGRAVITY_DEFAULT_MODEL,
@@ -17,7 +19,17 @@ import {
   type HeadlessCliEnvironmentLoaders,
 } from './HeadlessCliAgentProvider';
 
-type AntigravityLoaders = HeadlessCliEnvironmentLoaders & { isolatedProfileHome?: string };
+type AntigravityLoaders = HeadlessCliEnvironmentLoaders & {
+  isolatedProfileHome?: string;
+  skillDirectoriesLoader?: (workspacePath: string, allowlist?: readonly string[]) => Promise<string[]>;
+};
+
+const execFileAsync = promisify(execFile);
+
+export interface AntigravityPluginRoot {
+  name: string;
+  path: string;
+}
 
 export class AntigravityACPProvider extends HeadlessCliAgentProvider {
   private static formElicitationHandler?: AcpFormElicitationHandler;
@@ -55,6 +67,27 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     await this.getModels(apiKey, workspacePath);
   }
 
+  static async getEnabledPluginRoots(): Promise<AntigravityPluginRoot[]> {
+    const provider = new AntigravityACPProvider();
+    const executable = provider.resolveExecutable();
+    if (!executable) return [];
+    try {
+      const { stdout } = await execFileAsync(executable, ['plugin', 'list', '--json'], {
+        cwd: homedir(), env: provider.buildChildEnvironment(), timeout: 2_500, maxBuffer: 1024 * 1024,
+      });
+      const plugins: unknown = JSON.parse(stdout);
+      if (!Array.isArray(plugins)) return [];
+      return plugins.flatMap((plugin: { enabled?: unknown; name?: unknown; path?: unknown } | null) =>
+        plugin?.enabled === true && typeof plugin.name === 'string'
+          && typeof plugin.path === 'string' && isAbsolute(plugin.path)
+          ? [{ name: plugin.name, path: plugin.path }]
+          : []);
+    } catch {
+      // Older versions may lack the JSON catalog. Workspace skills still load.
+      return [];
+    }
+  }
+
   static async probeSubscription(executable: string, enhancedPath?: string, timeoutMs = 5_000): Promise<boolean> {
     const protocol = new AntigravityACPProtocol();
     protocol.setExecutablePath(executable);
@@ -81,9 +114,10 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     notLoggedInMessage: ANTIGRAVITY_AUTH_MESSAGE,
     permissionModeMessage: 'Google Antigravity CLI could not request workspace permission.',
     supportsToolPermissions: true,
+    supportsNativeBranch: true,
     streamedAssistantText: true,
-    // agy reads no project hook file; Nimbalyst runs .claude/settings.json's
-    // hooks around it, so AWM read-only and skill limits hold here too.
+    // Keep Nimbalyst's .claude/settings.json policies active, including in
+    // sessions that skip inherited Antigravity customizations.
     runsProjectHooks: true,
   };
 
@@ -100,10 +134,14 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     return AntigravityACPProvider.loaders;
   }
 
-  protected async configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string): Promise<void> {
-    const { skipDefaultInstructions } = await this.sessionDirectives.selection(sessionId);
-    const profileHome = AntigravityACPProvider.loaders.isolatedProfileHome ?? join(homedir(), '.nimbalyst', 'antigravity-acp');
-    await this.protocol.setIsolatedProfileHome(skipDefaultInstructions ? profileHome : undefined);
+  protected async configureProtocol(executablePath: string, env: Record<string, string> | null, sessionId?: string, workspacePath?: string): Promise<void> {
+    const { skipDefaultInstructions, skillAllowlist } = await this.sessionDirectives.selection(sessionId);
+    const loaders = AntigravityACPProvider.loaders;
+    const profileHome = loaders.isolatedProfileHome ?? join(homedir(), '.nimbalyst', 'antigravity-acp');
+    const skills = skipDefaultInstructions && workspacePath
+      ? await loaders.skillDirectoriesLoader?.(workspacePath, skillAllowlist)
+      : undefined;
+    await this.protocol.setIsolatedProfileHome(skipDefaultInstructions ? profileHome : undefined, workspacePath, skills);
     this.protocol.setExecutablePath(executablePath);
     this.protocol.setProcessEnv(env);
     this.protocol.setApiKey(this.config?.apiKey);
