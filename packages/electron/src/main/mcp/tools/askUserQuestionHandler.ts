@@ -5,9 +5,11 @@ import { AgentMessagesRepository } from "@nimbalyst/runtime/storage/repositories
 import { AISessionsRepository } from "@nimbalyst/runtime/storage/repositories/AISessionsRepository";
 import { getSessionStateManager } from "@nimbalyst/runtime/ai/server/SessionStateManager";
 import { setSessionPendingPrompt } from "../../services/ai/pendingPromptPersistence";
+import { broadcastMessageLogged } from "../../services/ai/claudeCliUserPromptLog";
 import { resolveToolUseIdFromMcpRequest } from "./codexToolCallResolver";
 import {
   isClaudeCliSession,
+  persistInteractivePromptToolUse,
   persistInteractivePromptToolResult,
 } from "./interactivePromptTranscript";
 import { applyInteractivePromptSettleTurnState } from "./interactivePromptSettleState";
@@ -149,8 +151,7 @@ export async function handleAskUserQuestion(
     `[MCP Server] AskUserQuestion waiting for response: questionId=${questionId}, sessionId=${sessionId}`
   );
 
-  // NIM-806: we deliberately do NOT persist a synthetic nimbalyst_tool_use row
-  // here. The proxy observation bridge already persists the CLI's whole assistant
+  // NIM-806: Claude CLI uses the proxy observation bridge, which persists the whole assistant
   // turn (source 'claude-code') INCLUDING this AskUserQuestion tool_use block, so
   // ClaudeCodeRawParser renders the answerable widget from it (keyed by the same
   // claudecode/toolUseId == questionId, so the answer still reaches our response
@@ -180,6 +181,27 @@ export async function handleAskUserQuestion(
       ],
       isError: true,
     };
+  }
+  // Antigravity's ACP tool call does not carry the MCP waiter's ID. Publish
+  // the question with that ID so the transcript can route the user's answer.
+  const questionSource = provider === "antigravity-acp" ? provider : undefined;
+  const workspacePath = session?.workspacePath ?? "";
+  if (questionSource && sessionId) {
+    try {
+      await persistInteractivePromptToolUse({
+        sessionId,
+        toolUseId: questionId,
+        toolName: "AskUserQuestion",
+        input: { questions: normalizedQuestions },
+        source: questionSource,
+        requireDurable: true,
+      });
+    } catch {
+      return {
+        content: [{ type: "text", text: "Could not display the question." }],
+        isError: true,
+      };
+    }
   }
 
   // Update session status so all windows show the pending indicator
@@ -312,9 +334,6 @@ export async function handleAskUserQuestion(
         }
       };
 
-      // NIM-806: mirror the start write — the external CLI never emits a
-      // tool_result block, so persist a synthetic one to flip the widget out of
-      // its pending state (ClaudeCliPromptSurface drops answered prompts).
       // Symmetric with the set above: clear for every provider, so an answered
       // question cannot leave a session stuck showing "awaiting input".
       if (sessionId && !hasLiveInteractivePrompt(sessionId)) {
@@ -323,24 +342,26 @@ export async function handleAskUserQuestion(
         // above, not per question, so it comes down only once no prompt is left.
         if (!isCliSession) broadcastResolved();
       }
+      // The provider's result cannot close a card keyed by the MCP waiter ID.
+      // An abandoned call leaves the card answerable so it can resume later.
+      if (terminalize && sessionId && (isCliSession || questionSource)) {
+        void persistInteractivePromptToolResult({
+          sessionId,
+          toolUseId: questionId,
+          result: {
+            answers: cancelled ? {} : answers,
+            cancelled,
+            ...(reason === "superseded" ? { reason } : {}),
+            respondedBy,
+            respondedAt: Date.now(),
+          },
+          isError: cancelled,
+          ...(questionSource ? { source: questionSource } : {}),
+        }).then(() => {
+          if (questionSource) broadcastMessageLogged(sessionId, workspacePath);
+        });
+      }
       if (isCliSession && sessionId) {
-        // Only a real response closes the widget out. An abandoned call leaves
-        // the tool call pending on purpose, so the question can still be
-        // answered (and resume the session) later.
-        if (terminalize) {
-          void persistInteractivePromptToolResult({
-            sessionId,
-            toolUseId: questionId,
-            result: {
-              answers: cancelled ? {} : answers,
-              cancelled,
-              ...(reason === "superseded" ? { reason } : {}),
-              respondedBy,
-              respondedAt: Date.now(),
-            },
-            isError: cancelled,
-          });
-        }
 
         // The CLI renderer was told about each question (ai:askUserQuestion
         // above), so it takes this one down and keeps any other still open.
@@ -448,6 +469,8 @@ export async function handleAskUserQuestion(
       onAbort: () =>
         settle({ cancelled: true }, "client-abort", "client-abandoned"),
     });
+    if (questionSource && sessionId) broadcastMessageLogged(sessionId, workspacePath);
+    if (settled) return;
 
     // Database polling fallback: if the IPC path fails (e.g., transport issues),
     // poll for a response message written by the AIService answer handler.

@@ -18,17 +18,26 @@ import { attachInteractivePromptCall } from '../tools/interactivePromptKeepalive
 import { settleReasonFromResponse, shouldTerminalizePrompt } from '../tools/interactivePromptAbandonment';
 
 type FakeWindow = { isDestroyed: () => boolean; webContents: { send: (channel: string, data: unknown) => void } };
-const seams = vi.hoisted(() => ({ persistResult: vi.fn(), pending: vi.fn(), activity: vi.fn(), cli: true, windows: [] as FakeWindow[] }));
+const seams = vi.hoisted(() => ({
+  persistUse: vi.fn(), persistResult: vi.fn(async () => {}), broadcast: vi.fn(),
+  pending: vi.fn(), activity: vi.fn(), cli: true, provider: undefined as string | undefined,
+  windows: [] as FakeWindow[],
+}));
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events');
   return { ipcMain: new EventEmitter(), BrowserWindow: { getAllWindows: () => seams.windows } };
 });
 vi.mock('@nimbalyst/runtime/storage/repositories/AgentMessagesRepository', () => ({ AgentMessagesRepository: { listTail: async () => [] } }));
-vi.mock('@nimbalyst/runtime/storage/repositories/AISessionsRepository', () => ({ AISessionsRepository: { get: async () => ({ provider: seams.cli ? 'claude-code-cli' : 'claude-code' }) } }));
+vi.mock('@nimbalyst/runtime/storage/repositories/AISessionsRepository', () => ({ AISessionsRepository: { get: async () => ({ provider: seams.provider ?? (seams.cli ? 'claude-code-cli' : 'claude-code'), workspacePath: '/workspace' }) } }));
 vi.mock('@nimbalyst/runtime/ai/server/SessionStateManager', () => ({ getSessionStateManager: () => ({ updateActivity: async (...args: unknown[]) => { seams.activity(...args); }, isSessionActive: () => true }) }));
 vi.mock('../../services/ai/pendingPromptPersistence', () => ({ setSessionPendingPrompt: async (...args: unknown[]) => { seams.pending(...args); } }));
-vi.mock('../tools/interactivePromptTranscript', () => ({ isClaudeCliSession: async () => seams.cli, persistInteractivePromptToolResult: seams.persistResult }));
-vi.mock('../tools/codexToolCallResolver', () => ({ resolveToolUseIdFromMcpRequest: async (req: { params: { _meta: { toolUseId: string } } }) => req.params._meta.toolUseId }));
+vi.mock('../../services/ai/claudeCliUserPromptLog', () => ({ broadcastMessageLogged: seams.broadcast }));
+vi.mock('../tools/interactivePromptTranscript', () => ({
+  isClaudeCliSession: async () => seams.cli,
+  persistInteractivePromptToolUse: seams.persistUse,
+  persistInteractivePromptToolResult: seams.persistResult,
+}));
+vi.mock('../tools/codexToolCallResolver', () => ({ resolveToolUseIdFromMcpRequest: async (req: { params?: { _meta: { toolUseId: string } } }) => req.params?._meta.toolUseId }));
 
 describe('shouldTerminalizePrompt', () => {
   // A question in an old, dead session stays answerable: answering it persists
@@ -229,6 +238,67 @@ describe('connected AskUserQuestion lifecycle', () => {
 // waiting_for_input status this handler sets, and only a terminal session event
 // lowers it. A turn kept alive by background tasks can run for an hour after
 // the answer, so the settle has to tell the renderer itself.
+describe('AskUserQuestion over Antigravity MCP', () => {
+  const questions = [{
+    header: 'Choice', question: 'Select', multiSelect: false,
+    options: [{ label: 'A', description: 'Option A' }],
+  }];
+
+  it('publishes an answerable card using the MCP waiter ID and closes it on reply', async () => {
+    vi.clearAllMocks();
+    seams.cli = false;
+    seams.provider = 'antigravity-acp';
+    const ipc = ipcMain as unknown as EventEmitter;
+    const sessionId = 'antigravity-question';
+    const abort = new AbortController();
+    const reply = handleAskUserQuestion({ questions }, sessionId, {}, { signal: abort.signal });
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(seams.persistUse).toHaveBeenCalledWith({
+        sessionId, toolUseId: expect.stringMatching(/^ask-antigravity-question-/),
+        toolName: 'AskUserQuestion', input: { questions }, source: 'antigravity-acp', requireDurable: true,
+      });
+      expect(seams.broadcast).toHaveBeenCalledWith(sessionId, '/workspace');
+      const { toolUseId } = seams.persistUse.mock.calls[0][0];
+      ipc.emit(`ask-user-question-response:${sessionId}:${toolUseId}`, null, { answers: { Choice: 'A' } });
+      const result = await reply;
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.content[0].text)).toMatchObject({ answers: { Choice: 'A' } });
+      expect(seams.persistResult).toHaveBeenCalledWith(expect.objectContaining({
+        sessionId, toolUseId, source: 'antigravity-acp', isError: false,
+        result: expect.objectContaining({ answers: { Choice: 'A' } }),
+      }));
+      expect(countLiveInteractivePrompts(sessionId)).toBe(0);
+    } finally {
+      abort.abort();
+      await reply;
+      seams.cli = true;
+      seams.provider = undefined;
+    }
+  });
+
+  it('returns an error without blocking the turn when the card cannot be saved', async () => {
+    vi.clearAllMocks();
+    seams.cli = false;
+    seams.provider = 'antigravity-acp';
+    const abort = new AbortController();
+    seams.persistUse.mockRejectedValueOnce(new Error('write failed'));
+    const reply = handleAskUserQuestion({ questions }, 'failed-card', {}, { signal: abort.signal });
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(seams.activity).not.toHaveBeenCalled();
+      expect(seams.pending).not.toHaveBeenCalled();
+      expect(countLiveInteractivePrompts('failed-card')).toBe(0);
+      expect(await reply).toMatchObject({ isError: true });
+    } finally {
+      abort.abort();
+      await reply;
+      seams.cli = true;
+      seams.provider = undefined;
+    }
+  });
+});
+
 describe('AskUserQuestion in an SDK session', () => {
   it('tells every window once no question is left waiting', async () => {
     vi.clearAllMocks();
