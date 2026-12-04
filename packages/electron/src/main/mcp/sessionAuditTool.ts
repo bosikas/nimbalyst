@@ -3,6 +3,7 @@ import type { AuditTurnMetrics } from '../services/ai/sessionAuditMetrics';
 import { buildSessionAudit, readAuditUsage, type AuditSession } from './sessionAudit';
 import { auditHistoryFromMessages, type AuditRawMessage } from './sessionAuditHistory';
 import { boundSessionOutput } from './sessionOutput';
+import { reviewSession, type ReviewArgs } from './sessionAuditReview';
 
 const MESSAGE_LIMIT = 1_000;
 const MAX_MESSAGE_BYTES = 192_000;
@@ -25,9 +26,13 @@ function boundedInt(value: unknown, fallback: number, max: number): number {
 
 export async function auditRecentSessions(
   workspaceId: string,
-  args: { days?: number; sessions?: number; limit?: number; report?: 'overview' | 'activity' } = {},
+  args: ReviewArgs & { days?: number; sessions?: number; limit?: number; report?: 'overview' | 'activity' | 'review' } = {},
 ): Promise<string> {
   if (!workspaceId) throw new Error('A workspace is required for a session audit');
+  if (args.report === 'review') return reviewSession(workspaceId, args);
+  if (args.sessionId !== undefined || args.messageId !== undefined || args.offset !== undefined ||
+      args.afterMessageId !== undefined || args.throughMessageId !== undefined)
+    throw new Error('Select report review to inspect a session by ID');
   const days = boundedInt(args.days, 14, 90);
   const sessionLimit = boundedInt(args.sessions, 15, 30);
   const limit = boundedInt(args.limit, 5, 10);

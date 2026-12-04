@@ -493,14 +493,19 @@ async function handleScheduleWakeup(args: {
 export const SESSION_CONTEXT_TOOL_SCHEMAS = [
   {
     name: 'audit_sessions',
-    description: 'Read-only audit of recent sessions in the current workspace. Reports recurring errors, biggest and longest turns, and estimated tokens for tool output and messaging. Choose the activity report to rank tools and turns by recorded output and find repeated messages and waits.',
+    description: 'Audit sessions in this workspace. Overview ranks errors, tokens and time. Activity ranks output, repeats and waits. For full-session review, select review and a sessionId. Compare requests and answers using message evidence. Follow next until null and report gaps before concluding.',
     inputSchema: {
       type: 'object',
       properties: {
         days: { type: 'integer', minimum: 1, maximum: 90, description: 'Days to scan, default 14.' },
         sessions: { type: 'integer', minimum: 1, maximum: 30, description: 'Maximum recent sessions, default 15.' },
         limit: { type: 'integer', minimum: 1, maximum: 10, description: 'Results per ranking, default 5.' },
-        report: { type: 'string', enum: ['overview', 'activity'], description: 'Overview includes error, token, and time rankings. Activity includes tool-output and repeated-message rankings.' },
+        report: { type: 'string', enum: ['overview', 'activity', 'review'] },
+        sessionId: { type: 'string', description: 'Required for review. Select one session in this workspace.' },
+        afterMessageId: { type: 'integer', minimum: 0, description: 'Continuation from next. Supply with throughMessageId.' },
+        throughMessageId: { type: 'integer', minimum: 0, description: 'Snapshot end from next.' },
+        messageId: { type: 'integer', minimum: 1, description: 'Read bounded evidence for one visible message.' },
+        offset: { type: 'integer', minimum: 0, description: 'Character offset from the evidence response nextOffset.' },
       },
     },
   },
