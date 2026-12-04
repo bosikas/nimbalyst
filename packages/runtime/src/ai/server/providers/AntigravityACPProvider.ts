@@ -141,6 +141,43 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
     return AntigravityACPProvider.loaders;
   }
 
+  // Antigravity CLI loads all MCP servers eagerly into a fixed schema budget and
+  // evicts the largest tools first (spawn_session, AskUserQuestion, ctx_execute)
+  // with no lazy loader. Drop deferred-only servers unless explicitly allowlisted
+  // and request the lean host/core tool subsets so core orchestration stays loaded.
+  protected override filterMcpServers(
+    mcpServers: Record<string, MCPServerConfig>,
+    hasAllowlist: boolean,
+  ): Record<string, MCPServerConfig> {
+    const out: Record<string, MCPServerConfig> = {};
+    for (const [name, cfg] of Object.entries(mcpServers)) {
+      if (
+        !hasAllowlist &&
+        (name === 'nimbalyst-trackers' ||
+          name === 'nimbalyst-situational' ||
+          name === 'nimbalyst-sessionarchive')
+      ) {
+        continue;
+      }
+      if (name === 'nimbalyst-host' && cfg.url) {
+        const sep = cfg.url.includes('?') ? '&' : '?';
+        const extras = [
+          !cfg.url.includes('hostExcludeSettings=1') && 'hostExcludeSettings=1',
+          !cfg.url.includes('hostLean=1') && 'hostLean=1',
+        ].filter(Boolean);
+        out[name] = extras.length ? { ...cfg, url: `${cfg.url}${sep}${extras.join('&')}` } : cfg;
+        continue;
+      }
+      if (name === 'nimbalyst' && cfg.url && !cfg.url.includes('coreLean=1')) {
+        const sep = cfg.url.includes('?') ? '&' : '?';
+        out[name] = { ...cfg, url: `${cfg.url}${sep}coreLean=1` };
+        continue;
+      }
+      out[name] = cfg;
+    }
+    return out;
+  }
+
   protected async configureProtocol(
     executablePath: string,
     env: Record<string, string> | null,

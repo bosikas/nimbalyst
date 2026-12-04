@@ -402,6 +402,23 @@ const SESSION_CONTEXT_TOOL_NAMES = new Set(
 );
 const META_AGENT_TOOL_NAMES = new Set(META_AGENT_TOOL_DEFS.map((t) => t.name));
 
+// Eager-only MCP clients (e.g. Antigravity CLI) have no deferred tool loader and
+// evict the largest schemas first. `hostLean=1` / `coreLean=1` drop legacy,
+// Codex-only, or low-frequency audit tools so orchestration & interactive tools fit.
+const HOST_LEAN_EXCLUDED_TOOLS = new Set([
+  "create_session",
+  "developer_git_commit_proposal",
+  "list_citable_inputs",
+  "audit_sessions",
+  "get_session_coaching_signals",
+  "prepare_session_handoff",
+  "get_session_context_inspection",
+  "search_codex_skills",
+]);
+const CORE_LEAN_EXCLUDED_TOOLS = new Set([
+  "display_to_user",
+]);
+
 // ---- MCP Server Factory ----
 
 function createSharedMcpServer(
@@ -412,7 +429,9 @@ function createSharedMcpServer(
   // (set for the meta-agent profile and when the settings kill-switch is on)
   // while still serving session-context + meta-agent. Session-context and
   // meta-agent are unaffected.
-  excludeHostSettings: boolean = false
+  excludeHostSettings: boolean = false,
+  hostLean: boolean = false,
+  coreLean: boolean = false
 ): Server {
   // Name the server after the endpoint it serves so multi-endpoint logs are
   // distinguishable. The SDK namespaces tools by the client's config-key, not
@@ -502,6 +521,12 @@ function createSharedMcpServer(
       // settings kill-switch (session-context + meta-agent stay).
       if (excludeHostSettings) {
         allTools = allTools.filter((tool) => !SETTINGS_TOOL_NAMES.has(tool.name));
+      }
+      if (hostLean && endpoint.configKey === "nimbalyst-host") {
+        allTools = allTools.filter((tool) => !HOST_LEAN_EXCLUDED_TOOLS.has(tool.name));
+      }
+      if (coreLean && endpoint.configKey === "nimbalyst") {
+        allTools = allTools.filter((tool) => !CORE_LEAN_EXCLUDED_TOOLS.has(tool.name));
       }
       // Core endpoint: mark the always-load subset with per-tool _meta so the
       // interactive/session tools stay eager while display/screenshot defer.
@@ -1006,7 +1031,9 @@ async function tryCreateServer(port: number): Promise<any> {
             workspacePath,
             sessionId,
             mcpEndpoint ?? { kind: "legacy" },
-            parsedUrl.query.hostExcludeSettings === "1"
+            parsedUrl.query.hostExcludeSettings === "1",
+            parsedUrl.query.hostLean === "1",
+            parsedUrl.query.coreLean === "1"
           );
 
           // Create SSE transport. The message path must match this endpoint so
@@ -1155,7 +1182,9 @@ async function tryCreateServer(port: number): Promise<any> {
               workspacePath,
               nimbalystSessionId,
               mcpEndpoint ?? { kind: "legacy" },
-              parsedUrl.query.hostExcludeSettings === "1"
+              parsedUrl.query.hostExcludeSettings === "1",
+              parsedUrl.query.hostLean === "1",
+              parsedUrl.query.coreLean === "1"
             );
             if (workspacePath) {
               if (!serversByWorkspace.has(workspacePath)) {

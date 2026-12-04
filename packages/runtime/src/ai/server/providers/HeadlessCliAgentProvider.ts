@@ -149,6 +149,13 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
    */
   getFileChangeFidelity?(): FileChangeFidelity;
 
+  protected filterMcpServers(
+    mcpServers: Record<string, MCPServerConfig>,
+    _hasAllowlist: boolean,
+  ): Record<string, MCPServerConfig> {
+    return mcpServers;
+  }
+
   /** Point the protocol adapter at the resolved executable and environment. */
   protected abstract configureProtocol(
     executablePath: string,
@@ -351,12 +358,16 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         yield { type: 'error', error: this.descriptor.notInstalledMessage };
         return;
       }
-      const mcpServers = await this.mcpConfigService.getMcpServersConfig({
-        sessionId,
-        workspacePath: documentContext?.mcpConfigWorkspacePath || workspacePath,
-        profile: 'standard',
-        allowlist: (await this.sessionDirectives.selection(sessionId)).mcpServers,
-      });
+      const allowedMcp = (await this.sessionDirectives.selection(sessionId)).mcpServers;
+      const mcpServers = this.filterMcpServers(
+        await this.mcpConfigService.getMcpServersConfig({
+          sessionId,
+          workspacePath: documentContext?.mcpConfigWorkspacePath || workspacePath,
+          profile: 'standard',
+          allowlist: allowedMcp,
+        }),
+        allowedMcp !== undefined,
+      );
       await this.configureProtocol(
         executablePath ?? this.descriptor.executableName,
         this.buildChildEnvironment(),
