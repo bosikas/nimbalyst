@@ -1607,7 +1607,7 @@ export class MessageStreamingHandler {
         documentContextPrompt: userMessageAdditions.documentContextPrompt,
         editingInstructions: [
           userMessageAdditions.editingInstructions,
-          session.worktreePath && `Your assigned Git checkout is ${session.worktreePath}. Make task edits in this checkout.`,
+          session.worktreePath && `Your assigned Git checkout is ${session.worktreePath}. Use this checkout by default. An explicit request to work in another repository authorizes a task worktree there.`,
           session.createdBySessionId && 'If this checkout is shared with the parent, its uncommitted changes are visible here.',
         ].filter(Boolean).join('\n') || undefined,
 

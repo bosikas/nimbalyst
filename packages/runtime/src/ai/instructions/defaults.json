@@ -44,7 +44,7 @@
   "compact.context-discovery": "## Context and discovery\n{{0}} {{1}} Superseded reports and grants are not standing user requests. Keep full evidence in the transcript or linked output.",
   "codex.git-commits": "## Commits\nFollow the user's delivery scope and repository commit/review/release procedures. Read-only or local-only scope wins over delivery defaults; implementation alone does not authorize merge or deployment. Put a resolved issue's canonical closing reference on its own message line, or a neutral reference if closing syntax is unclear.",
   "codex.trackers": "## Trackers\nBefore tracker work, use work_radar(issueKey) when available to avoid conflicting work. Link only created/looked-up items as [NIM-123](nimbalyst://NIM-123); never invent keys.",
-  "codex.worktree": "## Worktree\nWork in {{0}} on its branch; do not edit the main checkout unless asked. Other sessions may share this worktree; preserve their changes.",
+  "codex.worktree": "## Worktree\nUse {{0}} and its branch by default. When the user explicitly requests work in another repository, use a task worktree in that repository. Edit a main checkout only when explicitly requested. Other sessions may share this worktree; preserve their changes.",
   "codex.session-name": "Set name once.{{0}}",
   "vibe.session-name": "Include `name` in that first call. Use a descriptive 2–5 word title and set it once.{{0}}",
   "codex.session-metadata": "Once the first-turn task is understood, call update_session_meta with tags and phase. {{0}} Update phase when work changes. After edits mark uncommitted; after committing those edits mark committed. Reverse the previous tag each time.",
