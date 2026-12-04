@@ -142,6 +142,18 @@ export async function dispatchBrokerMethod(
         return { result: await observeAwm(ctx, payload.op, payload.args as Record<string, unknown>, readPeer) };
       }
       if (payload.op === 'listWorktrees') return { result: await listWorkspaceWorktrees(ctx) };
+      if (payload.op === 'createAwmWorktree') {
+        const name = (payload.args as { name?: unknown } | null)?.name;
+        if (ctx.extensionId !== 'com.marius.awm' || ctx.moduleId !== 'awm-runner' || !ctx.workspacePath ||
+            typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(name)) {
+          throw new Error('Invalid AWM worktree request');
+        }
+        const { provisionWorktree } = await import('../services/provisionWorktree');
+        const created = await provisionWorktree(ctx.workspacePath, { name });
+        if (!created.success || !created.worktree?.branch) throw new Error(created.error || 'Worktree creation failed');
+        const { id, path, branch } = created.worktree;
+        return { result: { id, path, branch } };
+      }
       // Scope comes from the runtime context, never from the payload.
       const result: BrokerResults['sessions'] = {
         result: await trackSessionOperation(ctx, payload.op, () => dispatchExtensionSessionsOp(

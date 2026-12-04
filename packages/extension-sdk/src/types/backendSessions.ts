@@ -327,6 +327,8 @@ export interface BackendSessionsService {
     workspacePath: string; observedAt: string;
     worktrees: { id: string; path: string; branch: string | null; isArchived: boolean; sessionCount: number | null; projectPath?: string }[];
   }>;
+  /** Provision a named AWM worktree in the backend's own workspace. */
+  createAwmWorktree?(name: string): Promise<{ id: string; path: string; branch: string }>;
   /** Consume a watch token to queue one prompt for its calling session, without ownership or read access.
    * Consumption occurs before queuing; a failed delivery cannot be retried with the same token.
    */
