@@ -47,6 +47,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The session sidebar uses a compact toolbar, activity sections and quieter details, with separate chat navigation and child expansion and fewer redundant worktree headings
 - Work Overview links can open a session at the exact question, reply or cited decision.
 
+### Changed
+<!-- Changes to existing functionality go here -->
+- Development and release builds send enabled usage analytics to the same UserCurrent Production environment alongside PostHog.
+
+### Fixed
+<!-- Bug fixes go here -->
+- Spreadsheets open large CSV files, preserve columns in TSV files with quoted commas, and recognize text headers such as `3D model`.
+- Spreadsheet numeric filters exclude text such as `12 apples`, and case-insensitive replacement edits the matched characters after a dotted capital I.
+
+### Removed
+<!-- Removed features go here -->
+
+## [0.84.7] - 2026-12-05
+
+
+### Added
+<!-- New features go here -->
+- The Claude Agent, Claude Code CLI, OpenAI Codex, and Gemini settings pages let you set a default effort per model, and a model without one starts at the effort you last chose for that model.
+
+### Changed
+<!-- Changes to existing functionality go here -->
+
+### Fixed
+<!-- Bug fixes go here -->
+- Meta-agent sessions can use ToolSearch, so their MCP tools load on demand instead of with every request.
+- Gemini CLI sessions render session metadata, tracker results, cross-session links, and screenshots in their chat widgets. Input forms and commit proposals appear while Gemini waits for a response.
+- Gemini CLI sessions can discover and call Nimbalyst tools such as `send_prompt` even when the CLI limits how many tool definitions it loads.
+- Recursive file masks in Quick Open and the Git Changes filter now match files directly in the named folder as well as its subfolders.
+- Gemini sessions offer command and skill autocomplete and resolve workspace and extension workflows on both Gemini backends.
+- Gemini CLI models appear once in the model picker and use the separate effort dropdown, while saved sessions keep their selected effort.
+- Gemini CLI sessions show both built-in and Nimbalyst multiple-choice questions in the open chat while Gemini waits for your answer.
+- On iPhone, a session fleet Live Activity card started while the app is in the background now reports its update token to the sync server over HTTP, so the server can update and end that card instead of starting another one. Before, the token was sent only over the sync socket, which is closed in the background, and the server started up to three cards on a locked phone.
+
+### Removed
+<!-- Removed features go here -->
+
+## [0.84.6] - 2026-12-03
+
+
+### Added
+<!-- New features go here -->
+- Settings > Extensions > Tools & Token Cost lets you view, edit, turn off, or restore the instructions Nimbalyst adds to new Claude Agent and Claude Code CLI sessions.
+- Gemini sessions can use Google’s Antigravity CLI coding agent, approve its tool requests, and reopen the same conversation after a restart.
+- On macOS, Cmd+K clears the terminal while it has focus, like the terminal's Clear menu item. Everywhere else Cmd+K still switches to Agent mode.
+- Setting in Settings > Advanced to send AI chat messages with Cmd+Enter (Ctrl+Enter on Windows and Linux) instead of Enter, so Enter inserts a new line.
+- Settings > Gemini can sign in with Google, switch Google accounts, and sign out, and the Gemini usage popover shows the signed-in account (#2044).
+
+### Changed
+<!-- Changes to existing functionality go here -->
+- Phone sync keeps a session's transcript on the sync server for 7 days after its last activity, down from 14. A session idle for longer than that no longer loads on a phone that has not already opened it. Transcripts a phone has already loaded stay on that phone, and the desktop keeps everything.
+- Phone sync stores less on the sync server. A transcript message, session title or session details sent again unchanged (after a restart or a catch-up pass) now arrives as the same encrypted bytes, which the server skips instead of storing again. Context usage is stored when a turn ends, not after every step of it; the phone still gets each step live. An OpenCode reply reaches the phone as each block of text completes instead of a few characters at a time.
+
 ### Fixed
 <!-- Bug fixes go here -->
 - Gemini question and selection cards render when the transcript reloads, including in browser sessions.
