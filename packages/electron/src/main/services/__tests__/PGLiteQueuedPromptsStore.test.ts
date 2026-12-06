@@ -32,10 +32,14 @@ describe('Vibe steering queue delivery', () => {
       await expect(steerQueuedPrompt(store, 's', 'earlier', async () => { throw new Error('Disconnected'); }))
         .rejects.toThrow('could not be confirmed');
       await expect(store.get('earlier')).resolves.toMatchObject({ status: 'failed' });
-      await store.create({ id: 'crashed', sessionId: 's', prompt: 'In flight' });
-      await store.claimForSteering('crashed', 's');
+      await store.create({ id: 'latest-crashed', sessionId: 's', prompt: 'In flight' });
+      await store.claimForSteering('latest-crashed', 's');
       await expect(store.sweepExecutingOnBoot()).resolves.toMatchObject({ failed: 1, rolledBack: 0 });
       expect(await store.listPending('s')).toEqual([]);
+      await store.create({ id: 'pending', sessionId: 's', prompt: 'Next message' });
+      expect((await store.listForSession('s')).map(row => row.id)).toEqual(['pending']);
+      expect((await store.listForSession('s', { includeLatestSettled: true })).map(row => row.id))
+        .toEqual(['latest-crashed', 'pending']);
     } finally {
       await sqlite.close();
       fs.rmSync(tmp, { recursive: true, force: true });

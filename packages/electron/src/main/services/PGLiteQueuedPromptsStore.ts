@@ -56,7 +56,10 @@ export interface QueuedPromptsStore {
   get(id: string): Promise<QueuedPrompt | null>;
 
   /** List all queued prompts for a session */
-  listForSession(sessionId: string, options?: { includeCompleted?: boolean }): Promise<QueuedPrompt[]>;
+  listForSession(sessionId: string, options?: {
+    includeCompleted?: boolean;
+    includeLatestSettled?: boolean;
+  }): Promise<QueuedPrompt[]>;
 
   /** List pending prompts for a session (ready to execute) */
   listPending(sessionId: string): Promise<QueuedPrompt[]>;
@@ -267,15 +270,20 @@ export function createPGLiteQueuedPromptsStore(
 
     async listForSession(
       sessionId: string,
-      options?: { includeCompleted?: boolean }
+      options?: { includeCompleted?: boolean; includeLatestSettled?: boolean }
     ): Promise<QueuedPrompt[]> {
       await ensureReady();
 
-      const includeCompleted = options?.includeCompleted ?? false;
-
       let query = `SELECT * FROM queued_prompts WHERE session_id = $1`;
-      if (!includeCompleted) {
-        query += ` AND status NOT IN ('completed', 'failed')`;
+      if (!options?.includeCompleted) {
+        query += ` AND (status NOT IN ('completed', 'failed')`;
+        if (options?.includeLatestSettled) {
+          query += ` OR id = (
+            SELECT id FROM queued_prompts WHERE session_id = $1 AND status IN ('completed', 'failed')
+            ORDER BY COALESCE(completed_at, created_at) DESC, created_at DESC, id DESC LIMIT 1
+          )`;
+        }
+        query += ')';
       }
       query += ` ORDER BY created_at ASC, id ASC`;
 

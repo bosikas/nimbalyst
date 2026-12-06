@@ -21,7 +21,8 @@ function launchLogin(executable: string): ChildProcessWithoutNullStreams {
 
 interface LoginAttempt {
   id: string;
-  windowId: number;
+  /** Desktop window id or browser session id that started the attempt. */
+  owner: number | string;
   child: ChildProcessWithoutNullStreams;
   completion: Promise<boolean>;
   submitted: boolean;
@@ -29,10 +30,12 @@ interface LoginAttempt {
 
 export class AntigravityLogin {
   private active?: LoginAttempt;
+  /** When the last sign-in succeeded, so earlier auth failures can be treated as resolved. */
+  signedInAt = 0;
 
   constructor(private readonly launch = launchLogin) {}
 
-  async start(windowId: number, executable: string): Promise<{ id: string; url: string }> {
+  async start(owner: number | string, executable: string): Promise<{ id: string; url: string }> {
     if (this.active?.submitted) throw new Error('Google sign-in is already completing. Try again shortly.');
     this.active?.child.kill();
     const child = this.launch(executable);
@@ -40,7 +43,7 @@ export class AntigravityLogin {
       child.once('error', () => resolve(false));
       child.once('close', (code) => resolve(code === 0));
     });
-    const attempt: LoginAttempt = { id: randomUUID(), windowId, child, completion, submitted: false };
+    const attempt: LoginAttempt = { id: randomUUID(), owner, child, completion, submitted: false };
     this.active = attempt;
     const startup = setTimeout(() => child.kill(), startTimeout);
     const expiry = setTimeout(() => child.kill(), loginTimeout);
@@ -69,12 +72,12 @@ export class AntigravityLogin {
     return { id: attempt.id, url };
   }
 
-  async finish(windowId: number, id: string, code: string): Promise<void> {
+  async finish(owner: number | string, id: string, code: string): Promise<void> {
     if (typeof code !== 'string' || !code.trim() || code.length > 4096 || /[\r\n]/.test(code)) {
       throw new Error('Enter the Google authorization code or callback URL.');
     }
     const attempt = this.active;
-    if (!attempt || attempt.windowId !== windowId || attempt.id !== id || attempt.submitted) {
+    if (!attempt || attempt.owner !== owner || attempt.id !== id || attempt.submitted) {
       throw new Error('This Google sign-in attempt is no longer active. Start again.');
     }
     attempt.submitted = true;
@@ -84,5 +87,9 @@ export class AntigravityLogin {
     const signedIn = await attempt.completion;
     clearTimeout(timeout);
     if (!signedIn) throw new Error('Google sign-in failed. Start again and use the new authorization code.');
+    this.signedInAt = Date.now();
   }
 }
+
+/** One sign-in at a time, shared by the desktop usage popover and the browser host. */
+export const antigravityLogin = new AntigravityLogin();

@@ -28,6 +28,11 @@ export interface BrowserHostPromptReceipt {
   createdAt: number;
 }
 
+export interface BrowserAntigravityChallenge {
+  id: string;
+  url: string;
+}
+
 export type BrowserHostSession = Pick<SessionData,
   'id' | 'provider' | 'title' | 'messages' | 'createdAt' | 'updatedAt' | 'model' | 'mode' |
   'isArchived' | 'parentSessionId' | 'worktreeId' | 'worktreePath' | 'tokenUsage' | 'draftInput'
@@ -35,6 +40,7 @@ export type BrowserHostSession = Pick<SessionData,
   processing?: boolean;
   queuedPrompts?: { id: string; prompt: string; timestamp: number }[];
   executingPromptIds?: string[];
+  antigravityAuthRequired?: boolean;
   metadata?: Partial<Pick<NonNullable<SessionData['metadata']>, 'effortLevel' | 'thinkingMode' | 'sessionStatus' | 'currentTodos'>>;
 };
 

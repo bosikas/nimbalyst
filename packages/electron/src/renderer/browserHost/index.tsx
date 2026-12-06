@@ -16,11 +16,12 @@ import {
 } from '../store/atoms/sessions';
 import type { ChatAttachment } from '@nimbalyst/runtime/ai/server/types';
 import { browserPromptImageLimit } from '../../shared/browserHost';
-import type { BrowserHostInfo, BrowserHostPromptReceipt, BrowserHostSession, BrowserHostSessionHistory } from '../../shared/browserHost';
+import type { BrowserAntigravityChallenge, BrowserHostInfo, BrowserHostPromptReceipt, BrowserHostSession, BrowserHostSessionHistory } from '../../shared/browserHost';
 import { getTheme, registerThemeContribution } from '@nimbalyst/runtime';
 import { applyThemeToDOM } from '../hooks/useTheme';
 import { BrowserWorkspaceViews } from './BrowserExtensions';
 import BrowserFileView from './BrowserFileView';
+import { BrowserAntigravitySignIn } from './BrowserAntigravitySignIn';
 import type { BrowserPanelBridge, RegisterBrowserPanelBridge } from './BrowserPanel';
 import { useBrowserRefresh } from './useBrowserRefresh';
 import {
@@ -58,6 +59,8 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
   onOpenFile: (path: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const [antigravityAuthRequired, setAntigravityAuthRequired] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [refresh, setRefresh] = useState(0);
   const cached = React.useRef<{
@@ -91,6 +94,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
     }
     applyBrowserTranscript(snapshot, observedAt, unchanged);
     applyBrowserActivity(id, snapshot.processing, observedAt);
+    setAntigravityAuthRequired(snapshot.antigravityAuthRequired === true);
     setLoaded(true);
   }, [id]);
   const mutate = React.useCallback(async (action: string, input?: unknown) => {
@@ -142,6 +146,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
       const response = await mutate('prompt', images.length ? { prompt, images } : { prompt });
       const { receipt } = await response.json() as { receipt?: BrowserHostPromptReceipt };
       settleBrowserPrompt(id, optimisticId, receipt);
+      setSignedIn(false);
     } catch (error) {
       settleBrowserPrompt(id, optimisticId);
       throw error;
@@ -153,6 +158,17 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
   if (!loaded) return <p role="status">{error || 'Loading session…'}</p>;
   return (
     <section className={className ? `browser-host-session ${className}` : 'browser-host-session'}>
+      {(antigravityAuthRequired || signedIn) && <BrowserAntigravitySignIn
+        signedIn={signedIn}
+        start={async () => {
+          const response = await request(token, path + '/antigravity-login', postJson({}));
+          return await response.json() as BrowserAntigravityChallenge;
+        }}
+        finish={async (id, code) => {
+          await request(token, path + '/antigravity-login/complete', postJson({ id, code }));
+          setSignedIn(true);
+          setRefresh((previous) => previous + 1);
+        }} />}
       <AgentSessionPanel sessionId={id} workspacePath={workspacePath} collapseTranscript={collapseTranscript}
         onFileClick={onOpenFile}
         browserSession={{

@@ -83,6 +83,9 @@ import { registerQueuedPromptHandlers } from './ipc/registerQueuedPromptHandlers
 import { registerInteractivePromptHandlers } from './ipc/registerInteractivePromptHandlers';
 import { registerTurnControlHandlers } from './ipc/registerTurnControlHandlers';
 import type { BrowserHostServices } from '../../browserHost/browserHost';
+import { antigravityLogin } from '../AntigravityLogin';
+import { ANTIGRAVITY_AUTH_MESSAGE } from '@nimbalyst/runtime/ai/server/protocols/AntigravityACPProtocol';
+import { ensureAntigravityAvailability, getCachedHeadlessAgentAvailability } from './headlessAgentAvailability';
 import { invokeBrowserSessionHistory } from '../../browserHost/browserSessionHistory';
 import { randomUUID } from 'node:crypto';
 import { handleExtensionTool } from '../../mcp/tools/extensionToolHandler';
@@ -553,7 +556,9 @@ export class AIService {
         const { getQueuedPromptsStore } = await import('../RepositoryManager');
         // Read the queue before the transcript so a settled prompt can't disappear
         // from the queue while its saved message is still missing from this snapshot.
-        const queued = await getQueuedPromptsStore().listForSession(id);
+        const isAntigravity = session.provider === 'antigravity-acp';
+        const queued = await getQueuedPromptsStore().listForSession(id, { includeLatestSettled: isAntigravity });
+        const lastSettled = queued.find(({ status }) => status === 'completed' || status === 'failed');
         const [messages, tokenUsage] = await Promise.all([
           TranscriptMigrationRepository.getService().getViewMessages(id, session.provider),
           readSessionTokenUsageForDisplay(session),
@@ -561,10 +566,27 @@ export class AIService {
         const state = getSessionStateManager().getSessionState(id);
         return {
           ...session, messages, tokenUsage, processing: state?.status === 'running' || state?.isStreaming === true,
+          antigravityAuthRequired: Boolean(lastSettled && lastSettled.status === 'failed' &&
+            lastSettled.errorMessage?.includes(ANTIGRAVITY_AUTH_MESSAGE) &&
+            (lastSettled.completedAt ?? lastSettled.createdAt) > antigravityLogin.signedInAt),
           queuedPrompts: queued.filter(({ status }) => status === 'pending')
             .map(({ id, prompt, createdAt }) => ({ id, prompt, timestamp: createdAt })),
           executingPromptIds: queued.filter(({ status }) => status === 'executing').map(({ id }) => id),
         };
+      },
+      antigravityLogin: {
+        start: async (id) => {
+          await remoteSessions.assertLocalExecution(id);
+          await ensureAntigravityAvailability();
+          const { executablePath } = getCachedHeadlessAgentAvailability('antigravity-acp');
+          if (!executablePath) throw new Error('Google Antigravity CLI is unavailable on the host.');
+          return antigravityLogin.start(id, executablePath);
+        },
+        finish: async (id, challengeId, code) => {
+          await remoteSessions.assertLocalExecution(id);
+          await antigravityLogin.finish(id, challengeId, code);
+          void ensureAntigravityAvailability(undefined, true);
+        },
       },
       interruptSession: (id) => this.interruptCurrentTurn(id),
       sendQueuedPromptNow: async (id, promptId) => {

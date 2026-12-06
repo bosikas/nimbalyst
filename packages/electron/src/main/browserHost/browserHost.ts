@@ -11,7 +11,7 @@ import {
   type BrowserHostExtension, type BrowserHostInfo, type BrowserHostSession,
   type BrowserHostSessionHistory, type BrowserHostSessionSummary,
   type BrowserHostPromptReceipt, type BrowserHostRailStatus, type BrowserUsageProvider,
-  type BrowserWorkspaceEvents,
+  type BrowserWorkspaceEvents, type BrowserAntigravityChallenge,
 } from '../../shared/browserHost';
 import { trackBrowserWorkspaceEvents } from './browserWorkspaceEvents';
 
@@ -34,6 +34,10 @@ export interface BrowserHostServices {
   invokeSessionHistory?: (channel: string, args: unknown[]) => Promise<unknown>;
   hasSession: (id: string) => Promise<boolean>;
   getSession: (id: string) => Promise<(BrowserHostSession & Pick<SessionData, 'metadata'>) | null>;
+  antigravityLogin?: {
+    start: (id: string) => Promise<BrowserAntigravityChallenge>;
+    finish: (id: string, challengeId: string, code: string) => Promise<void>;
+  };
   interruptSession: (id: string) => Promise<{ success: boolean }>;
   sendQueuedPromptNow: (id: string, promptId: string) => Promise<{ success: boolean; error?: string }>;
   queuePrompt: (id: string, prompt: string, images?: BrowserPromptImage[]) => Promise<BrowserHostPromptReceipt>;
@@ -308,12 +312,30 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       }
     }
 
-    const match = /^\/api\/sessions\/([\w-]{1,128})(?:\/(interrupt|prompt|permission|draft|send-now))?$/.exec(pathname);
+    const match = /^\/api\/sessions\/([\w-]{1,128})(?:\/(interrupt|prompt|permission|draft|send-now|antigravity-login(?:\/complete)?))?$/.exec(pathname);
     if (!match) return failure('Not found', 404);
     const [, id, action] = match;
     if (request.method !== (action ? 'POST' : 'GET')) return failure('Method denied', 405);
     if (action && action !== 'permission' && !await services.hasSession(id)) {
       return failure('Session unavailable', 404);
+    }
+    if (action === 'antigravity-login' || action === 'antigravity-login/complete') {
+      const login = services.antigravityLogin;
+      if (!login || (await services.getSession(id))?.provider !== 'antigravity-acp') {
+        return failure('Google sign-in is unavailable for this session', 404);
+      }
+      try {
+        if (action === 'antigravity-login') return json(await login.start(id));
+        const { id: challengeId, code } = await readBody(request, 8_192) ?? {};
+        if (typeof challengeId !== 'string' || challengeId.length > 128 ||
+            typeof code !== 'string' || !code.trim() || code.length > 4_096 || /[\r\n\0]/.test(code)) {
+          return failure('Enter the authorization code or callback URL from Google', 400);
+        }
+        await login.finish(id, challengeId, code.trim());
+        return json({ success: true });
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : 'Google sign-in failed', 409);
+      }
     }
     if (action === 'interrupt') {
       const result = await services.interruptSession(id);
@@ -382,10 +404,11 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     const {
       title, provider, messages, createdAt, updatedAt, model, mode, isArchived,
       parentSessionId, worktreeId, worktreePath, tokenUsage, draftInput, processing, queuedPrompts, executingPromptIds, metadata,
+      antigravityAuthRequired,
     } = session;
     const body = JSON.stringify({
       id, title, provider, messages, createdAt, updatedAt, model, mode, isArchived,
-      parentSessionId, worktreeId, worktreePath, draftInput, processing, queuedPrompts, executingPromptIds,
+      parentSessionId, worktreeId, worktreePath, draftInput, processing, queuedPrompts, executingPromptIds, antigravityAuthRequired,
       tokenUsage: tokenUsage ?? (metadata?.tokenUsage as BrowserHostSession['tokenUsage']),
       metadata: metadata && {
         effortLevel: metadata.effortLevel,

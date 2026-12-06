@@ -5,10 +5,8 @@
 import { logger } from '../utils/logger';
 import { safeHandle } from '../utils/ipcRegistry';
 import { geminiUsageService, GeminiUsageData } from '../services/GeminiUsageService';
-import { AntigravityLogin } from '../services/AntigravityLogin';
+import { antigravityLogin as login } from '../services/AntigravityLogin';
 import { ensureAntigravityAvailability, getCachedHeadlessAgentAvailability } from '../services/ai/headlessAgentAvailability';
-
-const login = new AntigravityLogin();
 
 export function registerGeminiUsageHandlers(): void {
   safeHandle('gemini-usage:sign-in', async (event) => {

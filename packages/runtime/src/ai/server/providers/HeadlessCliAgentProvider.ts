@@ -527,7 +527,8 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
           yield { type: 'error', error: this.descriptor.notInstalledMessage };
         } else if (['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException)?.code ?? '') || /\b(?:EACCES|EPERM)\b/i.test(errorMessage)) {
           yield { type: 'error', error: `${this.descriptor.displayName} CLI was found at "${executablePath ?? this.descriptor.executableName}" but is not executable. Check its execution permissions or reinstall the CLI, then try again.` };
-        } else if (/not logged in|not authenticated|unauthorized|forbidden/i.test(errorMessage)) {
+        } else if (errorMessage.includes(this.descriptor.notLoggedInMessage) ||
+                   /not logged in|not authenticated|unauthorized|forbidden/i.test(errorMessage)) {
           yield { type: 'error', error: this.descriptor.notLoggedInMessage, isAuthError: true };
         } else {
           yield { type: 'error', error: errorMessage };

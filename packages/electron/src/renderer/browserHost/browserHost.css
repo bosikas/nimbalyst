@@ -69,6 +69,7 @@
 
 .browser-host-sign-in input,
 .browser-host-sign-in button,
+.browser-antigravity-sign-in :is(input, button),
 .browser-host-automations button {
   border: 1px solid var(--nim-border);
   border-radius: 6px;
@@ -184,6 +185,16 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+}
+
+.browser-antigravity-sign-in {
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--nim-border);
+  background: var(--nim-bg-primary);
+}
+
+.browser-antigravity-sign-in a {
+  color: var(--nim-link);
 }
 
 .browser-host-extension > h2 {

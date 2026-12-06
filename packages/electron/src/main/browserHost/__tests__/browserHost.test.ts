@@ -46,6 +46,10 @@ function setup(fileLinkPaths?: string[]) {
         }],
       }
       : null),
+    antigravityLogin: {
+      start: vi.fn(async () => ({ id: 'login-1', url: 'https://accounts.google.com/o/oauth2/auth' })),
+      finish: vi.fn(async () => undefined),
+    },
     interruptSession: vi.fn(async () => ({ success: true })),
     sendQueuedPromptNow: vi.fn(async () => ({ success: true })),
     queuePrompt: vi.fn(async () => ({ id: 'queued-1', createdAt: 1234 })),
@@ -73,6 +77,29 @@ function setup(fileLinkPaths?: string[]) {
 }
 
 describe('browser host', () => {
+  it('only serves Antigravity sign-in on an authenticated Antigravity session', async () => {
+    const { request, post, services } = setup();
+    const path = '/api/sessions/local/antigravity-login';
+    expect((await request(path, 'POST', false)).status).toBe(401);
+    expect((await post('/api/sessions/other/antigravity-login', {})).status).toBe(404);
+    expect((await post(path, {})).status).toBe(404);
+    expect(services.antigravityLogin.start).not.toHaveBeenCalled();
+
+    services.getSession.mockResolvedValue({
+      id: 'local', provider: 'antigravity-acp', createdAt: 1, updatedAt: 1,
+      messages: [], antigravityAuthRequired: true,
+    });
+    expect((await (await request('/api/sessions/local')).json()).antigravityAuthRequired).toBe(true);
+    const response = await post(path, {});
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ id: 'login-1', url: 'https://accounts.google.com/o/oauth2/auth' });
+
+    expect((await post(path + '/complete', { id: 'login-1', code: 'code\nsecond' })).status).toBe(400);
+    expect(services.antigravityLogin.finish).not.toHaveBeenCalled();
+    expect((await post(path + '/complete', { id: 'login-1', code: ' code ' })).status).toBe(200);
+    expect(services.antigravityLogin.finish).toHaveBeenCalledWith('local', 'login-1', 'code');
+  });
+
   it('authenticates rail status and validates usage refresh targets', async () => {
     const { request, services } = setup();
     expect((await request('/api/rail-status', 'GET', false)).status).toBe(401);
