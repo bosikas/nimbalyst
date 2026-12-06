@@ -462,6 +462,7 @@ function buildSessionsService(
     observeResources: (request) => call('observeResources', request),
     observeClaimTool: (request) => call('observeClaimTool', request),
     listWorktrees: () => call('listWorktrees', {}),
+    createWorktree: (options) => call('createWorktree', options ?? {}),
     createWorkstream: (options) => call('createWorkstream', options),
     wake: (token, prompt) => call('wake', { token, prompt }),
     revokeWake: (token) => call('revokeWake', { token }),

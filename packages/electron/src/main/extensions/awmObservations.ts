@@ -122,6 +122,20 @@ export async function listWorkspaceWorktrees(ctx: BackendRuntimeContext) {
       sessionCount: (w as { sessionCount?: number | null }).sessionCount ?? null, projectPath: w.projectPath })) };
 }
 
+/**
+ * Create a worktree for the calling backend's own workspace, the same way the
+ * window's worktree:create does, so a backend can start work without a panel
+ * open. Only a plain name is accepted; the base follows the project's setting.
+ */
+export async function createWorkspaceWorktree(ctx: BackendRuntimeContext, args: unknown) {
+  if (!ctx.workspacePath) throw new Error('Worktree creation needs a workspace-bound backend');
+  const name = (args as { name?: unknown } | null)?.name;
+  if (name !== undefined && (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(name)))
+    throw new Error('A worktree name uses letters, digits, dot, dash and underscore');
+  const { provisionWorktree } = await import('../services/provisionWorktree');
+  return provisionWorktree(ctx.workspacePath, { ...(name && { name }), watchWhenClosed: true });
+}
+
 export async function observeAwm(ctx: BackendRuntimeContext, op: string, request: Request, readPeer?: PeerReader) {
   if (ctx.extensionId !== 'com.marius.awm' || ctx.moduleId !== 'awm-runner' || !ctx.workspacePath ||
       request?.workspacePath !== ctx.workspacePath) throw new Error('AWM observation scope denied');

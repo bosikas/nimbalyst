@@ -24,7 +24,7 @@ import { dispatchExtensionSessionsOp } from '../services/extensionSessions/exten
 import { CapabilityDeniedError } from './extensionCapabilityPolicy';
 import { setBackendPanelGutterBadge } from './backendPanelBadges';
 import { dispatchBackendTerminalsOp } from './backendTerminals';
-import { listWorkspaceWorktrees, observeAwm, trackSessionOperation, type PeerReader } from './awmObservations';
+import { listWorkspaceWorktrees, createWorkspaceWorktree, observeAwm, trackSessionOperation, type PeerReader } from './awmObservations';
 import type {
   BackendRuntimeContext,
   BrokerMethodName,
@@ -142,6 +142,7 @@ export async function dispatchBrokerMethod(
         return { result: await observeAwm(ctx, payload.op, payload.args as Record<string, unknown>, readPeer) };
       }
       if (payload.op === 'listWorktrees') return { result: await listWorkspaceWorktrees(ctx) };
+      if (payload.op === 'createWorktree') return { result: await createWorkspaceWorktree(ctx, payload.args) };
       // Scope comes from the runtime context, never from the payload.
       const result: BrokerResults['sessions'] = {
         result: await trackSessionOperation(ctx, payload.op, () => dispatchExtensionSessionsOp(

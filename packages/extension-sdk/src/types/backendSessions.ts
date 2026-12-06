@@ -327,6 +327,12 @@ export interface BackendSessionsService {
     workspacePath: string; observedAt: string;
     worktrees: { id: string; path: string; branch: string | null; isArchived: boolean; sessionCount: number | null; projectPath?: string }[];
   }>;
+  /** Create a worktree in the calling backend's own workspace, as the window's worktree:create does (no panel needed).
+   * The base follows the project's default-base setting. */
+  createWorktree?(options?: { name?: string }): Promise<{
+    success: boolean; error?: string;
+    worktree?: { id: string; path: string; branch: string; baseBranch?: string; name?: string };
+  }>;
   /** Consume a watch token to queue one prompt for its calling session, without ownership or read access.
    * Consumption occurs before queuing; a failed delivery cannot be retried with the same token.
    */
