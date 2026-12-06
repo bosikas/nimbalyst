@@ -144,6 +144,8 @@ interface SessionListItemProps {
   treeDetails?: React.ReactNode;
   /** Single-line row: title, inline summary and time. */
   compact?: boolean;
+  /** Ultra-compact AWM row with inline rollup and single-line headline. */
+  isAwm?: boolean;
   title: string;
   createdAt: number;
   updatedAt?: number;
@@ -194,6 +196,7 @@ export const SessionListItem = memo<SessionListItemProps>(function SessionListIt
   treeLeading,
   treeDetails,
   compact,
+  isAwm = false,
   title,
   createdAt,
   updatedAt,
@@ -389,7 +392,8 @@ export const SessionListItem = memo<SessionListItemProps>(function SessionListIt
         id={"session-list-item-" + id}
       data-testid={isWorktreeSession ? 'worktree-session-item' : isWorkstream ? 'workstream-session-item' : 'session-list-item'}
       data-session-type={isWorktreeSession ? 'worktree' : isWorkstream ? 'workstream' : 'session'}
-      className={`session-list-item ${isChild ? 'is-child' : ''} context-${appearance.childContext} relative flex ${compact ? 'compact items-center py-0.5' : 'items-start py-1'} gap-2.5 pr-3 pl-7 cursor-pointer rounded mr-2 transition-[background-color,opacity] duration-150 select-none
+      data-awm={isAwm ? 'true' : undefined}
+      className={`session-list-item ${isChild ? 'is-child' : ''} ${isAwm ? 'is-awm' : ''} context-${appearance.childContext} relative flex ${compact || isAwm ? 'compact items-center py-0.5' : 'items-start py-1'} gap-2.5 pr-3 pl-7 cursor-pointer rounded mr-2 transition-[background-color,opacity] duration-150 select-none
         focus:outline-2 focus:outline-[var(--nim-border-focus)] focus:-outline-offset-2
         ${isActive ? 'active' : ''}
         ${isLoaded ? 'loaded' : ''}
@@ -460,23 +464,25 @@ export const SessionListItem = memo<SessionListItemProps>(function SessionListIt
                 {branchedAt && <MaterialSymbol icon="fork_right" size={10} title="Branched conversation" />}
                 {shareInfo && <MaterialSymbol icon="link" size={10} title="Shared" />}
               </div>}
-              {isChild && <span className="session-list-item-child-status">
+              {(isChild || isAwm) && <span className="session-list-item-child-status">
                 {treeDetails}
                 <SessionWorkAttentionIndicator sessionIds={[id]} descendantsOnly />
                 <SessionStatusIndicator sessionId={id} messageCount={messageCount} runningInRollup={!!treeDetails} />
               </span>}
               {appearance.showTimestamps && <span className="session-list-item-datetime" title={fullDateTime}>{relativeTime}</span>}
             </div>
-            <SessionWorkCaption sessionId={id} />
-            {!isChild && <div className="session-list-item-eyebrow">
+            {!isAwm && <SessionWorkCaption sessionId={id} />}
+            {!isChild && !isAwm && <div className="session-list-item-eyebrow">
               {treeDetails}
               <SessionWorkAttentionIndicator sessionIds={[id]} descendantsOnly />
               <SessionStatusIndicator sessionId={id} messageCount={messageCount} runningInRollup={!!treeDetails} />
             </div>}
-            <div className="session-list-item-secondary" style={{ display: appearance.showModel ? undefined : 'none' }}>
-              <span className="session-list-item-model" title={displayModel ? `Model: ${displayModel}` : 'Model not recorded'}>{displayModel || 'Model —'}</span>
-            </div>
-            <SessionContextUsageBar sessionId={id} />
+            {!isAwm && (
+              <div className="session-list-item-secondary" style={{ display: appearance.showModel ? undefined : 'none' }}>
+                <span className="session-list-item-model" title={displayModel ? `Model: ${displayModel}` : 'Model not recorded'}>{displayModel || 'Model —'}</span>
+              </div>
+            )}
+            {!isAwm && <SessionContextUsageBar sessionId={id} />}
             {hint && <div className="session-tree-drop-hint text-xs text-[var(--nim-primary)]" role="status">{hint.label}</div>}
           </>
         )}
@@ -559,6 +565,7 @@ export const SessionListItem = memo<SessionListItemProps>(function SessionListIt
     prev.treeLeading === next.treeLeading &&
     prev.treeDetails === next.treeDetails &&
     prev.compact === next.compact &&
+    prev.isAwm === next.isAwm &&
     prev.id === next.id &&
     prev.title === next.title &&
     prev.createdAt === next.createdAt &&

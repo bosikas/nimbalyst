@@ -22,6 +22,7 @@ import { store } from '@nimbalyst/runtime/store';
 import { selectedWorkstreamAtom, type WorkstreamType } from './sessions';
 import { sessionStoreAtom } from './sessions';
 import { activeWorkspacePathAtom } from './openProjects';
+import { persistSessionHistoryLayoutAtom } from './workstreamState';
 import type { TeammateInfo } from '../../components/AgentMode/TeammatePanel';
 
 // ============================================================
@@ -354,7 +355,7 @@ function schedulePersist(workspacePath: string, layout: AgentModeLayout): void {
 /**
  * Update session history layout with partial values.
  */
-export const persistSessionHistoryLayoutAtom = atom(true);
+export { persistSessionHistoryLayoutAtom };
 
 export const setSessionHistoryLayoutAtom = atom(
   null,

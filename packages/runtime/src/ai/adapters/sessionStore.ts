@@ -54,6 +54,8 @@ export interface SessionMeta {
    * their only child in the sidebar; marked ones always show.
    */
   userWorkstream?: boolean;
+  /** Extension ID from `metadata.sessionOwner.extensionId` when extension-owned. */
+  ownerExtensionId?: string;
   // Kanban board phase and tags (from metadata JSONB)
   phase?: string;
   tags?: string[];

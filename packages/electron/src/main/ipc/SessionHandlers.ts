@@ -28,7 +28,7 @@ import { normalizeSessionPhaseMetadataUpdate } from '../services/session/session
 import { destroyProviderForArchivedSession } from '../services/ai/archiveSessionProviderLifecycle';
 import { sessionCreationPolicy, sessionPolicyPatch } from '@nimbalyst/runtime/ai/sessionPolicy';
 import { resolveSessionModelSelection } from '../services/ai/sessionModelSelection';
-import { inheritedOwnership, stripOwnerControlledMetadata } from '../services/extensionSessions/sessionOwnership';
+import { inheritedOwnership, readSessionOwner, stripOwnerControlledMetadata } from '../services/extensionSessions/sessionOwnership';
 import { readSessionSubtree } from '../services/sessionHierarchy';
 import { recordDeletedExternalSession } from '../services/externalSessions/deletedExternalSessions';
 import { externalIdentityForSession } from '../services/externalSessions/ExternalSessionPersistence';
@@ -530,6 +530,9 @@ export async function registerSessionHandlers() {
                     // row, so a missing coordinator blanks "Coordinated by".
                     coordinatorSessionId: typeof metadata.coordinatorSessionId === 'string' && metadata.coordinatorSessionId
                         ? metadata.coordinatorSessionId : null,
+                    ...(readSessionOwner(metadata)?.extensionId && {
+                        ownerExtensionId: readSessionOwner(metadata)!.extensionId,
+                    }),
                     createdAt: row.created_at instanceof Date ? row.created_at.getTime() : new Date(row.created_at).getTime(),
                     updatedAt: row.updated_at instanceof Date ? row.updated_at.getTime() : new Date(row.updated_at).getTime(),
                     workspaceId: row.workspace_id,

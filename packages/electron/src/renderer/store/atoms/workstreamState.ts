@@ -29,6 +29,9 @@ import { atomFamily } from '../debug/atomFamilyRegistry';
 import { store } from '@nimbalyst/runtime/store';
 import { agentFilePlacementAtom, setAgentFilePlacementAtom } from './agentFilePlacement';
 
+/** False in browserHost so sidebar expand/collapse stays in memory without desktop IPC persistence. */
+export const persistSessionHistoryLayoutAtom = atom(true);
+
 // ============================================================
 // Utilities
 // ============================================================
@@ -1254,6 +1257,7 @@ const persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
  * Debounced to avoid excessive IPC calls during drag operations.
  */
 function schedulePersist(workstreamId: string): void {
+  if (!store.get(persistSessionHistoryLayoutAtom)) return;
   if (!currentWorkspacePath) {
     throw new Error('[workstreamState] Cannot persist - initWorkstreamState not called');
   }

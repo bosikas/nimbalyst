@@ -16,7 +16,7 @@ import { CollapsibleGroup } from './CollapsibleGroup';
 import { WorktreeBaseBranchPicker } from './WorktreeBaseBranchPicker';
 import { SessionListItem } from './SessionListItem';
 import { SessionTreeRow, readTreeExpanded, sessionTreeSearchExpandAtom, useVisibleSessionTreeRows, type VisibleSessionTreeRow } from './SessionTree.tsx';
-import { bulkTreeExpand, searchExpandEntries, searchExpandKey, titleSearchReveal, visibleSessionTreeIds, sessionTreeRootId, sessionFamilyWorktreeId, rendersAsSessionTree, treeParentIds } from './sessionTreeModel';
+import { bulkTreeExpand, isAwmSession, searchExpandEntries, searchExpandKey, titleSearchReveal, visibleSessionTreeIds, sessionTreeRootId, sessionFamilyWorktreeId, rendersAsSessionTree, treeParentIds } from './sessionTreeModel';
 import { resolveSessionArchiveSelection, sessionArchiveSubtreeIds } from './sessionArchiveSelection';
 import { WorkstreamGroup } from './WorkstreamGroup';
 import { BlitzGroup } from './BlitzGroup';
@@ -3416,6 +3416,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
                     branchedAt={session.branchedAt}
                     phase={session.phase}
                     compact={compactRows}
+                    isAwm={isAwmSession(session)}
                   />
                 );
               }}

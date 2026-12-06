@@ -9,6 +9,8 @@ export interface TreeSession {
   agentRole?: string;
   /** A workstream the user created on purpose; never merged into its child. */
   userWorkstream?: boolean;
+  ownerExtensionId?: string;
+  title?: string;
   isPinned?: boolean;
   createdAt: number;
   updatedAt?: number;
@@ -88,6 +90,20 @@ function compareNodes<T extends TreeSession>(a: SessionTreeNode<T>, b: SessionTr
   );
 }
 
+export const AWM_EXTENSION_ID = 'com.marius.awm';
+
+/** True for AWM-owned sessions/workstreams and AWM workstream containers. */
+export function isAwmSession(session: {
+  ownerExtensionId?: string | null;
+  sessionType?: string;
+  title?: string;
+}): boolean {
+  return (
+    session.ownerExtensionId === AWM_EXTENSION_ID ||
+    (session.sessionType === 'workstream' && /^AWM\s/.test(session.title ?? ''))
+  );
+}
+
 /** True for the folder-style grouping row, as opposed to a session that has children. */
 export function isWorkstreamContainer(session: Pick<TreeSession, 'sessionType'>): boolean {
   return session.sessionType === 'workstream';
@@ -116,7 +132,7 @@ export function treeParentIds<T extends TreeSession>(rows: readonly T[]): string
  * the user made (`userWorkstream`) always keeps its row.
  */
 export function mergedTreeHeader<T extends TreeSession>(node: SessionTreeNode<T>): SessionTreeNode<T> {
-  return isWorkstreamContainer(node.session) && !node.session.userWorkstream && node.children.length === 1
+  return isWorkstreamContainer(node.session) && !node.session.userWorkstream && !isAwmSession(node.session) && node.children.length === 1
     ? node.children[0]
     : node;
 }

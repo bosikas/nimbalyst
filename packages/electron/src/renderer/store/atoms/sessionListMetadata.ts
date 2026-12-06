@@ -29,6 +29,7 @@ export function sessionListMetadata(
     descendantCount: s.descendantCount || 0,
     uncommittedCount: s.uncommittedCount || 0,
     ...(s.userWorkstream === true && { userWorkstream: true }),
+    ...(s.ownerExtensionId && { ownerExtensionId: s.ownerExtensionId }),
     // Kanban board phase and tags from metadata JSONB
     ...(s.phase && { phase: s.phase }),
     ...(s.tags && { tags: s.tags }),

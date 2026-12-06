@@ -26,6 +26,7 @@ import {
 } from '../../../store/atoms/sessions';
 import {
   initWorkstreamState,
+  persistSessionHistoryLayoutAtom,
   workstreamStateAtom,
   setTreeExpandedForAtom,
   loadWorkstreamStates,
@@ -592,5 +593,92 @@ describe('tree interactions', () => {
         expect.objectContaining({ sessionId: 'target', newParentId: 'middle' })
       )
     );
+  });
+
+  it('keeps AWM workstream rows compact and expandable in both desktop and browserHost modes', () => {
+    const awmRoot = row('awm-root', null, {
+      title: 'AWM AIF-869',
+      sessionType: 'workstream',
+      ownerExtensionId: 'com.marius.awm',
+      childCount: 1,
+      workSummary: {
+        scope: 'Should stay hidden inline on compact AWM rows',
+        remaining: 'Next step',
+        attention: 'next',
+        areas: [],
+        updatedAt: 2,
+        throughMessageId: 1,
+        state: 'ready',
+        coverage: 'complete',
+      },
+    });
+    const awmStep = row('awm-step-1', 'awm-root', {
+      title: 'Plan AIF-869',
+      ownerExtensionId: 'com.marius.awm',
+      worktreeId: 'wt-awm',
+    });
+    const normalAwmDiscussion = row('normal-chat', null, {
+      title: 'AWM tasks status review',
+      sessionType: 'session',
+      workSummary: {
+        scope: 'Visible scope on normal session',
+        remaining: '',
+        attention: 'none',
+        areas: [],
+        updatedAt: 2,
+        throughMessageId: 1,
+        state: 'ready',
+        coverage: 'complete',
+      },
+    });
+    const all = [awmRoot, awmStep, normalAwmDiscussion];
+    store.set(sessionRegistryAtom, new Map(all.map((r) => [r.id, r])));
+    store.set(settingAtom('ui.sessionListAppearance'), { ...DEFAULT_SESSION_LIST_APPEARANCE, olderChildren: 3 });
+    store.set(sessionProcessingAtom('awm-step-1'), true);
+
+    // Simulate browserHost: workstream persistence is uninitialized and disabled.
+    initWorkstreamState('');
+    store.set(persistSessionHistoryLayoutAtom, false);
+
+    const onSelect = vi.fn();
+    try {
+      render(
+        <Provider store={store}>
+          <SessionTree sessions={all} activeSessionId={null} projectPath="/project" onSessionSelect={onSelect} />
+        </Provider>,
+      );
+
+      // Single-child AWM container is preserved (not merged into awm-step-1) and starts collapsed
+      // despite olderChildren=3 and background processing on awm-step-1.
+      const awmItem = document.getElementById('session-list-item-awm-root')!;
+      expect(awmItem.getAttribute('data-awm')).toBe('true');
+      expect(screen.queryByText('Should stay hidden inline on compact AWM rows')).toBeNull();
+      expect(screen.queryByText('Plan AIF-869')).toBeNull();
+
+      // Ordinary user session starting with "AWM " keeps its normal non-AWM row and summary.
+      const normalItem = document.getElementById('session-list-item-normal-chat')!;
+      expect(normalItem.getAttribute('data-awm')).toBeNull();
+      expect(screen.getByText('Visible scope on normal session')).not.toBeNull();
+
+      // Plain click on the compact AWM container expands it in browserHost without throwing or opening an empty container.
+      fireEvent.click(awmItem);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(screen.getByText('Plan AIF-869')).not.toBeNull();
+      expect(document.getElementById('session-list-item-awm-step-1')!.getAttribute('data-awm')).toBe('true');
+
+      // Clicking an expanded AWM child selects that child session; modifier-click on container still selects container.
+      fireEvent.click(screen.getByText('Plan AIF-869'));
+      expect(onSelect).toHaveBeenCalledWith('awm-step-1', expect.anything());
+      fireEvent.click(awmItem, { metaKey: true });
+      expect(onSelect).toHaveBeenCalledWith('awm-root', expect.objectContaining({ metaKey: true }));
+
+      // Chevron collapses again without desktop persistence calls.
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse AWM AIF-869' }));
+      expect(screen.queryByText('Plan AIF-869')).toBeNull();
+      expect(invoke.mock.calls.some(([channel]) => channel === 'workspace:set-workstream-state')).toBe(false);
+    } finally {
+      store.set(persistSessionHistoryLayoutAtom, true);
+      initWorkstreamState('/project');
+    }
   });
 });

@@ -381,6 +381,7 @@ it('lists and searches sessions from projected metadata, never the whole blob', 
       phase: 'validating',
       tags: ['bug-fix', 'electron'],
       linkedTrackerItemIds: ['bug_1'],
+      sessionOwner: { extensionId: 'com.marius.awm', key: 'run-869' },
       tokenUsage: { totalTokens: 10, currentContext: { tokens: 5, contextWindow: 100 } },
       currentTasks: Array.from({ length: 50 }, (_, i) => ({ taskId: `t${i}`, summary: 'x'.repeat(1000) })),
     })],
@@ -405,8 +406,11 @@ it('lists and searches sessions from projected metadata, never the whole blob', 
     phase: 'validating',
     tags: ['bug-fix', 'electron'],
     linkedTrackerItemIds: ['bug_1'],
+    ownerExtensionId: 'com.marius.awm',
     contextUsage: { tokens: 5, contextWindow: 100 },
   });
+  const [projected] = projectSessionList([listed], new Map());
+  expect(sessionListMetadata(projected, '/p').ownerExtensionId).toBe('com.marius.awm');
   const [found] = await store.search('/p', 'Projection probe');
   expect(found.contextUsage).toEqual({ tokens: 5, contextWindow: 100 });
 

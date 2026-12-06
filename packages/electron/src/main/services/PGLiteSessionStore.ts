@@ -77,7 +77,7 @@ const normalizeJsonObject = parseJsonObjectColumn;
  */
 const SESSION_LIST_METADATA_KEYS = [
   'hasUnread', 'hasPendingPrompt', 'externalSource', 'externalLastActivityAt',
-  'coordinatorSessionId', 'phase', 'tags', 'linkedTrackerItemIds', 'tokenUsage', 'userWorkstream', 'workSummary', 'generateSummary', 'autoArchiveAfterMinutes',
+  'coordinatorSessionId', 'phase', 'tags', 'linkedTrackerItemIds', 'tokenUsage', 'userWorkstream', 'sessionOwner', 'workSummary', 'generateSummary', 'autoArchiveAfterMinutes',
 ] as const;
 function readCoordinatorSessionId(metadata: Record<string, unknown>): string | null {
   return typeof metadata.coordinatorSessionId === 'string' && metadata.coordinatorSessionId
@@ -974,6 +974,7 @@ export function createPGLiteSessionStore(db: PGliteLike, ensureDbReady?: EnsureR
           externalLastActivityAt: typeof metadata.externalLastActivityAt === 'number' && Number.isFinite(metadata.externalLastActivityAt)
             ? metadata.externalLastActivityAt : undefined,
           ...(metadata.userWorkstream === true && { userWorkstream: true }),
+          ...(readSessionOwner(metadata)?.extensionId && { ownerExtensionId: readSessionOwner(metadata)!.extensionId }),
           // Kanban board phase and tags from metadata JSONB
           phase: metadata.phase ?? undefined,
           tags: Array.isArray(metadata.tags) ? metadata.tags : undefined,

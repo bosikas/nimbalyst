@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { atom, useAtom, useAtomValue, useStore, type Getter } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import {
@@ -16,7 +16,7 @@ import { worktreeRecordAtom } from '../../store/atoms/worktrees';
 import { compactRowsAtom } from '../../store/atoms/agentMode';
 import { SessionListItem } from './SessionListItem';
 import { settingAtom } from '../../store/atoms/settingAtomFamily';
-import { buildSessionTree, isWorkstreamContainer, mergedTreeHeader, treeIndent, type SessionTreeNode } from './sessionTreeModel';
+import { buildSessionTree, isAwmSession, isWorkstreamContainer, mergedTreeHeader, treeIndent, type SessionTreeNode } from './sessionTreeModel';
 
 export interface SessionTreeProps {
   worktreeLabel?: string;
@@ -45,6 +45,7 @@ export interface VisibleSessionTreeRow {
   baseDepth: number;
   /** Set on a tree's top row: a merged wrapper keeps the pin identity of the hidden root. */
   pinSession?: SessionMeta;
+  isAwm?: boolean;
 }
 
 /**
@@ -141,12 +142,18 @@ export function useVisibleSessionTreeRows(
       const rows: VisibleSessionTreeRow[] = [];
       for (const root of forest.roots) {
         const header = mergedTreeHeader(root);
+        const awmTree = isAwmSession(root.session);
         const visit = (node: SessionTreeNode<SessionMeta>, pinSession?: SessionMeta) => {
-          rows.push({ node, baseDepth: header.depth, pinSession });
+          const awmNode = awmTree || isAwmSession(node.session);
+          rows.push({ node, baseDepth: header.depth, pinSession, ...(awmNode && { isAwm: true }) });
           const active = node.children.filter(child => child.ids.some(id => live.has(id)));
           const older = node.children.filter(child => !child.ids.some(id => live.has(id)));
           const full = revealMatches || (searchOverrides.get(node.session.id) ?? expanded.has(node.session.id));
-          const shown = full ? node.children : [...active, ...older.slice(0, appearance.olderChildren)];
+          const shown = full
+            ? node.children
+            : awmNode
+              ? node.children.filter(child => Boolean(activeSessionId) && child.ids.includes(activeSessionId!))
+              : [...active, ...older.slice(0, appearance.olderChildren)];
           const ordered = appearance.activeChildrenFirst ? [...active.filter(child => shown.includes(child)), ...older.filter(child => shown.includes(child))] : node.children.filter(child => shown.includes(child));
           ordered.forEach(child => visit(child));
         };
@@ -155,7 +162,7 @@ export function useVisibleSessionTreeRows(
       result.set(forest.key, rows);
     }
     return result;
-  }, [forests, expandedKey, revealMatches, searchOverrides, liveKey, appearance.activeChildrenFirst, appearance.olderChildren]);
+  }, [forests, expandedKey, revealMatches, searchOverrides, liveKey, activeSessionId, appearance.activeChildrenFirst, appearance.olderChildren]);
 }
 
 /** Non-virtual tree, used inside worktree groups. */
@@ -250,25 +257,29 @@ function SessionTreeSessionRow(props: SessionTreeRowHandlers & VisibleSessionTre
       <span className="session-tree-child-count" title={`${hiddenCount} child session${hiddenCount === 1 ? '' : 's'}`} aria-label={`${hiddenCount} child session${hiddenCount === 1 ? '' : 's'}`}>{hiddenCount}<MaterialSymbol icon="smart_toy" size={10} /></span>
     </span>
   ), [hasChildren, status.running, status.review, node.uncommittedCount, expanded, hiddenCount]);
+  const isAwm = props.isAwm || isAwmSession(row);
+  const toggleExpanded = useCallback(() => {
+    const overrides = store.get(sessionTreeSearchExpandAtom);
+    if (overrides.has(row.id)) store.set(sessionTreeSearchExpandAtom, new Map(overrides).set(row.id, !expanded));
+    else setState({ treeExpanded: !expanded, treeExpandedUntil: expanded || !appearance.autoCollapseSeconds ? null : Date.now() + appearance.autoCollapseSeconds * 1000 });
+  }, [store, row.id, expanded, setState, appearance.autoCollapseSeconds]);
   const leading = useMemo(() => (
     hasChildren ? (
       <button
         aria-label={`${expanded ? 'Collapse' : 'Expand'} ${row.title}`}
         aria-expanded={expanded}
-        className={`session-tree-chevron shrink-0 flex items-center p-0 leading-none ${compact ? "" : "mt-1"}`}
+        className={`session-tree-chevron shrink-0 flex items-center p-0 leading-none ${compact || isAwm ? "" : "mt-1"}`}
         onClick={(e) => {
           e.stopPropagation();
-          const overrides = store.get(sessionTreeSearchExpandAtom);
-          if (overrides.has(row.id)) store.set(sessionTreeSearchExpandAtom, new Map(overrides).set(row.id, !expanded));
-          else setState({ treeExpanded: !expanded, treeExpandedUntil: expanded || !appearance.autoCollapseSeconds ? null : Date.now() + appearance.autoCollapseSeconds * 1000 });
+          toggleExpanded();
         }}
       >
-        <MaterialSymbol icon={expanded ? 'expand_more' : 'chevron_right'} size={14} />
+        <MaterialSymbol icon={expanded ? 'expand_more' : 'chevron_right'} size={isAwm ? 12 : 14} />
       </button>
     ) : (
       <span className="session-tree-spacer w-3.5 shrink-0" />
     )
-  ), [hasChildren, expanded, row.id, row.title, compact, setState, store, appearance.autoCollapseSeconds]);
+  ), [hasChildren, expanded, row.title, compact, isAwm, toggleExpanded]);
   return (
     <div
       className={`session-tree-row ${activeSessionId && activeSessionId !== row.id && node.ids.includes(activeSessionId) ? 'session-tree-ancestor-active' : ''}`}
@@ -300,9 +311,16 @@ function SessionTreeSessionRow(props: SessionTreeRowHandlers & VisibleSessionTre
         treeLeading={leading}
         treeDetails={details}
         compact={compact}
+        isAwm={isAwm}
         isChild={node.depth > baseDepth}
         uncommittedCount={node.children.length ? undefined : row.uncommittedCount}
-        onClick={(e) => props.onSessionSelect(row.id, e)}
+        onClick={(e) => {
+          if (isAwm && isContainer && hasChildren && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+            toggleExpanded();
+            return;
+          }
+          props.onSessionSelect(row.id, e);
+        }}
         onDelete={props.onSessionDelete && (() => props.onSessionDelete!(row.id))}
         onArchive={props.onSessionArchive && (() => props.onSessionArchive!(row.id))}
         onUnarchive={props.onSessionUnarchive && (() => props.onSessionUnarchive!(row.id))}

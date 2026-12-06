@@ -153,12 +153,19 @@
 }
 
 .browser-host-session-history {
+  container-type: inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border-right: 1px solid var(--nim-border);
+}
+
+@container (max-width: 210px) {
+  .browser-host-session-history .session-list-item.is-awm .session-list-item-datetime {
+    display: none;
+  }
 }
 
 .browser-host-history-error {
