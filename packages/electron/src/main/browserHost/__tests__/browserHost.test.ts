@@ -77,6 +77,20 @@ function setup(fileLinkPaths?: string[]) {
 }
 
 describe('browser host', () => {
+  it('starts and completes Google sign-in from the usage bubble without a session', async () => {
+    const { request, post, services } = setup();
+    const path = '/api/antigravity-login';
+    expect((await request(path, 'POST', false)).status).toBe(401);
+    expect((await request(path)).status).toBe(405);
+    expect(await (await post(path, {})).json()).toEqual({
+      id: 'login-1', url: 'https://accounts.google.com/o/oauth2/auth',
+    });
+    expect(services.antigravityLogin.start).toHaveBeenCalledWith(undefined);
+    expect(services.getSession).not.toHaveBeenCalled();
+    expect((await post(path + '/complete', { id: 'login-1', code: 'code' })).status).toBe(200);
+    expect(services.antigravityLogin.finish).toHaveBeenCalledWith(undefined, 'login-1', 'code');
+  });
+
   it('only serves Antigravity sign-in on an authenticated Antigravity session', async () => {
     const { request, post, services } = setup();
     const path = '/api/sessions/local/antigravity-login';

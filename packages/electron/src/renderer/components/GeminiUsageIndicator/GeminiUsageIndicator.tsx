@@ -22,11 +22,12 @@ const RING_RADIUS = 12;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 interface GeminiUsageIndicatorProps {
+  accountAction?: React.ReactNode;
   className?: string;
   onRefresh?: () => Promise<void>;
 }
 
-export const GeminiUsageIndicator: React.FC<GeminiUsageIndicatorProps> = ({ className, onRefresh }) => {
+export const GeminiUsageIndicator: React.FC<GeminiUsageIndicatorProps> = ({ accountAction, className, onRefresh }) => {
   const usage = useAtomValue(geminiUsageAtom);
   const isAvailable = useAtomValue(geminiUsageAvailableAtom);
   const sessionColor = useAtomValue(geminiUsageSessionColorAtom);
@@ -118,6 +119,7 @@ export const GeminiUsageIndicator: React.FC<GeminiUsageIndicatorProps> = ({ clas
 
       {isPopoverOpen && (
         <GeminiUsagePopover
+          accountAction={accountAction}
           anchorRef={buttonRef}
           onClose={() => setIsPopoverOpen(false)}
           onRefresh={handleRefresh}

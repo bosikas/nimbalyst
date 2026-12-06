@@ -149,7 +149,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
         {railButton('automations', 'Automations', 'schedule')}
         {railButton('installed', 'Installed extensions', 'extension')}
         {connectionControl}
-        <BrowserUsageIndicators refresh={refreshRailUsage} />
+        <BrowserUsageIndicators request={request} refresh={refreshRailUsage} />
       </nav>
       <section className="browser-host-extension">
         {view === 'sessions' && children}

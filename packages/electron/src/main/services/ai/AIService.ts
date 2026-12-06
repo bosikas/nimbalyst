@@ -575,16 +575,16 @@ export class AIService {
         };
       },
       antigravityLogin: {
-        start: async (id) => {
-          await remoteSessions.assertLocalExecution(id);
+        start: async (sessionId) => {
+          if (sessionId) await remoteSessions.assertLocalExecution(sessionId);
           await ensureAntigravityAvailability();
           const { executablePath } = getCachedHeadlessAgentAvailability('antigravity-acp');
           if (!executablePath) throw new Error('Google Antigravity CLI is unavailable on the host.');
-          return antigravityLogin.start(id, executablePath);
+          return antigravityLogin.start(sessionId ?? workspacePath, executablePath);
         },
-        finish: async (id, challengeId, code) => {
-          await remoteSessions.assertLocalExecution(id);
-          await antigravityLogin.finish(id, challengeId, code);
+        finish: async (sessionId, challengeId, code) => {
+          if (sessionId) await remoteSessions.assertLocalExecution(sessionId);
+          await antigravityLogin.finish(sessionId ?? workspacePath, challengeId, code);
           void ensureAntigravityAvailability(undefined, true);
         },
       },

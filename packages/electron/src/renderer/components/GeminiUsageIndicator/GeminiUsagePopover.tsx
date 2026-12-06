@@ -20,6 +20,7 @@ import { useFloatingMenu, FloatingPortal } from '../../hooks/useFloatingMenu';
 import { GeminiUsageSignIn } from './GeminiUsageSignIn';
 
 interface GeminiUsagePopoverProps {
+  accountAction?: React.ReactNode;
   canDisable?: boolean;
   canSignIn?: boolean;
   anchorRef: RefObject<HTMLElement | null>;
@@ -102,6 +103,7 @@ const UsageSection: React.FC<UsageSectionProps> = ({
 };
 
 export const GeminiUsagePopover: React.FC<GeminiUsagePopoverProps> = ({
+  accountAction,
   canDisable = true,
   canSignIn = false,
   anchorRef,
@@ -141,6 +143,7 @@ export const GeminiUsagePopover: React.FC<GeminiUsagePopoverProps> = ({
   }
 
   const limitsAvailable = usage.limitsAvailable ?? true;
+  const needsSignIn = accountAction && /sign in|authentication required/i.test(usage.error ?? '');
 
   // Per-model quota windows don't expose a fixed duration, so use the same
   // session/weekly windows the Codex chip uses for the pacing marker math.
@@ -193,7 +196,9 @@ export const GeminiUsagePopover: React.FC<GeminiUsagePopoverProps> = ({
           ) : canSignIn && usage.authRequired ? (
             <GeminiUsageSignIn />
           ) : usage.error ? (
-            <div className="text-[13px] text-nim-error">{usage.error}</div>
+            <div className="text-[13px] text-nim-error">
+              {needsSignIn ? 'Sign in to Google to see Gemini usage.' : usage.error}
+            </div>
           ) : (
             <>
               {!limitsAvailable && (
@@ -220,6 +225,8 @@ export const GeminiUsagePopover: React.FC<GeminiUsagePopoverProps> = ({
             </>
           )}
         </div>
+
+        {accountAction}
 
         {/* Footer */}
         <div className="px-4 py-2 border-t border-nim flex flex-col gap-1.5">

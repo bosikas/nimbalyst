@@ -15,6 +15,37 @@ vi.mock('../BrowserPanel', () => ({
   ),
 }));
 
+it('signs in from the Gemini bubble and refreshes the account usage', async () => {
+  const usageWindow = { utilization: 0, resetsAt: null };
+  const quota = { fiveHour: usageWindow, sevenDay: usageWindow, lastUpdated: 1 };
+  const request = vi.fn(async (path: string) => {
+    if (path === '/extensions') return Response.json([]);
+    if (path === '/antigravity-login') return Response.json({
+      id: 'login-1', url: 'https://accounts.google.com/o/oauth2/auth?state=test',
+    });
+    if (path === '/antigravity-login/complete') return Response.json({ success: true });
+    return Response.json({
+      claude: null, codex: null, vibe: null, badges: {},
+      gemini: path.includes('?refresh=gemini') ? quota : {
+        ...quota, error: 'Please sign in to view account usage.',
+      },
+    });
+  });
+  render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+    openSession={vi.fn()} onOpenFile={vi.fn()}><p>Sessions</p></BrowserWorkspaceViews>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Gemini Usage' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in to Google' }));
+  expect((await screen.findByRole('link', { name: 'Open Google sign-in' })).getAttribute('href'))
+    .toBe('https://accounts.google.com/o/oauth2/auth?state=test');
+  fireEvent.change(screen.getByLabelText('Google authorization code or callback URL'), { target: { value: 'sample-code' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Complete sign-in' }));
+  await screen.findByText('Signed in to Google.');
+  expect(request).toHaveBeenCalledWith('/antigravity-login/complete', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ id: 'login-1', code: 'sample-code' }),
+  }));
+  expect(request).toHaveBeenCalledWith('/rail-status?refresh=gemini', expect.anything());
+});
+
 it('opens an extension directly from the rail and returns to Sessions from a panel link', async () => {
   const openSession = vi.fn();
   const openFile = vi.fn();

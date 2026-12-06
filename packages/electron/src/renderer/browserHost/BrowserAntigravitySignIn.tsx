@@ -1,8 +1,9 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { BrowserAntigravityChallenge } from '../../shared/browserHost';
 
-export function BrowserAntigravitySignIn({ signedIn, start, finish }: {
+export function BrowserAntigravitySignIn({ signedIn, start, finish, inSession = true }: {
   signedIn: boolean;
+  inSession?: boolean;
   start: () => Promise<BrowserAntigravityChallenge>;
   finish: (id: string, code: string) => Promise<void>;
 }) {
@@ -45,8 +46,8 @@ export function BrowserAntigravitySignIn({ signedIn, start, finish }: {
 
   return (
     <div className="browser-antigravity-sign-in">
-      {signedIn ? <p role="status">Signed in to Google. You can resend your prompt.</p> : <>
-        <p role="status">Gemini needs you to sign in to Google again.</p>
+      {signedIn ? <p role="status">Signed in to Google.{inSession && ' You can resend your prompt.'}</p> : <>
+        {inSession && <p role="status">Gemini needs you to sign in to Google again.</p>}
         {challenge ? <form onSubmit={complete} className="flex flex-wrap items-end gap-2">
           <a className="select-text" href={challenge.url} target="_blank" rel="noopener noreferrer">Open Google sign-in</a>
           <label htmlFor={codeId} className="flex flex-col gap-1">

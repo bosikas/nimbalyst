@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'jotai';
-import type { BrowserHostRailStatus, BrowserUsageProvider } from '../../shared/browserHost';
+import type { BrowserAntigravityChallenge, BrowserHostRailStatus, BrowserUsageProvider } from '../../shared/browserHost';
 import { ClaudeUsageIndicator } from '../components/ClaudeUsageIndicator';
 import { CodexUsageIndicator } from '../components/CodexUsageIndicator';
 import { GeminiUsageIndicator } from '../components/GeminiUsageIndicator';
@@ -10,6 +10,7 @@ import { codexUsageAtom } from '../store/atoms/codexUsageAtoms';
 import { geminiUsageAtom } from '../store/atoms/geminiUsageAtoms';
 import { vibeUsageAtom } from '../store/listeners/vibeUsageListeners';
 import { useBrowserRefresh } from './useBrowserRefresh';
+import { BrowserAntigravitySignIn } from './BrowserAntigravitySignIn';
 import { prunePanelGutterBadges, setPanelGutterBadge } from '../extensions/panels/panelGutterBadges';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
@@ -61,11 +62,26 @@ export function useBrowserRailStatus(request: Request) {
   return refresh;
 }
 
-export function BrowserUsageIndicators({ refresh }: { refresh: (provider: BrowserUsageProvider) => Promise<void> }) {
+export function BrowserUsageIndicators({ request, refresh }: {
+  request: Request;
+  refresh: (provider: BrowserUsageProvider) => Promise<void>;
+}) {
+  const [signedIn, setSignedIn] = useState(false);
+  const postLogin = (path: string, body: object) => request(path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
   return <div className="browser-host-usage" aria-label="Provider usage">
     <ClaudeUsageIndicator onRefresh={() => refresh('claude')} />
     <CodexUsageIndicator onRefresh={() => refresh('codex')} />
-    <GeminiUsageIndicator onRefresh={() => refresh('gemini')} />
+    <GeminiUsageIndicator onRefresh={() => refresh('gemini')} accountAction={
+      <BrowserAntigravitySignIn inSession={false} signedIn={signedIn}
+        start={async () => (await postLogin('/antigravity-login', {})).json() as Promise<BrowserAntigravityChallenge>}
+        finish={async (id, code) => {
+          await postLogin('/antigravity-login/complete', { id, code });
+          setSignedIn(true);
+          await refresh('gemini');
+        }} />
+    } />
     <VibeUsageIndicator onRefresh={() => refresh('vibe')} />
   </div>;
 }
