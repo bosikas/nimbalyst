@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   GrokACPProtocol,
   isMissingAgentStdioSubcommand,
@@ -22,6 +22,31 @@ import type { ProtocolEvent, ToolResult } from '../ProtocolInterface';
 import { launchInDirectory } from '../mcpStdioCwd';
 
 const FIXTURE_DIR = path.join(__dirname, 'fixtures');
+
+it('ends an ACP turn when the CLI ignores cancellation', async () => {
+  const protocol = new GrokACPProtocol({ command: process.execPath, args: [mockAgentPath()] });
+  try {
+    const options = { workspacePath: FIXTURE_DIR, mcpServers: {} };
+    const session = await protocol.createSession(options);
+    const abort = new AbortController();
+    const stream = protocol.sendMessage(session, {
+      content: 'IGNORE_CANCELLATION',
+      abortSignal: abort.signal,
+    })[Symbol.asyncIterator]();
+    let next = await stream.next();
+    while (!next.done && !JSON.stringify(next.value).includes('Ready to cancel')) next = await stream.next();
+    expect(next.done).toBe(false);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    abort.abort();
+    await vi.advanceTimersByTimeAsync(10_000);
+    do { next = await stream.next(); } while (!next.done);
+    vi.useRealTimers();
+    await expect(protocol.createSession(options)).resolves.toHaveProperty('id');
+  } finally {
+    vi.useRealTimers();
+    protocol.destroy();
+  }
+});
 
 function mockAgentPath(): string {
   return fileURLToPath(new URL('./fixtures/mockGrokAcpAgent.mjs', import.meta.url));

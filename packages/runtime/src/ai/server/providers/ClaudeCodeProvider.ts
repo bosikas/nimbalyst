@@ -964,7 +964,9 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
           const suggestionWaitMs = awaitingSuggestion
             ? promptSuggestionWaitRemainingMs(this.promptSuggestionDeadline!, Date.now())
             : 0;
-          const watchdogActive = awaitingSuggestion || shouldArmStreamStallWatchdog({
+          const awaitingBackgroundResult = state.completeEmitted && this.drainingBackgroundTasks
+            && !this.hasPendingUserInteraction();
+          const watchdogActive = awaitingSuggestion || awaitingBackgroundResult || shouldArmStreamStallWatchdog({
             resultReceivedTime: state.resultReceivedTime,
             outstandingToolCalls: state.outstandingToolCalls,
             hasRunningTasks: this.hasRunningTasks(),
@@ -976,7 +978,8 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
             nextPromise,
             interruptPromise,
             watchdogActive,
-            stallMs: awaitingSuggestion ? suggestionWaitMs : streamStallMs,
+            // Background shell jobs can legitimately run for 30 minutes.
+            stallMs: awaitingSuggestion ? suggestionWaitMs : awaitingBackgroundResult ? 35 * 60_000 : streamStallMs,
           });
 
           if (raceResult.kind === 'interrupted') {
@@ -991,6 +994,18 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
             void nextPromise.catch(() => {});
             console.log(`[CLAUDE-CODE] PROMPT_SUGGESTION: none within ${PROMPT_SUGGESTION_WAIT_MS}ms of result; ending turn`);
             this.drainExitCause = 'resolved';
+            break;
+          }
+
+          if (raceResult.kind === 'stalled' && awaitingBackgroundResult) {
+            if (this.hasPendingUserInteraction()) {
+              carriedNext = nextPromise;
+              continue;
+            }
+            void nextPromise.catch(() => {});
+            this.drainExitCause = 'iterator-error';
+            console.warn('[CLAUDE-CODE] Background task drain timed out after 35 minutes without output');
+            try { turnQuery?.close(); } catch { /* SDK may already have exited */ }
             break;
           }
 

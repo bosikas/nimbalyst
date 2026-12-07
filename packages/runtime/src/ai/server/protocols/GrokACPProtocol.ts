@@ -186,6 +186,7 @@ interface GrokSessionState {
 }
 
 interface ActiveTurnState {
+  cancelDeadline?: ReturnType<typeof setTimeout>;
   sessionId: string;
   nimbalystSessionId?: string;
   workspacePath: string;
@@ -481,6 +482,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
           queue.push({ type: 'error', error: this.formatError(error) });
         }
       } finally {
+        clearTimeout(turn.cancelDeadline);
         turn.finished.abort();
         signal.removeEventListener('abort', abortHandler);
         this.activeTurns.delete(session.id);
@@ -514,6 +516,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   destroy(): void {
     this.destroying = true;
     for (const turn of this.activeTurns.values()) {
+      clearTimeout(turn.cancelDeadline);
       turn.finished.abort();
       turn.queue.finish();
     }
@@ -886,6 +889,16 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
 
   private async cancelPrompt(sessionId: string): Promise<void> {
     if (!this.connection) return;
+    const turn = this.activeTurns.get(sessionId);
+    const child = this.childProcess;
+    if (turn && child && !turn.cancelDeadline) {
+      turn.cancelDeadline = setTimeout(() => {
+        if (this.activeTurns.get(sessionId) === turn && this.childProcess === child) {
+          child.kill('SIGKILL');
+        }
+      }, 10_000);
+      turn.cancelDeadline.unref?.();
+    }
     const payload: CancelNotification = { sessionId };
     try {
       await this.connection.cancel(payload);

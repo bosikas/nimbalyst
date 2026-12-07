@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { IdleProcessEviction } from './IdleProcessEviction';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,6 +51,16 @@ export function vibeSkillEnv(skills: readonly string[]): Record<string, string> 
 }
 
 export class MistralVibeProvider extends HeadlessCliAgentProvider {
+  private readonly idle = new IdleProcessEviction(() => this.protocol.destroy());
+
+  override sendMessage(...args: Parameters<HeadlessCliAgentProvider['sendMessage']>) {
+    return this.idle.track(super.sendMessage(...args));
+  }
+
+  override destroy(): void {
+    this.idle.dispose();
+    super.destroy();
+  }
   static readAccountUsage() {
     return this.withIsolatedProtocol(null, (protocol, workspace) => protocol.readAccountUsage(workspace));
   }

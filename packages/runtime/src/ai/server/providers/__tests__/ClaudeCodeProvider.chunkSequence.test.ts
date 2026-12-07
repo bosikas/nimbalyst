@@ -1262,6 +1262,39 @@ describe('ClaudeCodeProvider.sendMessage chunk sequence', () => {
   // shell keeps the turn draining, used to wait for the shell (up to 30 min)
   // or kill it via Send now. It is now delivered on the same live query, and
   // the shell survives the handoff.
+  it('closes a silent background query after the drain deadline', async () => {
+    const { provider } = await makeProvider();
+    const live = liveQuery();
+    queryMock.mockReturnValue(live.query);
+    live.send(
+      INIT_CHUNK,
+      {
+        type: 'system', subtype: 'task_started', task_id: 'task_1',
+        task_type: 'local_bash', is_backgrounded: true, description: 'background shell',
+      },
+      { type: 'result', subtype: 'success', is_error: false, num_turns: 1 },
+    );
+    try {
+      let markComplete!: () => void;
+      const completed = new Promise<void>(resolve => { markComplete = resolve; });
+      const running = runTurn(provider, 'start the shell', chunk => {
+        if (chunk.type === 'complete') {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+          markComplete();
+        }
+      });
+      await completed;
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(35 * 60_000 - 1);
+      expect(live.close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await running;
+      expect(live.close).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('delivers a follow-up into the live query while a background shell keeps running', async () => {
     const { provider } = await makeProvider();
     const live = liveQuery();

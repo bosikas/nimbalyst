@@ -91,6 +91,16 @@ class MockGrokAcpAgent {
     }
 
     const text = (params.prompt ?? []).map((block) => block.text ?? '').join(' ');
+    if (text.includes('IGNORE_CANCELLATION')) {
+      await this.connection.sessionUpdate({
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'Ready to cancel' },
+        },
+      });
+      return new Promise(() => {});
+    }
     if (text.includes('ASK_QUESTION')) {
       // The captured `_x.ai/ask_user_question` shape: Grok's own question tool
       // reaching the client as an answerable extension request.

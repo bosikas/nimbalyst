@@ -16,6 +16,7 @@
  */
 
 import path from 'path';
+import { IdleProcessEviction } from './IdleProcessEviction';
 import type { GuidanceProfile } from '../../builtInGuidance';
 import { codexServersOutsideAllowlist, readCodexConfigMcpServerNames } from './codex/codexMcpAllowlist';
 import { BaseAgentProvider } from './BaseAgentProvider';
@@ -56,6 +57,7 @@ interface OpenAICodexACPProviderDeps {
 }
 
 export class OpenAICodexACPProvider extends BaseAgentProvider {
+  private readonly idle = new IdleProcessEviction(() => this.releaseProtocols());
   static readonly DEFAULT_MODEL = DEFAULT_MODELS['openai-codex-acp'];
   // Reuse the same fallback model catalog as the SDK provider; the underlying
   // Codex CLI accepts the same model IDs regardless of transport.
@@ -270,7 +272,11 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
     this.abort();
   }
 
-  async *sendMessage(
+  sendMessage(...args: Parameters<OpenAICodexACPProvider['streamMessage']>) {
+    return this.idle.track(this.streamMessage(...args));
+  }
+
+  private async *streamMessage(
     message: string,
     documentContext?: DocumentContext,
     sessionId?: string,
@@ -530,11 +536,16 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
   }
 
   destroy(): void {
+    this.idle.dispose();
     this.permissionService.clearSessionCache();
+    this.releaseProtocols();
+    super.destroy();
+  }
+
+  private releaseProtocols(): void {
     this.protocol.destroy();
     for (const protocol of this.configuredProtocols.values()) protocol.destroy();
     this.configuredProtocols.clear();
-    super.destroy();
   }
 
   protected buildSystemPrompt(

@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ANTIGRAVITY_AUTH_MESSAGE, ANTIGRAVITY_INSTALL_MESSAGE, AntigravityACPProtocol } from '../../protocols/AntigravityACPProtocol';
 import { AntigravityACPProvider } from '../AntigravityACPProvider';
 import { HeadlessCliAgentProvider } from '../HeadlessCliAgentProvider';
+import { MistralVibeACPProtocol } from '../../protocols/MistralVibeACPProtocol';
+import { MistralVibeProvider } from '../MistralVibeProvider';
 
 const noLoaders = {
   mcpConfigLoader: null,
@@ -17,13 +19,16 @@ afterEach(() => {
   AntigravityACPProvider.configureLoaders(noLoaders);
 });
 
-it('releases the ACP child after idle time and cancels eviction while a turn is open', async () => {
+it.each([
+  ['Antigravity', AntigravityACPProvider, AntigravityACPProtocol],
+  ['Mistral Vibe', MistralVibeProvider, MistralVibeACPProtocol],
+] as const)('%s releases the ACP child after idle time and cancels eviction while a turn is open', async (_name, Provider, Protocol) => {
   vi.useFakeTimers();
   vi.spyOn(HeadlessCliAgentProvider.prototype, 'sendMessage').mockImplementation(async function* () {
     yield { type: 'text', content: 'turn output' };
   });
-  const destroy = vi.spyOn(AntigravityACPProtocol.prototype, 'destroy');
-  const provider = new AntigravityACPProvider();
+  const destroy = vi.spyOn(Protocol.prototype, 'destroy');
+  const provider = new Provider();
   const first = provider.sendMessage('first');
   await first.next();
   await first.next();
