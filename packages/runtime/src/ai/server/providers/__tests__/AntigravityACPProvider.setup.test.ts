@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ANTIGRAVITY_AUTH_MESSAGE, ANTIGRAVITY_INSTALL_MESSAGE, AntigravityACPProtocol } from '../../protocols/AntigravityACPProtocol';
 import { AntigravityACPProvider } from '../AntigravityACPProvider';
+import { HeadlessCliAgentProvider } from '../HeadlessCliAgentProvider';
 
 const noLoaders = {
   mcpConfigLoader: null,
@@ -11,8 +12,38 @@ const noLoaders = {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   AntigravityACPProvider.configureLoaders(noLoaders);
+});
+
+it('releases the ACP child after idle time and cancels eviction while a turn is open', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(HeadlessCliAgentProvider.prototype, 'sendMessage').mockImplementation(async function* () {
+    yield { type: 'text', content: 'turn output' };
+  });
+  const destroy = vi.spyOn(AntigravityACPProtocol.prototype, 'destroy');
+  const provider = new AntigravityACPProvider();
+  const first = provider.sendMessage('first');
+  await first.next();
+  await first.next();
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(destroy).not.toHaveBeenCalled();
+
+  const second = provider.sendMessage('second');
+  await second.next();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(destroy).not.toHaveBeenCalled();
+  await second.next();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(destroy).toHaveBeenCalledOnce();
+
+  const third = provider.sendMessage('third');
+  await third.next();
+  await third.next();
+  provider.destroy();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(destroy).toHaveBeenCalledTimes(2);
 });
 
 it('discovers and checks the account catalog with no Nimbalyst key', async () => {

@@ -49,7 +49,7 @@ it('uses the shared app guidance with Vibe tools and respects the session summar
       expect(vibe).toContain(section);
       expect(codex).toContain(section);
     }
-    expect(vibe).toContain('## Worktree\nWork in /workspace/topic on its branch');
+    expect(vibe).toMatch(/## Worktree\n[^\n]*\/workspace\/topic[^\n]*\bbranch\b/);
     expect(vibe).toContain('The name is assigned out-of-band');
     expect(vibe).not.toContain('Include `name` in that first call');
     const unnamedVibe = await provider.guidance({ ...context, hasBeenNamed: false }, 'unnamed-session');

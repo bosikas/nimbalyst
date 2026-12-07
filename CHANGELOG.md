@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 <!-- Bug fixes go here -->
+- Antigravity releases idle CLI processes and resumes the same conversation on the next prompt.
 - Google Antigravity CLI sessions show answerable question cards and resume when you reply.
 - Google Antigravity CLI sessions see why a project hook blocked a tool and keep working, instead of ending the turn.
 - Fixed browser sessions going blank when rendering tools called by a subagent.

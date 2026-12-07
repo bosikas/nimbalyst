@@ -37,6 +37,40 @@ export interface AntigravityPluginRoot {
 }
 
 export class AntigravityACPProvider extends HeadlessCliAgentProvider {
+  private static readonly IDLE_TIMEOUT_MS = 60_000;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private activeStreams = 0;
+  private destroyed = false;
+
+  override async *sendMessage(...args: Parameters<HeadlessCliAgentProvider['sendMessage']>) {
+    this.clearIdleTimer();
+    this.activeStreams++;
+    try {
+      yield* super.sendMessage(...args);
+    } finally {
+      this.activeStreams--;
+      if (!this.destroyed && this.activeStreams === 0) {
+        this.idleTimer = setTimeout(() => {
+          this.idleTimer = undefined;
+          // Leave ProviderSessionManager intact so the next turn can resume.
+          this.protocol.destroy();
+        }, AntigravityACPProvider.IDLE_TIMEOUT_MS);
+        this.idleTimer.unref?.();
+      }
+    }
+  }
+
+  override destroy(): void {
+    this.destroyed = true;
+    this.clearIdleTimer();
+    super.destroy();
+  }
+
+  private clearIdleTimer(): void {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+
   private managedProfile?: Promise<string | undefined>;
   private static formElicitationHandler?: AcpFormElicitationHandler;
   private static loaders: AntigravityLoaders = {
