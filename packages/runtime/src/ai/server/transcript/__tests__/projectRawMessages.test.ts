@@ -13,8 +13,37 @@ import {
 } from '../projectRawMessages';
 import type { RawMessage } from '../TranscriptTransformer';
 import { truncateContentForSync } from '../../../../sync/syncContentTruncator';
+import { partitionUnansweredQuestions } from '../../interactivePromptTools';
 
 const SESSION_ID = 'test-session';
+
+it.each([
+  ['PromptForUserInput', { fields: [{ id: 'fixes', type: 'multiSelect', label: 'Fixes', items: [{ id: 'cleanup', title: 'Clean up dead code' }] }] }],
+  ['AskUserQuestion', { questions: [{ question: 'Continue?', options: [{ label: 'Yes' }, { label: 'No' }] }] }],
+])('projects a saved Gemini %s call as an answerable question', async (tool, args) => {
+  const toolCallId = 'gemini-question';
+  const messages = await projectRawMessagesToViewMessages([
+    raw({
+      source: 'antigravity-acp',
+      content: JSON.stringify({
+        method: 'session/update',
+        params: { update: {
+          sessionUpdate: 'tool_call',
+          toolCallId,
+          title: `Run mcp_nimbalyst_${tool}`,
+          kind: 'other',
+          status: 'in_progress',
+          rawInput: args,
+        } },
+      }),
+    }),
+  ], 'antigravity-acp');
+
+  expect(messages).toMatchObject([
+    { type: 'tool_call', toolCall: { toolName: `mcp__nimbalyst__${tool}`, arguments: args } },
+  ]);
+  expect(partitionUnansweredQuestions(messages).open).toEqual([{ id: toolCallId, toolName: tool, index: 0 }]);
+});
 
 it.each(['mistral-vibe', 'antigravity-acp'])('keeps %s text and thoughts around tool calls without replaying the full answer', async (source) => {
   const metadata = { streamedAssistantText: true };

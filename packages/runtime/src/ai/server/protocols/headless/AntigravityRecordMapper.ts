@@ -37,7 +37,11 @@ export function normalizeAntigravityToolName(
   if (typeof input?.ServerName === 'string' && typeof input.ToolName === 'string') {
     return `mcp__${input.ServerName}__${input.ToolName}`;
   }
-  const nativeName = typeof rawName === 'string' ? rawName : title.replace(/^Run /, '');
+  const reportedName = title.replace(/^Run /, '');
+  const nativeName = reportedName.startsWith('mcp_')
+    ? reportedName
+    : typeof rawName === 'string' ? rawName : reportedName;
+  if (nativeName.startsWith('mcp__')) return nativeName;
   if (!nativeName.startsWith('mcp_')) return Object.hasOwn(nativeTools, nativeName) ? nativeTools[nativeName] : title;
   // agy separates names with a single underscore. Use the actual server set
   // rather than splitting on an underscore that may be part of a server name.
@@ -54,7 +58,9 @@ export function mapAntigravitySessionUpdate(update: Record<string, unknown>, wor
     const kind = update.kind;
     const rawInput = update.rawInput;
     const nativeTitle = typeof update.title === 'string'
-      ? normalizeAntigravityToolName(update.title, [], rawInput, update.name)
+      // Replaying the saved ACP notification has no session MCP configuration.
+      // The built-in host server has a stable name across sessions.
+      ? normalizeAntigravityToolName(update.title, ['nimbalyst'], rawInput, update.name)
       : update.title;
     const fallback = kind === 'edit' || kind === 'read' || kind === 'execute' ? toolNames[kind] : nativeTitle;
     const title = nativeTitle !== update.title || Object.values(nativeTools).includes(String(nativeTitle))

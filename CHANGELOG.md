@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 <!-- Bug fixes go here -->
+- Gemini question and selection cards render when the transcript reloads, including in browser sessions.
 - Codex ACP and Mistral Vibe release idle workers, and unresponsive agent turns time out during cancellation or background cleanup.
 - Antigravity releases idle CLI processes and resumes the same conversation on the next prompt.
 - Google Antigravity CLI sessions show answerable question cards and resume when you reply.
