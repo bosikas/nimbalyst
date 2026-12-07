@@ -61,4 +61,14 @@ describe('frozen instruction selection', () => {
     } as any);
     expect((await new FrozenSessionDirectives().selection('other')).skillAllowlist).toBeUndefined();
   });
+
+  it('tells Codex which skills the role can load', async () => {
+    getSession.mockResolvedValue({
+      provider: 'openai-codex',
+      metadata: { sessionOwner: { extensionId: 'com.marius.awm' }, ownerMetadata: { awm: { skills: ['audit'] } } },
+    } as any);
+    expect(await new FrozenSessionDirectives().selection('fixer')).toMatchObject({
+      skillAllowlist: ['audit'], directive: 'Allowed skills for this session: audit.',
+    });
+  });
 });

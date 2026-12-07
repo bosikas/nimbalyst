@@ -33,6 +33,17 @@ afterEach(async () => {
 });
 
 describe('managed workflow evidence', () => {
+  it('enforces the calling session’s skills on reads, continuations and checkpoints', async () => {
+    session.metadata = { sessionOwner: { extensionId: 'com.marius.awm', key: 'run' }, ownerMetadata: { awm: { skills: ['coordinate'] } } };
+    const read = (offset = 0) => readWorkflowSkill(session.id, session.workspacePath!, 'coordinate', offset);
+    await expect(readWorkflowSkill(session.id, session.workspacePath!, 'deliver', 0)).rejects.toThrow('allowed skills');
+    const { nextOffset } = await read();
+    expect(nextOffset).not.toBeNull();
+    session.metadata = { ...session.metadata, skillAllowlist: [] };
+    await expect(read(nextOffset!)).rejects.toThrow('allowed skills');
+    await expect(recordWorkflowCheckpoint(session.id, session.workspacePath!, 'coordinate')).rejects.toThrow('allowed skills');
+  });
+
   it('records an entire skill and verifies its exact revision at the checkpoint', async () => {
     expect(await recordWorkflowCheckpoint(session.id, session.workspacePath!, 'coordinate')).toBe(false);
     const read = (offset?: number) => readWorkflowSkill(session.id, session.workspacePath!, 'coordinate', offset);

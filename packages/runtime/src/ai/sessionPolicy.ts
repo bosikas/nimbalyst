@@ -1,4 +1,11 @@
 /** Host policies are independent of whether their captions are visible. */
+export function sessionSkillAllowlist(metadata?: Record<string, unknown> | null): string[] | undefined {
+  const owner = metadata?.sessionOwner as { extensionId?: string } | undefined;
+  const role = metadata?.ownerMetadata as { awm?: { skills?: unknown } } | undefined;
+  const skills = metadata?.skillAllowlist ?? (owner?.extensionId === 'com.marius.awm' ? role?.awm?.skills : undefined);
+  return Array.isArray(skills) ? skills.filter((name): name is string => typeof name === 'string') : undefined;
+}
+
 export interface SessionPolicy {
   generateSummary: boolean;
   /** Zero disables automatic archival. */

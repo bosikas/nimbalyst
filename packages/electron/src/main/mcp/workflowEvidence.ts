@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { AGENT_ADDENDUM_VERSION } from '@nimbalyst/runtime/ai/prompt';
+import { sessionSkillAllowlist } from '@nimbalyst/runtime/ai/sessionPolicy';
 import { sameWorkspaceIdentity } from '../utils/workspaceIdentity';
 
 const skills = ['coordinate', 'deliver', 'pr-review'] as const;
@@ -95,6 +96,8 @@ async function managedSkill(sessionId: string, workspace: string, name: unknown)
     throw new Error('A session in this workspace is required.');
   }
   const worktree = session.worktreePath ?? session.workspacePath;
+  const allowed = sessionSkillAllowlist(session.metadata);
+  if (allowed && !allowed.includes(name)) throw new Error(`Skill "${name}" is outside this session's allowed skills.`);
   const source = await readBoundedSource(await workflowSkillPath(worktree, name));
   return { name, worktree, source, hash: digest(source) };
 }

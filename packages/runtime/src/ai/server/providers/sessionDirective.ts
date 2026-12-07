@@ -1,6 +1,6 @@
 import { AISessionsRepository } from '../../../storage/repositories/AISessionsRepository';
 import { isGuidanceProfile, type GuidanceProfile } from '../../builtInGuidance';
-import { readSessionPolicy } from '../../sessionPolicy';
+import { readSessionPolicy, sessionSkillAllowlist } from '../../sessionPolicy';
 
 export interface Selection {
   directive?: string;
@@ -43,13 +43,15 @@ export class FrozenSessionDirectives {
         .then(() => AISessionsRepository.get(sessionId))
         .then((session) => {
           const metadata = session?.metadata as Record<string, unknown> | undefined;
-          const owner = metadata?.sessionOwner as { extensionId?: unknown } | undefined;
-          const awm = (metadata?.ownerMetadata as { awm?: { skills?: unknown } } | undefined)?.awm;
+          const skillAllowlist = sessionSkillAllowlist(metadata);
           const value = metadata?.sessionDirective;
           const snapshot = metadata?.instructionSnapshot as { path?: string; content?: string } | undefined;
           const parts = [typeof value === 'string' && value.trim() ? value : undefined];
           if (typeof snapshot?.content === 'string' && snapshot.content.trim()) {
             parts.push(`Session instruction file: ${snapshot.path ?? 'selected profile'}\n${snapshot.content}`);
+          }
+          if (session?.provider?.startsWith('openai-codex') && skillAllowlist) {
+            parts.push(`Allowed skills for this session: ${skillAllowlist.join(', ') || 'none'}.`);
           }
           return {
             directive: parts.filter(Boolean).join('\n\n') || undefined,
@@ -60,9 +62,7 @@ export class FrozenSessionDirectives {
             startupSkills: Array.isArray(metadata?.startupSkills) ? metadata.startupSkills.filter((s): s is string => typeof s === 'string') : undefined,
             guidanceProfile: isGuidanceProfile(metadata?.guidanceProfile) ? metadata.guidanceProfile : undefined,
             mcpServers: stringList(metadata?.mcpServerAllowlist),
-            skillAllowlist: stringList(metadata?.skillAllowlist)
-              ?? (session?.provider === 'antigravity-acp' && owner?.extensionId === 'com.marius.awm'
-                ? stringList(awm?.skills) : undefined),
+            skillAllowlist,
             generateSummary: readSessionPolicy(metadata).generateSummary,
           };
         })
