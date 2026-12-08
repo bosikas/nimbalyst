@@ -44,6 +44,8 @@ const ISOLATED_AGENT = 'nimbalyst-no-default-instructions';
 // These two entries are documented as built-in skills in Antigravity.
 const BUILTIN_SKILLS = new Set(['agy-customizations', 'antigravity-guide']);
 const isNativeSkill = (name: string) => BUILTIN_SKILLS.has(name) || name.includes(':');
+// agy 1.5.26 still loads the workspace's AGENTS.md and GEMINI.md under
+// `inheritCustomizations: false`; an explicit empty `rules:` list stops that.
 function isolatedProfile(name: string, skills: readonly string[], hookPath?: string): string {
   return `---
 name: ${name}
@@ -52,6 +54,7 @@ mainAgent: true
 subagent: false
 inheritMcp: true
 inheritCustomizations: false
+rules: []
 skills: ${JSON.stringify(skills)}
 ${hookPath ? `hooks: ${JSON.stringify([hookPath])}\n` : ''}---
 `;

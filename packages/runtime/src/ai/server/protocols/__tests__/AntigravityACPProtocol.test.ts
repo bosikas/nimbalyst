@@ -313,6 +313,7 @@ describe('Google Antigravity CLI ACP', () => {
       await original.setIsolatedProfileHome(home, undefined, selectedSkills);
       const file = await readFile(join(home, 'agents', 'nimbalyst-no-default-instructions.md'), 'utf8');
       expect(file).toContain('inheritCustomizations: false');
+      expect(file).toContain('rules: []');
       expect(file).toContain('inheritMcp: true');
       expect(file).toContain(`skills: ${JSON.stringify(selectedSkills)}`);
       const session = await original.createSession({ workspacePath });
