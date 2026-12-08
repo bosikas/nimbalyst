@@ -17,9 +17,11 @@ import {
 } from '../../store/atoms/geminiUsageAtoms';
 import { toggleGutterItemHiddenAtom } from '../../store/atoms/appSettings';
 import { useFloatingMenu, FloatingPortal } from '../../hooks/useFloatingMenu';
+import { GeminiUsageSignIn } from './GeminiUsageSignIn';
 
 interface GeminiUsagePopoverProps {
   canDisable?: boolean;
+  canSignIn?: boolean;
   anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onRefresh: () => Promise<void>;
@@ -101,6 +103,7 @@ const UsageSection: React.FC<UsageSectionProps> = ({
 
 export const GeminiUsagePopover: React.FC<GeminiUsagePopoverProps> = ({
   canDisable = true,
+  canSignIn = false,
   anchorRef,
   onClose,
   onRefresh,
@@ -187,6 +190,8 @@ export const GeminiUsagePopover: React.FC<GeminiUsagePopoverProps> = ({
             <div className="text-[13px] text-nim-muted">
               {usage.error || 'Gemini usage will appear after your first request.'}
             </div>
+          ) : canSignIn && usage.authRequired ? (
+            <GeminiUsageSignIn />
           ) : usage.error ? (
             <div className="text-[13px] text-nim-error">{usage.error}</div>
           ) : (

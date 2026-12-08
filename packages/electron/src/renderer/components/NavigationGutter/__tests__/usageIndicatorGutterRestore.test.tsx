@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, fireEvent } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Provider, createStore } from 'jotai';
 
 import { hiddenGutterItemsAtom } from '../../../store/atoms/appSettings';
@@ -40,8 +40,12 @@ import { geminiUsageAtom } from '../../../store/atoms/geminiUsageAtoms';
 import { ClaudeUsagePopover } from '../../ClaudeUsageIndicator/ClaudeUsagePopover';
 import { CodexUsagePopover } from '../../CodexUsageIndicator/CodexUsagePopover';
 import { GeminiUsagePopover } from '../../GeminiUsageIndicator/GeminiUsagePopover';
+import { GeminiUsageIndicator } from '../../GeminiUsageIndicator/GeminiUsageIndicator';
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function noopRef() {
   return { current: null } as React.RefObject<HTMLElement | null>;
@@ -127,6 +131,47 @@ describe('usage popover "Disable" hides via the gutter customization atom', () =
     expect(store.get(hiddenGutterItemsAtom)).not.toContain('gemini-usage');
     fireEvent.click(getByText('Disable'));
     expect(store.get(hiddenGutterItemsAtom)).toContain('gemini-usage');
+  });
+});
+
+describe('Gemini Usage sign-in', () => {
+  it('opens Google sign-in and submits the code from the desktop popover', async () => {
+    const url = 'https://accounts.google.com/o/oauth2/auth?state=test';
+    const store = createStore();
+    const invoke = vi.fn().mockResolvedValueOnce({ id: 'login-id', url }).mockImplementationOnce(async () => {
+      store.set(geminiUsageAtom, {
+        fiveHour: { utilization: 75, resetsAt: null },
+        sevenDay: { utilization: 4, resetsAt: null },
+        lastUpdated: Date.now(),
+        available: true,
+      });
+    });
+    const openInBrowser = vi.fn();
+    vi.stubGlobal('electronAPI', { invoke, openInBrowser });
+    store.set(geminiUsageAtom, {
+      fiveHour: { utilization: 0, resetsAt: null },
+      sevenDay: { utilization: 0, resetsAt: null },
+      lastUpdated: Date.now(),
+      available: false,
+      error: 'Error: Please sign in to view account usage.',
+      authRequired: true,
+    });
+
+    render(<Provider store={store}><GeminiUsageIndicator /></Provider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Gemini Usage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await waitFor(() => expect(openInBrowser).toHaveBeenCalledWith(url));
+    expect(invoke).toHaveBeenNthCalledWith(1, 'gemini-usage:sign-in');
+
+    fireEvent.change(screen.getByLabelText(/paste the Google authorization code/i), {
+      target: { value: 'sample-code' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sign-in' }));
+    await waitFor(() => expect(invoke).toHaveBeenNthCalledWith(
+      2, 'gemini-usage:complete-sign-in', 'login-id', 'sample-code',
+    ));
+    await screen.findByText('5-hour limit');
+    expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
   });
 });
 

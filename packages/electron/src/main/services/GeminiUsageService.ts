@@ -43,6 +43,7 @@ export interface GeminiUsageData {
   available?: boolean;
   lastUpdated: number; // Unix timestamp
   error?: string;
+  authRequired?: boolean;
   /** True when the CLI is not installed (benign idle state, not an error). */
   notStarted?: boolean;
 }
@@ -201,6 +202,7 @@ class GeminiUsageServiceImpl {
       available: false,
       lastUpdated: Date.now(),
       error,
+      authRequired: /please sign in to view account usage|not signed in/i.test(error),
       notStarted,
     };
   }

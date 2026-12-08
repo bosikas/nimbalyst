@@ -2,9 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const execFile = vi.hoisted(() => vi.fn());
+const spawn = vi.hoisted(() => vi.fn());
+const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => any>());
 const availability = vi.hoisted(() => ({ installed: true, signedIn: true, executablePath: '/bin/agy' as string | undefined }));
 
-vi.mock('node:child_process', () => ({ execFile }));
+vi.mock('node:child_process', () => ({ execFile, spawn }));
+vi.mock('../../utils/ipcRegistry', () => ({ safeHandle: handlers.set.bind(handlers) }));
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: vi.fn(() => []) } }));
 vi.mock('../../utils/logger', () => ({ logger: { main: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } } }));
 vi.mock('../ai/headlessAgentAvailability', () => ({
@@ -13,6 +16,7 @@ vi.mock('../ai/headlessAgentAvailability', () => ({
 }));
 
 import { geminiUsageService, parseAgyUsage } from '../GeminiUsageService';
+import { registerGeminiUsageHandlers } from '../../ipc/GeminiUsageHandlers';
 
 // Shape of `agy usage --json` from agy 1.5.23.
 const agyUsage = JSON.stringify({
@@ -31,6 +35,8 @@ const agyUsage = JSON.stringify({
 afterEach(() => {
   geminiUsageService.stop();
   execFile.mockReset();
+  spawn.mockReset();
+  handlers.clear();
   availability.installed = true;
   availability.executablePath = '/bin/agy';
 });
@@ -63,6 +69,38 @@ describe('Gemini usage from the Antigravity CLI', () => {
     availability.executablePath = undefined;
     expect(await geminiUsageService.refresh()).toBeNull();
     expect(geminiUsageService.getCachedUsage()).toBeNull();
+  });
+
+  it('identifies the CLI sign-in error so the desktop can offer Google sign-in', async () => {
+    const error = 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.';
+    execFile.mockImplementation((_file, _args, _options, callback) =>
+      callback(new Error('exit 1'), '', error + '\n'));
+    expect(await geminiUsageService.refresh()).toMatchObject({ authRequired: true, error });
+  });
+
+  it('refreshes the usage snapshot when sign-in completes through desktop IPC', async () => {
+    const { spawn: realSpawn } = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    const url = 'https://accounts.google.com/o/oauth2/v2/auth?state=test';
+    spawn.mockImplementation(() => realSpawn(process.execPath, ['-e', `
+      console.log(${JSON.stringify(url)});
+      process.stdin.once('data', (code) => {
+        process.exitCode = code.toString() === 'test-code\\n' ? 0 : 1;
+      });
+    `], { stdio: 'pipe' }));
+    execFile.mockImplementation((_file, _args, _options, callback) => callback(null, agyUsage, ''));
+    registerGeminiUsageHandlers();
+    const event = { sender: { id: 1 } };
+
+    const challenge = await handlers.get('gemini-usage:sign-in')!(event);
+    expect(challenge.url).toBe(url);
+    expect(spawn).toHaveBeenCalledWith('/bin/agy', ['acp', '--login'], expect.objectContaining({ stdio: 'pipe' }));
+    expect(execFile).not.toHaveBeenCalled();
+
+    await handlers.get('gemini-usage:complete-sign-in')!(event, challenge.id, 'test-code');
+    expect(geminiUsageService.getCachedUsage()).toMatchObject({
+      available: true,
+      fiveHour: { utilization: 75 },
+    });
   });
 
   it('shows the CLI error when agy usage fails', async () => {

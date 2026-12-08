@@ -5,8 +5,25 @@
 import { logger } from '../utils/logger';
 import { safeHandle } from '../utils/ipcRegistry';
 import { geminiUsageService, GeminiUsageData } from '../services/GeminiUsageService';
+import { AntigravityLogin } from '../services/AntigravityLogin';
+import { ensureAntigravityAvailability, getCachedHeadlessAgentAvailability } from '../services/ai/headlessAgentAvailability';
+
+const login = new AntigravityLogin();
 
 export function registerGeminiUsageHandlers(): void {
+  safeHandle('gemini-usage:sign-in', async (event) => {
+    await ensureAntigravityAvailability();
+    const { executablePath } = getCachedHeadlessAgentAvailability('antigravity-acp');
+    if (!executablePath) throw new Error('Google Antigravity CLI is unavailable.');
+    return login.start(event.sender.id, executablePath);
+  });
+
+  safeHandle('gemini-usage:complete-sign-in', async (event, id: string, code: string) => {
+    await login.finish(event.sender.id, id, code);
+    await ensureAntigravityAvailability(undefined, true);
+    await geminiUsageService.refresh();
+  });
+
   safeHandle('gemini-usage:get', async (): Promise<GeminiUsageData | null> => {
     try {
       const cached = geminiUsageService.getCachedUsage();

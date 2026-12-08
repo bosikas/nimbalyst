@@ -34,6 +34,7 @@ export interface GeminiUsageData {
   available?: boolean;
   lastUpdated: number; // Unix timestamp
   error?: string;
+  authRequired?: boolean;
   /** True when the backend module has not started yet (benign idle state, not an error). */
   notStarted?: boolean;
 }

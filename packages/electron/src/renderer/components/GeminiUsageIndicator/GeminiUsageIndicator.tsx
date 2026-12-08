@@ -122,6 +122,7 @@ export const GeminiUsageIndicator: React.FC<GeminiUsageIndicatorProps> = ({ clas
           onClose={() => setIsPopoverOpen(false)}
           onRefresh={handleRefresh}
           canDisable={!onRefresh}
+          canSignIn={!onRefresh}
         />
       )}
     </div>
