@@ -431,8 +431,8 @@
 .session-activity-count { color: var(--nim-text-faint); font-size: 9px; font-weight: 400; }
 
 /* Device-local appearance preferences; typography and padding stay independent. */
-.session-history .session-list-item { --session-padding: var(--session-row-padding, 2px); --session-row-height: calc(36px + var(--session-padding) * 2); }
-.session-history .session-list-item.is-child { --session-padding: var(--session-child-padding, 1px); }
+.session-history .session-list-item { --session-padding: var(--session-row-padding, 5px); --session-row-height: calc(36px + var(--session-padding) * 2); }
+.session-history .session-list-item.is-child { --session-padding: var(--session-child-padding, 3px); }
 .session-history .session-list-item:not(.compact) .session-list-item-headline { padding-top: calc(4px + var(--session-padding)); height: calc(24px + var(--session-padding)); }
 .session-history .session-list-item .session-list-item-title { font-size: var(--session-title-size, 11.5px); }
 .session-history .session-list-item.is-child .session-list-item-title { font-size: var(--session-child-title-size, 11px); }

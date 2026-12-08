@@ -5,8 +5,8 @@ const ActivityColorSchema = z.union([z.literal('theme'), z.string().regex(/^#[0-
 export const SessionListAppearanceSchema = z.object({
   titleSize: z.number().min(11).max(22).default(11.5),
   childTitleSize: z.number().min(10).max(20).default(11),
-  rowPadding: z.number().int().min(0).max(12).default(2),
-  childPadding: z.number().int().min(0).max(10).default(1),
+  rowPadding: z.number().int().min(0).max(12).default(5),
+  childPadding: z.number().int().min(0).max(10).default(3),
   summarySize: z.number().min(8).max(14).default(10),
   summaryLineHeight: z.number().min(10).max(22).default(14),
   scopeLines: z.number().int().min(1).max(3).default(2),
