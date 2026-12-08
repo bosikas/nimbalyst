@@ -80,7 +80,7 @@ it('customizes typography separately from spacing, retains values on reopen, and
   setup();
   fireEvent.click(screen.getByRole('button', { name: 'Session options' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Customize session list…' }));
-  expect((screen.getByRole('spinbutton', { name: 'Summary size' }) as HTMLInputElement).value).toBe('12');
+  expect((screen.getByRole('spinbutton', { name: 'Summary size' }) as HTMLInputElement).value).toBe('10');
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Title size' }), { target: { value: '17' } });
   await waitFor(() => expect(store.get(settingAtom('ui.sessionListAppearance')).titleSize).toBe(17));
   expect(store.get(settingAtom('ui.sessionListAppearance')).rowPadding).toBe(DEFAULT_SESSION_LIST_APPEARANCE.rowPadding);

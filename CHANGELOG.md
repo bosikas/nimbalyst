@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extension monitors can queue a revocable one-time callback to the session that requested a watch without gaining access to its conversation
 
 ### Changed
+- Session rows use smaller, left-aligned titles and tighter spacing, with the description shown by default.
 - Google Antigravity CLI uses your Google AI subscription through your existing CLI sign-in and streams native tool activity and live context usage.
 <!-- Changes to existing functionality go here -->
 - Mistral Vibe follows the same Nimbalyst startup guidance as Codex for questions, worktrees, commits, and session summaries.

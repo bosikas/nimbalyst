@@ -69,7 +69,7 @@
 .session-list-item-secondary { display: flex; align-items: center; gap: 12px; height: 12px; margin-top: 2px; font-size: 10px; line-height: 12px; color: var(--nim-text-muted); opacity: 0.7; }
 .session-history .session-list-item:has(.session-work-caption):not(.compact) { height: auto; min-height: 48px; grid-template-rows: auto; }
 .session-history .session-list-item:has(.session-work-caption):not(.compact) .session-list-item-content { height: auto; padding-bottom: 4px; }
-.session-work-caption { margin: 2px 0 0; font-size: var(--session-summary-size, 9px); line-height: var(--session-summary-leading, 12px); color: var(--nim-text-muted); }
+.session-work-caption { margin: 1px 0 0; font-size: var(--session-summary-size, 10px); line-height: var(--session-summary-leading, 14px); color: var(--nim-text-muted); }
 .session-work-scope { display: -webkit-box; -webkit-line-clamp: var(--session-scope-lines, 2); -webkit-box-orient: vertical; overflow: hidden; opacity: 0.8; }
 .session-list-item.active .session-work-scope { opacity: 1; }
 .session-work-remaining { display: flex; gap: 5px; margin-top: 3px; color: var(--nim-text-faint); }
@@ -431,11 +431,11 @@
 .session-activity-count { color: var(--nim-text-faint); font-size: 9px; font-weight: 400; }
 
 /* Device-local appearance preferences; typography and padding stay independent. */
-.session-history .session-list-item { --session-padding: var(--session-row-padding, 8px); --session-row-height: calc(36px + var(--session-padding) * 2); }
-.session-history .session-list-item.is-child { --session-padding: var(--session-child-padding, 5px); }
+.session-history .session-list-item { --session-padding: var(--session-row-padding, 2px); --session-row-height: calc(36px + var(--session-padding) * 2); }
+.session-history .session-list-item.is-child { --session-padding: var(--session-child-padding, 1px); }
 .session-history .session-list-item:not(.compact) .session-list-item-headline { padding-top: calc(4px + var(--session-padding)); height: calc(24px + var(--session-padding)); }
-.session-history .session-list-item .session-list-item-title { font-size: var(--session-title-size, 13px); }
-.session-history .session-list-item.is-child .session-list-item-title { font-size: var(--session-child-title-size, 12px); }
+.session-history .session-list-item .session-list-item-title { font-size: var(--session-title-size, 11.5px); }
+.session-history .session-list-item.is-child .session-list-item-title { font-size: var(--session-child-title-size, 11px); }
 .session-history .session-list-item:not(.active):not(.selected) .session-list-item-title { opacity: var(--session-inactive-opacity, 0.7); }
 .session-history .session-list-item.active .session-list-item-title,
 .session-history .session-list-item.selected .session-list-item-title { opacity: 1; }
@@ -499,16 +499,16 @@
   -webkit-font-smoothing: antialiased;
 }
 .session-history .session-list-item {
-  grid-template-columns: 22px 16px minmax(0, 1fr) auto;
+  grid-template-columns: 16px 14px minmax(0, 1fr) auto;
   grid-template-rows: auto;
-  column-gap: 4px;
+  column-gap: 3px;
   height: auto;
   min-height: 0;
-  padding: var(--session-padding) 10px var(--session-padding) 2px;
-  margin: 0 0 1px;
-  border-radius: 8px;
+  padding: var(--session-padding) 8px var(--session-padding) 2px;
+  margin: 0;
+  border-radius: 5px;
 }
-.session-history .session-list-item:not(:has(.session-list-item-icon)) { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.session-history .session-list-item:not(:has(.session-list-item-icon)) { grid-template-columns: 16px minmax(0, 1fr) auto; }
 .session-history .session-list-item:not(:has(.session-list-item-icon)) .session-list-item-content { grid-column: 2; }
 .session-history .session-list-item:not(:has(.session-list-item-icon)) .session-list-item-right { grid-column: 3; }
 .session-history .session-list-item:not(.drop-target-valid):hover { background: color-mix(in srgb, var(--nim-bg-hover) 55%, transparent); }
@@ -516,8 +516,8 @@
 .session-history .session-list-item .session-list-item-content,
 .session-history .session-list-item:has(.session-work-caption):not(.compact) .session-list-item-content { height: auto; padding-bottom: 0; }
 .session-history .session-list-item .session-list-item-headline,
-.session-history .session-list-item:not(.compact) .session-list-item-headline { height: auto; padding-top: 0; min-height: 18px; align-items: baseline; gap: 8px; }
-.session-history .session-list-item .session-list-item-title { font-family: inherit; font-weight: 450; letter-spacing: normal; line-height: 1.4; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-wrap: pretty; }
+.session-history .session-list-item:not(.compact) .session-list-item-headline { height: auto; padding-top: 0; min-height: 18px; align-items: center; gap: 6px; }
+.session-history .session-list-item .session-list-item-title { font-family: inherit; font-weight: 450; letter-spacing: normal; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-history .session-list-item:has(.session-list-item-status.unread) .session-list-item-title { font-weight: 620; }
 .session-history .session-list-item.active .session-list-item-title { font-weight: 550; }
 .session-history .session-list-item.is-child { border-radius: 6px; }
@@ -526,27 +526,28 @@
 .session-history .session-list-item.is-child.active .session-list-item-title { font-weight: 550; }
 .session-history .session-list-item.is-child.active .session-list-item-title { color: var(--nim-text); }
 .session-history .session-list-item.is-child:not(:has(.session-list-item-icon)) { grid-template-columns: 12px minmax(0, 1fr) auto; }
-.session-history .session-list-item.is-child:has(.session-list-item-icon) { grid-template-columns: 12px 16px minmax(0, 1fr) auto; }
+.session-history .session-list-item.is-child:has(.session-list-item-icon) { grid-template-columns: 12px 14px minmax(0, 1fr) auto; }
 .session-history .session-list-item.is-child .session-list-item-headline { align-items: center; min-height: 0; }
 .session-list-item-child-status { display: inline-flex; align-items: center; gap: 5px; color: var(--nim-text-faint); }
 .session-list-item-child-status:empty { display: none; }
 .session-list-item-child-status .session-tree-rollup { font-size: 10px; }
 .session-history .session-list-item .session-list-item-datetime,
-.session-history .session-list-item.compact .session-list-item-datetime { font-family: inherit; font-size: 11px; font-weight: 400; letter-spacing: normal; line-height: 1.4; color: var(--nim-text-faint); margin-left: auto; font-variant-numeric: tabular-nums; }
-.session-history .session-list-item-eyebrow { position: static; height: auto; min-height: 0; flex-wrap: wrap; gap: 3px 10px; margin-top: 4px; font-size: 11px; line-height: 1.5; }
+.session-history .session-list-item.compact .session-list-item-datetime { font-family: inherit; font-size: 10px; font-weight: 400; letter-spacing: normal; line-height: 16px; color: var(--nim-text-faint); margin-left: auto; font-variant-numeric: tabular-nums; }
+.session-history .session-list-item-eyebrow { position: static; height: auto; min-height: 0; flex-wrap: wrap; gap: 2px 6px; margin-top: 1px; font-size: 11px; line-height: 1.5; }
 .session-history .session-list-item-eyebrow:empty { display: none; }
 .session-history .session-list-item-eyebrow .session-tree-rollup { font-size: 11px; line-height: 1.5; }
 .session-history .session-list-item.compact .session-list-item-eyebrow { height: auto; }
 .session-history .session-list-item .session-list-item-icon,
 .session-history .session-list-item .session-tree-chevron,
-.session-history .session-list-item .session-tree-spacer { margin-top: 2px; height: 18px; align-self: start; }
-.session-history .session-list-item .session-list-item-right { margin-top: 2px; }
+.session-history .session-list-item .session-tree-spacer { margin-top: 1px; height: 16px; align-self: start; }
+.session-history .session-list-item .session-list-item-icon { width: 14px; min-width: 14px; }
+.session-history .session-list-item .session-list-item-right { margin-top: 1px; }
 .session-history .session-list-item .session-list-item-secondary { height: auto; margin-top: 4px; font-size: 11px; line-height: 1.5; }
 .session-history .session-list-item .session-context-usage-bar { position: relative; height: 2px; margin-top: 7px; opacity: .5; }
 .session-history .session-list-item.is-child .session-work-caption { display: none; }
 .session-history .session-list-item:has(.session-work-caption):not(.compact) { min-height: 0; }
-.session-history .session-list-item.compact .session-list-item-title { font-size: var(--session-title-size, 13px); }
-.session-history .session-list-item.compact.is-child .session-list-item-title { font-size: var(--session-child-title-size, 12px); }
+.session-history .session-list-item.compact .session-list-item-title { font-size: var(--session-title-size, 11.5px); }
+.session-history .session-list-item.compact.is-child .session-list-item-title { font-size: var(--session-child-title-size, 11px); }
 .session-history .session-list-item.is-child.context-hover:not(:hover):not(:focus-within):not(.active):not(.selected) .session-context-usage-bar { position: absolute; }
 .session-history .session-work-scope { opacity: 1; }
 .session-history .session-work-caption { font-weight: 400; letter-spacing: normal; }
@@ -574,7 +575,9 @@
 .session-history .collapsible-group-count { font-size: 11px; font-variant-numeric: tabular-nums; }
 .session-history .session-list-item:focus-visible,
 .session-history .session-tree-chevron:focus-visible { outline: 2px solid var(--nim-border-focus); outline-offset: -2px; }
-.session-history .session-tree-chevron { width: 22px; border-radius: 5px; }
+.session-history .session-tree-chevron,
+.session-history .session-tree-spacer { width: 16px; }
+.session-history .session-tree-chevron { border-radius: 5px; }
 .session-history .session-list-item.is-child .session-tree-chevron { width: 12px; }
 .session-history .session-list-item.is-child .session-tree-spacer { width: 12px; }
 .session-history .session-list-item.is-awm { --session-padding: 1px; padding: 1px 8px 1px 2px; margin: 0; border-radius: 5px; align-items: center; column-gap: 3px; }

@@ -442,7 +442,7 @@ describe('tree interactions', () => {
     expect(child.querySelector('[role="meter"]')?.getAttribute('aria-valuenow')).toBe('1');
     expect(child.textContent).toContain('gpt-6.1-sol');
     expect(child.textContent).toContain('Session navigation and context visibility');
-    expect(child.textContent).toContain('Install and review the local build.');
+    expect(child.textContent).not.toContain('Install and review the local build.');
     expect(child.querySelector('.session-list-item-phase')).toBeNull();
     expect(child.querySelector('details')).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Details for leaf' })).toBeNull();
@@ -456,6 +456,7 @@ describe('tree interactions', () => {
     expect(details.textContent).toContain('Model: gpt-6.1-sol');
     expect(details.textContent).toContain('Phase: validating');
     expect(details.textContent).toContain('AI summary');
+    expect(details.textContent).toContain('Install and review the local build.');
     expect(details.textContent).toContain('through message 12');
     expect(child.contains(details)).toBe(false);
     expect(select).not.toHaveBeenCalled();
@@ -595,7 +596,7 @@ describe('tree interactions', () => {
     );
   });
 
-  it('keeps AWM workstream rows compact and expandable in both desktop and browserHost modes', () => {
+  it('keeps AWM workstream rows compact and expandable in both desktop and browserHost modes', async () => {
     const awmRoot = row('awm-root', null, {
       title: 'AWM AIF-869',
       sessionType: 'workstream',
@@ -622,8 +623,8 @@ describe('tree interactions', () => {
       sessionType: 'session',
       workSummary: {
         scope: 'Visible scope on normal session',
-        remaining: '',
-        attention: 'none',
+        remaining: 'Review the normal session',
+        attention: 'next',
         areas: [],
         updatedAt: 2,
         throughMessageId: 1,
@@ -659,6 +660,13 @@ describe('tree interactions', () => {
       const normalItem = document.getElementById('session-list-item-normal-chat')!;
       expect(normalItem.getAttribute('data-awm')).toBeNull();
       expect(screen.getByText('Visible scope on normal session')).not.toBeNull();
+      expect(screen.queryByText('Review the normal session')).toBeNull();
+      await act(async () => {
+        await store.set(settingAtom('ui.sessionListAppearance'), {
+          ...DEFAULT_SESSION_LIST_APPEARANCE, olderChildren: 3, showRemaining: true,
+        });
+      });
+      expect(screen.getByText('Review the normal session')).not.toBeNull();
 
       // Plain click on the compact AWM container expands it in browserHost without throwing or opening an empty container.
       fireEvent.click(awmItem);
