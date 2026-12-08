@@ -96,3 +96,27 @@ export function assertGitSandbox(repo: string, ceilingDir?: string): void {
     );
   }
 }
+
+/**
+ * Append `section.key = value` entries to `<repo>/.git/config` with one file
+ * write instead of one `git config` spawn per key. The result is the same file
+ * `git config --local` would write, and the write cannot land outside `repo`
+ * because no repository discovery is involved. Keys with a subsection
+ * (`remote.origin.url`) are not supported; use `git config` for those.
+ */
+export function writeLocalGitConfig(repo: string, entries: ReadonlyArray<readonly [string, string]>): void {
+  const configPath = path.join(repo, '.git', 'config');
+  if (!fs.statSync(configPath).isFile()) {
+    throw new Error(`[gitTestSandbox] ${configPath} is not a repository config file`);
+  }
+  let text = '';
+  for (const [key, value] of entries) {
+    const parts = key.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new Error(`[gitTestSandbox] writeLocalGitConfig supports "section.key" only, got "${key}"`);
+    }
+    const quoted = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    text += `[${parts[0]}]\n\t${parts[1]} = "${quoted}"\n`;
+  }
+  fs.appendFileSync(configPath, text);
+}
