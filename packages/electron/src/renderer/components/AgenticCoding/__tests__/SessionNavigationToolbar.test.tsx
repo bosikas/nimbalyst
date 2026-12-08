@@ -107,6 +107,30 @@ it('creates a review-style session with explicit policies without changing defau
   await waitFor(() => expect(props.onNew).toHaveBeenCalledWith({ generateSummary: false, autoArchiveAfterMinutes: 30, instructionFile: '', skipDefaultInstructions: false }));
 });
 
+it('uses the bundled Nimbalyst development instructions only when selected', async () => {
+  const props = setup('openai-codex');
+  fireEvent.click(screen.getByRole('button', { name: 'Session options' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'New session with options…' }));
+  const profile = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Nimbalyst development' });
+  const file = screen.getByRole<HTMLInputElement>('textbox', { name: /Instruction file/ });
+  const skipDefaults = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Skip default instruction files' });
+  expect(profile.checked).toBe(false);
+  fireEvent.change(file, { target: { value: 'reviewer.md' } });
+  fireEvent.click(profile);
+  expect(file.disabled).toBe(true);
+  expect(skipDefaults.checked).toBe(true);
+  fireEvent.click(profile);
+  expect(file.value).toBe('reviewer.md');
+  expect(file.disabled).toBe(false);
+  fireEvent.click(profile);
+  fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+  await waitFor(() => expect(props.onNew).toHaveBeenCalledWith({
+    generateSummary: true,
+    autoArchiveAfterMinutes: 0,
+    instructionFile: 'builtin:nimbalyst-development',
+    skipDefaultInstructions: true,
+  }));
+});
 it('submits an Antigravity CLI profile with default rules excluded', async () => {
   const props = setup('antigravity-acp');
   fireEvent.click(screen.getByRole('button', { name: 'Session options' }));

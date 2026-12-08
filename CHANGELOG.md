@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- New session options can load one Nimbalyst development profile for the private fork, extensions, or both.
 - New coding tasks can start in their own Git worktree. Child sessions share the parent checkout, with project settings for automatic worktrees and concurrent access.
 - Agent shells on Linux and macOS prepare local Node dependencies from the lockfile before building or testing in a linked worktree.
 - Send Now can steer an active Mistral Vibe turn from the desktop app or browser on compatible Vibe installs.

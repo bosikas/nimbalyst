@@ -1,3 +1,5 @@
+// @vitest-environment node
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,6 +16,19 @@ async function fixture() {
 }
 
 describe('session instruction selection at creation', () => {
+  it('snapshots the bundled development profile without a project folder', async () => {
+    const snapshot = await snapshotSessionInstructions({
+      instructionFile: 'builtin:nimbalyst-development',
+      skipDefaultInstructions: true,
+    }, undefined, 'openai-codex');
+
+    expect(snapshot.skipDefaultInstructions).toBe(true);
+    expect(snapshot.instructionSnapshot?.path).toBe('builtin:nimbalyst-development');
+    const content = snapshot.instructionSnapshot!.content;
+    expect(content).toContain('`bosikas/nimbalyst`');
+    expect(content).toContain('`bosikas/nimbalyst-extensions`');
+    expect(snapshot.instructionSnapshot?.sha256).toBe(createHash('sha256').update(content).digest('hex'));
+  });
   it('keeps existing defaults and never inherits a caller snapshot', async () => {
     expect(await snapshotSessionInstructions({ instructionSnapshot: { content: 'Parent profile' } } as any, '/unused', 'openai-codex')).toEqual({ skipDefaultInstructions: false, instructionSnapshot: null });
   });

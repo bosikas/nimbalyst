@@ -2,7 +2,8 @@ import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { usesGeminiSessionProfiles, type SessionInstructionOptions, type SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
+import { NIMBALYST_DEVELOPMENT_PROFILE, usesGeminiSessionProfiles, type SessionInstructionOptions, type SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
+import nimbalystDevelopment from './sessionProfiles/nimbalyst-development.AGENTS.md?raw';
 
 export function supportsSessionInstructionProfiles(provider: string, sessionType?: string): boolean {
   return sessionType !== 'claude-code-cli'
@@ -30,6 +31,16 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
     ...(options?.nativeMultiAgent === true ? { nativeMultiAgent: true } : {}),
   };
   if (!file) return { ...selection, instructionSnapshot: null };
+  if (file === NIMBALYST_DEVELOPMENT_PROFILE) {
+    return {
+      ...selection,
+      instructionSnapshot: {
+        path: NIMBALYST_DEVELOPMENT_PROFILE,
+        content: nimbalystDevelopment,
+        sha256: createHash('sha256').update(nimbalystDevelopment).digest('hex'),
+      },
+    };
+  }
   if (!path.isAbsolute(file) && !workspacePath) throw new Error('A project folder is required for a relative instructionFile.');
   const canonicalPath = await realpath(path.resolve(workspacePath ?? '.', file));
   if (!/\.(md|markdown)$/i.test(canonicalPath)) throw new Error('Choose a Markdown instruction file (.md or .markdown).');

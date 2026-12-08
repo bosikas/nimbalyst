@@ -1,3 +1,5 @@
+export const NIMBALYST_DEVELOPMENT_PROFILE = 'builtin:nimbalyst-development';
+
 export function usesGeminiSessionProfiles(provider?: string | null): boolean {
   return provider === 'antigravity-acp';
 }

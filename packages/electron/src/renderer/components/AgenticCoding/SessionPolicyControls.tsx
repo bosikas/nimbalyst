@@ -3,7 +3,7 @@ import { atom, useAtomValue } from 'jotai';
 import { FloatingPortal, FloatingOverlay, FloatingFocusManager, useFloating, useDismiss, useRole, useInteractions } from '@floating-ui/react';
 import { sessionRegistryAtom } from '../../store/atoms/sessions';
 import { readSessionPolicy, type SessionPolicy } from '@nimbalyst/runtime/ai/sessionPolicy';
-import type { SessionInstructionOptions } from '@nimbalyst/runtime/ai/sessionInstructions';
+import { NIMBALYST_DEVELOPMENT_PROFILE, type SessionInstructionOptions } from '@nimbalyst/runtime/ai/sessionInstructions';
 
 export type SessionCreationValues = SessionPolicy & SessionInstructionOptions;
 
@@ -39,19 +39,35 @@ export function SessionCreationOptions({ open, onClose, onCreate, provider }: { 
   const antigravityCli = provider === 'antigravity-acp';
   const [policy, setPolicy] = useState<SessionPolicy>({ generateSummary: true, autoArchiveAfterMinutes: 0 });
   const [instructions, setInstructions] = useState<SessionInstructionOptions>({ instructionFile: '', skipDefaultInstructions: false });
+  const [nimbalystDevelopment, setNimbalystDevelopment] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const floating = useFloating({ open, onOpenChange: next => { if (!next && !busy) onClose(); } });
   const interactions = useInteractions([useDismiss(floating.context), useRole(floating.context, { role: 'dialog' })]);
-  useEffect(() => { if (open) { setPolicy({ generateSummary: true, autoArchiveAfterMinutes: 0 }); setInstructions({ instructionFile: '', skipDefaultInstructions: false }); setError(''); } }, [open]);
+  useEffect(() => {
+    if (open) {
+      setPolicy({ generateSummary: true, autoArchiveAfterMinutes: 0 });
+      setInstructions({ instructionFile: '', skipDefaultInstructions: false });
+      setNimbalystDevelopment(false);
+      setError('');
+    }
+  }, [open]);
+  const selectedInstructions = nimbalystDevelopment
+    ? { instructionFile: NIMBALYST_DEVELOPMENT_PROFILE, skipDefaultInstructions: true }
+    : instructions;
   if (!open) return null;
   return <FloatingPortal><FloatingOverlay lockScroll className="session-custom-overlay"><FloatingFocusManager context={floating.context}>
     <section ref={floating.refs.setFloating} {...interactions.getFloatingProps()} className="session-customization session-creation-options" aria-label="New session options">
       <header><div><h2>New session</h2><p>Choose how this chat is maintained.</p></div><button type="button" aria-label="Close new session options" disabled={busy} onClick={onClose}>×</button></header>
       <div className="session-custom-controls">
+        <label className="session-custom-control">
+          <span>Nimbalyst development</span>
+          <input type="checkbox" checked={nimbalystDevelopment} disabled={busy} onChange={event => setNimbalystDevelopment(event.target.checked)} />
+        </label>
+        <p className="session-custom-note">Use the bundled instructions for the Nimbalyst fork, extensions, or both.</p>
         <label className="session-instruction-file">
           <span>Instruction file <small>optional</small></span>
-          <input type="text" value={instructions.instructionFile} disabled={busy} placeholder="profiles/reviewer.md or an absolute path" onChange={event => {
+          <input type="text" value={nimbalystDevelopment ? '' : instructions.instructionFile} disabled={busy || nimbalystDevelopment} placeholder="profiles/reviewer.md or an absolute path" onChange={event => {
             const instructionFile = event.target.value;
             setInstructions(previous => ({
               ...previous,
@@ -60,7 +76,7 @@ export function SessionCreationOptions({ open, onClose, onCreate, provider }: { 
             }));
           }} />
         </label>
-        <label className="session-custom-control"><span>Skip default instruction files</span><input type="checkbox" checked={instructions.skipDefaultInstructions} disabled={busy} onChange={event => setInstructions(previous => ({ ...previous, skipDefaultInstructions: event.target.checked }))} /></label>
+        <label className="session-custom-control"><span>Skip default instruction files</span><input type="checkbox" checked={selectedInstructions.skipDefaultInstructions} disabled={busy || nimbalystDevelopment} onChange={event => setInstructions(previous => ({ ...previous, skipDefaultInstructions: event.target.checked }))} /></label>
         <p className="session-custom-note">
           {antigravityCli
             ? 'Skipping defaults keeps discovered skills available. Antigravity CLI hooks are disabled in this mode.'
@@ -70,7 +86,7 @@ export function SessionCreationOptions({ open, onClose, onCreate, provider }: { 
         <SessionPolicyFields value={policy} onChange={setPolicy} disabled={busy} /><p className="session-custom-note">Uses your currently selected model. Review workers can turn summaries off and use a 30-minute archive timer.</p>
       </div>
       {error && <p role="alert" className="session-custom-error">{error}</p>}
-      <footer><button type="button" onClick={onClose} disabled={busy}>Cancel</button><button type="button" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await onCreate({ ...policy, ...instructions }); onClose(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create the session.'); } finally { setBusy(false); } }}>{busy ? 'Creating…' : 'Create session'}</button></footer>
+      <footer><button type="button" onClick={onClose} disabled={busy}>Cancel</button><button type="button" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await onCreate({ ...policy, ...selectedInstructions }); onClose(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create the session.'); } finally { setBusy(false); } }}>{busy ? 'Creating…' : 'Create session'}</button></footer>
     </section>
   </FloatingFocusManager></FloatingOverlay></FloatingPortal>;
 }

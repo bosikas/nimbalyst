@@ -40,6 +40,8 @@ Inspect guardian rollouts separately. `source.subagent.other = guardian` identif
 
 Use the existing `instructionFile` creation option with an absolute path to one of these templates: [worker](agent-profiles/worker.md), [reviewer](agent-profiles/reviewer.md), or [coordinator](agent-profiles/coordinator.md). The host snapshots the complete file and hash once at creation for supported Claude Agent and Codex sessions. Later file edits affect new sessions only. Do not infer a role from a title or mutate an ongoing session's instruction prefix.
 
+In the desktop **New session** options, enable **Nimbalyst development** to use the bundled [development profile](../packages/electron/src/main/services/sessionProfiles/nimbalyst-development.AGENTS.md) for the private application fork, the extensions repository, or both. This selects the profile and enables **Skip default instruction files** for the session. Include the intended repository or repositories in the opening request. System guidance, managed policies, and Git permissions still apply.
+
 These are opt-in file templates, not automatic role routing or a new role selector. They keep communication brief and procedures behind the repository's existing skill triggers.
 
 Leave `skipDefaultInstructions` false or omitted to preserve native repository instructions. These templates add task boundaries; they do not replace repository procedures, change tool permissions, promote `agentRole`, or authorize delegation. A read-only profile is not a sandbox: configure execution access separately. User decisions and caller-assigned reporting/naming policies still apply.
