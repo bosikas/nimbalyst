@@ -116,7 +116,11 @@
 .session-transcript .fold-turns .fold-step .transcript-tool-activity { border: 0; border-radius: 6px; background: transparent; }
 .session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle { padding: 3px 6px 3px 0; font-size: 12.5px; }
 .session-transcript .fold-turns .fold-step .transcript-tool-activity-heading { color: var(--nim-text-muted); font-weight: 450; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-preview { margin-top: 1px; font-family: var(--nim-font-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--nim-text-faint); -webkit-line-clamp: 1; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-preview { margin-top: 1px; font-family: var(--nim-font-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--nim-text-faint); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; }
+/* One line per step, as in the mock: the status word only appears when a step failed or stopped. */
+.session-transcript .fold-turns .fold-step .transcript-tool-activity:not([data-state="error"], [data-state="stopped"]) .transcript-tool-activity-count { display: none; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle > .material-symbols-outlined:last-child { opacity: 0; transition: opacity .12s; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) > .material-symbols-outlined:last-child { opacity: 1; }
 .session-transcript .fold-turns .fold-step .transcript-tool-activity-steps:not([hidden]) { border-top: 0; padding: 4px 0 6px; }
 
 /* Files the turn changed, under its final answer. */
@@ -171,6 +175,22 @@
 .session-transcript .interactive-widget-footer { padding: 12px 6px 0; gap: 8px; flex-wrap: wrap; }
 .session-transcript .interactive-widget-footer button { min-height: 32px; padding-inline: 13px; border-radius: 7px; font-size: 12px; }
 
+/* Queued messages sit in the reading column, as a tray on top of the composer. */
+.session-transcript .prompt-queue-list {
+  align-self: center;
+  width: min(calc(100% - 64px), var(--chat-reading-width));
+  margin: 4px auto -6px;
+  padding: 8px 10px 12px;
+  border: 1px solid var(--nim-border);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--nim-bg-secondary) 60%, var(--nim-bg));
+}
+.session-transcript .prompt-queue-item { padding: 6px 8px; border-radius: 8px; background: var(--nim-bg-secondary); font-size: 13.5px; }
+.session-transcript .prompt-queue-text { color: var(--nim-text); }
+/* Background runs: one quiet line inside the live status box. */
+.rich-transcript-live-background { display: flex; align-items: center; gap: 8px; padding: 6px 14px 7px; border-top: 1px solid var(--nim-border); font-size: 12px; color: var(--nim-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rich-transcript-live-background-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--nim-warning); }
 /* A single, quiet composer aligned with the reading column. */
 .session-transcript .ai-chat-input {
   align-self: center;

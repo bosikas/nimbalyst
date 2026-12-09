@@ -110,4 +110,25 @@ describe('live turn elapsed counter', () => {
     screen.getByText('Waiting on background task: Run the gates');
     screen.getByTestId('turn-elapsed');
   });
+
+  it('keeps background runs visible in the folded live box after the turn has narrated', () => {
+    render(
+      <RichTranscriptView
+        sessionId="elapsed-fold"
+        sessionStatus="running"
+        isProcessing
+        messages={[userTurn, makeMessage(1, { text: 'launched the build' })]}
+        provider="claude-code"
+        persistScrollState={false}
+        settings={{ showToolCalls: true, compactMode: false, collapseTools: false, showThinking: true, showSessionInit: false, foldTurns: true }}
+        backgroundTasks={[
+          { description: 'Build the fork', startedAt: Date.now() - 60_000 },
+          { description: 'Watch CI', startedAt: Date.now() - 30_000 },
+        ]}
+      />,
+    );
+    // The live label carries the narration, so the background runs need their own line.
+    screen.getByText('launched the build', { selector: '.rich-transcript-live-label' });
+    expect(screen.getByTestId('live-background-tasks').textContent).toBe('2 running in background: Build the fork, Watch CI');
+  });
 });

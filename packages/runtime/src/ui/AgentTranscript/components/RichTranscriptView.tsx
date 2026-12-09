@@ -1402,6 +1402,14 @@ export const RichTranscriptView = React.forwardRef<
                             ))}
                           </ol>
                         )}
+                        {backgroundTasks && backgroundTasks.length > 0 && (
+                          <div className="rich-transcript-live-background" data-testid="live-background-tasks">
+                            <span className="rich-transcript-live-background-dot" aria-hidden="true" />
+                            {backgroundTasks.length === 1
+                              ? `Running in background: ${backgroundTasks[0].description || 'background task'}`
+                              : `${backgroundTasks.length} running in background: ${backgroundTasks.map(task => task.description || 'background task').join(', ')}`}
+                          </div>
+                        )}
                         {liveTurn.steps > 0 && (
                           <button type="button" className="rich-transcript-live-toggle" aria-expanded={liveTurnExpanded} onClick={() => toggleTurnFold(liveTurn.key)}>
                             <MaterialSymbol icon={liveTurnExpanded ? 'expand_more' : 'chevron_right'} size={14} />

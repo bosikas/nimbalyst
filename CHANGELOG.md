@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- Background runs show in the live status line while a turn works, queued messages sit as a tray on top of the composer, and an opened turn lists one line per step.
 - The conversation, composer and session list use a reading font (Inter, then Noto Sans, then the system font), with slightly larger turn lines and session rows.
 - In dark themes the session list sits a shade darker than the conversation, so the two panes read apart.
 - The Sessions list can sort by your last message, so the conversations you are working in stay on top; the AWM list keeps creation order.
