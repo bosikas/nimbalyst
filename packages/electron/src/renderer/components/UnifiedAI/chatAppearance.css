@@ -81,8 +81,9 @@
 @keyframes chat-activity-spin { to { transform: rotate(360deg); } }
 
 /* Folded turn: one quiet line above the final answer; click to see every step. */
-.transcript-turn-fold { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 2px 0 8px -6px; padding: 4px 10px 4px 4px; border: 0; border-radius: 7px; background: transparent; font-size: 12.5px; color: var(--nim-text-muted); text-align: left; cursor: pointer; }
-.transcript-turn-fold:hover { background: var(--nim-bg-hover); color: var(--nim-text); }
+.transcript-turn-fold { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 0 10px -4px; padding: 2px 4px; border: 0; border-radius: 6px; background: transparent !important; box-shadow: none; font-size: 13px; color: var(--nim-text-muted); text-align: left; cursor: pointer; }
+.transcript-turn-fold:hover { color: var(--nim-text); }
+.transcript-turn-fold:hover .transcript-turn-fold-chevron { color: var(--nim-text-muted); }
 .transcript-turn-fold:focus-visible { outline: 2px solid var(--nim-primary); outline-offset: 1px; }
 .transcript-turn-fold strong { color: var(--nim-text); font-weight: 550; }
 .transcript-turn-fold-chevron { color: var(--nim-text-faint); }
@@ -90,6 +91,40 @@
 .session-transcript .rich-transcript-turn-fold-row { margin-left: 0; }
 .transcript-turn-fold-added { color: var(--nim-success); }
 .transcript-turn-fold-removed, .transcript-turn-fold-error { color: var(--nim-error); }
+
+/* Folded-turn reading layout: your messages as right-hand bubbles, answers as
+   plain text, and an opened turn as a quiet timeline of steps. */
+.session-transcript .fold-turns .rich-transcript-message.user { width: fit-content; max-width: min(85%, 640px); margin-left: auto; padding: 10px 16px; border-radius: 14px; }
+.session-transcript .fold-turns .rich-transcript-message.user .rich-transcript-message-header { display: none; }
+.session-transcript .fold-turns .rich-transcript-message.assistant .rich-transcript-message-header { display: none; }
+.session-transcript .fold-turns .rich-transcript-message.fold-answer { margin-top: 2px; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer) .rich-transcript-turn-fold-row,
+.session-transcript .fold-turns :is(.fold-step, .fold-answer) :is(.rich-transcript-tool-messages, .rich-transcript-message-content) { margin-left: 0; }
+.session-transcript .fold-turns .fold-step { --fold-rail-top: 0px; position: relative; margin: 0 0 0 4px !important; padding: 4px 0 8px 20px !important; }
+.session-transcript .fold-turns .fold-step:has(> .rich-transcript-turn-fold-row, > .transcript-turn-fold) { --fold-rail-top: 32px; }
+.session-transcript .fold-turns .fold-step::after { content: ""; position: absolute; left: 0; top: var(--fold-rail-top); bottom: 0; width: 1px; background: var(--nim-border); }
+.session-transcript .fold-turns .fold-step::before { content: ""; z-index: 1; position: absolute; left: -3px; top: calc(var(--fold-rail-top) + 12px); width: 7px; height: 7px; border-radius: 50%; background: var(--nim-text-faint); box-shadow: 0 0 0 3px var(--nim-bg); }
+.session-transcript .fold-turns .fold-step:has(.transcript-tool-activity)::before { background: var(--nim-primary); }
+.session-transcript .fold-turns .fold-step:has(.transcript-tool-activity[data-state="error"])::before { background: var(--nim-error); }
+.session-transcript .fold-turns .fold-step > :is(.rich-transcript-turn-fold-row, .transcript-turn-fold) { margin-left: -24px; }
+.session-transcript .fold-turns .fold-step .markdown-content { font-size: calc(var(--chat-text-size) - 0.5px); }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-run { margin: 2px 0 4px; gap: 2px; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity { border: 0; border-radius: 6px; background: transparent; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle { padding: 3px 6px 3px 0; font-size: 12.5px; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-heading { color: var(--nim-text-muted); font-weight: 450; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-preview { margin-top: 1px; font-family: var(--nim-font-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--nim-text-faint); -webkit-line-clamp: 1; }
+.session-transcript .fold-turns .fold-step .transcript-tool-activity-steps:not([hidden]) { border-top: 0; padding: 4px 0 6px; }
+
+/* Files the turn changed, under its final answer. */
+.transcript-turn-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.transcript-turn-file { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border: 1px solid var(--nim-border); border-radius: 6px; background: transparent; font: 12px/1.4 var(--nim-font-mono, ui-monospace, monospace); color: var(--nim-text-muted); cursor: pointer; }
+.transcript-turn-file:hover { color: var(--nim-text); border-color: color-mix(in srgb, var(--nim-text-faint) 60%, var(--nim-border)); }
+.transcript-turn-file:focus-visible { outline: 2px solid var(--nim-primary); outline-offset: 1px; }
+.transcript-turn-file-added, .transcript-turn-file-removed { padding: 0 4px; border-radius: 4px; font-size: 11px; }
+.transcript-turn-file-added { color: var(--nim-success); background: color-mix(in srgb, var(--nim-success) 12%, transparent); }
+.transcript-turn-file-removed { color: var(--nim-error); background: color-mix(in srgb, var(--nim-error) 12%, transparent); }
+.transcript-turn-file:not(:has(.transcript-turn-file-added, .transcript-turn-file-removed)) { padding-right: 8px; }
+.transcript-turn-files-more { align-self: center; font-size: 12px; color: var(--nim-text-faint); }
 
 /* Running turn: one status line that replaces itself, plus a log that never grows. */
 .rich-transcript-live { border: 1px solid var(--nim-border); border-radius: 11px; background: color-mix(in srgb, var(--nim-bg-secondary) 70%, transparent); overflow: hidden; }

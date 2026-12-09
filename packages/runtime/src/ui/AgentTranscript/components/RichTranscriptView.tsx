@@ -1232,7 +1232,7 @@ export const RichTranscriptView = React.forwardRef<
 
   return (
     <TranscriptImageGalleryProvider messages={messages} readFile={readFile}>
-      <div ref={viewRootRef} className="rich-transcript-view h-full flex flex-col bg-[var(--nim-bg)] relative overflow-x-hidden select-text">
+      <div ref={viewRootRef} className={`rich-transcript-view ${settings.foldTurns ? 'fold-turns' : ''} h-full flex flex-col bg-[var(--nim-bg)] relative overflow-x-hidden select-text`}>
         {/* Search Bar */}
         <TranscriptSearchBar
           isVisible={showSearchBar}

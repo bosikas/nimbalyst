@@ -228,12 +228,39 @@ describe('folded turns', () => {
     expect(infos[4].toolEntries).toBeNull();
     expect(infos[4].isNewGroup).toBe(true);
     expect(infos[4].fold).toMatchObject({ key: '0', expanded: false, steps: 2, duration: '4.0s' });
+    expect(infos[4].foldRole).toBe('answer');
+  });
+
+  it('lists the files a turn changed, with lines per file, under its answer', () => {
+    const messages = [
+      ...finished().slice(0, 4),
+      tool(4, 'Edit', 'completed', { file_path: 'src/chat.tsx', old_string: 'a', new_string: 'b\nc' }),
+      tool(5, 'Write', 'completed', { file_path: 'src/helper.ts', content: 'x\ny\nz' }),
+      tool(6, 'Edit', 'completed', { file_path: 'src/chat.tsx', old_string: 'd\ne', new_string: 'f' }),
+      msg(7, { text: 'Done.' }),
+    ];
+    const collapsed = fold(messages, false);
+    expect(collapsed[7].answerFiles).toEqual([
+      { path: 'src/chat.tsx', added: 3, removed: 3 },
+      { path: 'src/helper.ts', added: 3, removed: 0 },
+    ]);
+    const opened = fold(messages, false, new Set(['0']));
+    expect(opened[7].answerFiles).toEqual(collapsed[7].answerFiles);
+    expect(opened[1].foldRole).toBe('step');
+    expect(opened[7].foldRole).toBe('answer');
+    expect(fold(messages, false)[7].answerFiles).not.toBe(collapsed[7].answerFiles);
+    expect(computeTranscriptRowInfos(messages, {
+      showToolCalls: true, foldTurns: true, expandedTurns: new Set(), expandedTools: new Set(), supersededToolIndices: new Set(),
+      skippedQuestionIds: new Set(), subagentContext, isWaitingForResponse: false, restartAfterIndex: -1,
+    }, collapsed)[7]).toBe(collapsed[7]);
   });
 
   it('shows every step again once the turn is opened, with the line on the first step', () => {
     const infos = fold(finished(), false, new Set(['0']));
     expect(infos.map(info => info.kind)).toEqual(['message', 'message', 'hidden', 'hidden', 'message']);
     expect(infos[1].fold).toMatchObject({ expanded: true, steps: 2 });
+    expect(infos[1].foldRole).toBe('step');
+    expect(infos[4].turn).toBeNull();
     expect(infos[4].toolEntries?.map(entry => entry.index)).toEqual([2, 3]);
   });
 

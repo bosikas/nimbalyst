@@ -2,6 +2,10 @@
   padding: 0;
   border: 0;
 }
+.session-history-scope-running { display: inline-flex; align-items: center; gap: 3px; min-width: 16px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--nim-primary) 16%, transparent); color: var(--nim-primary); font-size: 10px; font-weight: 600; line-height: 15px; font-variant-numeric: tabular-nums; }
+.session-history-scope-running-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: session-scope-running-pulse 1.6s ease-in-out infinite; }
+@keyframes session-scope-running-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .session-history-scope-running-dot { animation: none; } }
 .session-filter-dot { position: absolute; right: 4px; top: 4px; width: 3px; height: 3px; border-radius: 50%; background: var(--nim-primary); }
 .session-filter-active { display: flex; align-items: center; gap: 6px; max-width: 100%; margin: 5px 0 0 2px; padding: 1px 3px; border: 0; background: transparent; color: var(--nim-text-muted); font-size: 10px; line-height: 14px; cursor: pointer; }
 .session-filter-active span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

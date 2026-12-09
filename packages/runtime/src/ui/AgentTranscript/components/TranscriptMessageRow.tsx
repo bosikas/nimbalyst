@@ -159,8 +159,9 @@ const computeTurnFileStats = (
   messages: readonly TranscriptViewMessage[],
   turnStartIdx: number,
   turnEndIdx: number
-): { filesModified: number; linesAdded: number; linesRemoved: number } | null => {
+): TurnFileStats | null => {
   const modifiedFiles = new Set<string>();
+  const perFile = new Map<string, TurnFile>();
   let totalAdded = 0;
   let totalRemoved = 0;
 
@@ -179,11 +180,15 @@ const computeTurnFileStats = (
     if (typeof filePath === 'string') {
       modifiedFiles.add(filePath);
     }
+    const file = typeof filePath === 'string'
+      ? perFile.get(filePath) ?? perFile.set(filePath, { path: filePath, added: 0, removed: 0 }).get(filePath)!
+      : null;
+    const before = { added: totalAdded, removed: totalRemoved };
 
     const normalized = (toolName || '').toLowerCase();
     const isEdit = EDIT_TOOL_NAMES.has(normalized) || normalized.endsWith('__edit') || normalized.endsWith(':edit');
 
-    if (isEdit) {
+    if (isEdit && (args.old_string != null || args.new_string != null || args.content == null)) {
       const oldStr = args.old_string as string | undefined;
       const newStr = args.new_string as string | undefined;
       if (oldStr != null || newStr != null) {
@@ -197,10 +202,14 @@ const computeTurnFileStats = (
         totalAdded += countLines(content);
       }
     }
+    if (file) {
+      file.added += totalAdded - before.added;
+      file.removed += totalRemoved - before.removed;
+    }
   }
 
   if (modifiedFiles.size === 0 && totalAdded === 0 && totalRemoved === 0) return null;
-  return { filesModified: modifiedFiles.size, linesAdded: totalAdded, linesRemoved: totalRemoved };
+  return { filesModified: modifiedFiles.size, linesAdded: totalAdded, linesRemoved: totalRemoved, files: [...perFile.values()] };
 };
 /** Only checked when the message would render the login widget (last message). */
 const isLoginRequiredError = (message: TranscriptViewMessage): boolean => {
@@ -271,11 +280,21 @@ export interface TranscriptToolEntry {
   subagentContext?: SubagentChildContext;
 }
 
+/** Lines one file gained and lost during a turn. */
+export interface TurnFile { path: string; added: number; removed: number }
+
+export interface TurnFileStats {
+  filesModified: number;
+  linesAdded: number;
+  linesRemoved: number;
+  files?: readonly TurnFile[];
+}
+
 /** "Finished in ..." line at the end of a completed assistant turn. */
 export interface TranscriptTurnSummary {
   duration: string;
   finishedAt: string;
-  fileStats: { filesModified: number; linesAdded: number; linesRemoved: number } | null;
+  fileStats: TurnFileStats | null;
 }
 
 /**
@@ -312,6 +331,10 @@ export interface TranscriptRowInfo {
   priorUserMessage: TranscriptViewMessage | null;
   turn: TranscriptTurnSummary | null;
   fold?: TranscriptTurnFold | null;
+  /** Place in a folded turn: a step shown when expanded, or the final answer. */
+  foldRole?: 'step' | 'answer';
+  /** Files the folded turn changed, shown as chips under its final answer. */
+  answerFiles?: readonly TurnFile[] | null;
   isLastMessage: boolean;
   showLoginWidget: boolean;
   showRestartLine: boolean;
@@ -372,8 +395,11 @@ const sameFold = (a: TranscriptTurnFold | null | undefined, b: TranscriptTurnFol
   const fa = a.fileStats, fb = b.fileStats;
   return a.key === b.key && a.expanded === b.expanded && a.steps === b.steps && a.duration === b.duration &&
     a.activity === b.activity && a.hasError === b.hasError &&
-    (fa === fb || (!!fa && !!fb && fa.filesModified === fb.filesModified && fa.linesAdded === fb.linesAdded && fa.linesRemoved === fb.linesRemoved));
+    (fa === fb || (!!fa && !!fb && fa.filesModified === fb.filesModified && fa.linesAdded === fb.linesAdded && fa.linesRemoved === fb.linesRemoved &&
+      fileKey(fa.files) === fileKey(fb.files)));
 };
+
+const fileKey = (files: readonly TurnFile[] | undefined) => files?.map(f => `${f.path}:${f.added}:${f.removed}`).join('|') ?? '';
 
 const isInteractiveEntry = (entry: TranscriptToolEntry) => isInteractiveWidgetTool(entry.message.toolCall?.toolName);
 
@@ -489,9 +515,10 @@ export function computeTranscriptRowInfos(
     if (sameEntries(prev.toolEntries, info.toolEntries)) info.toolEntries = prev.toolEntries;
     if (sameTurn(prev.turn, info.turn)) info.turn = prev.turn;
     if (sameFold(prev.fold, info.fold)) info.fold = prev.fold;
+    if (fileKey(prev.answerFiles ?? undefined) === fileKey(info.answerFiles ?? undefined)) info.answerFiles = prev.answerFiles;
     return prev.kind === info.kind && prev.isNewGroup === info.isNewGroup &&
       prev.toolEntries === info.toolEntries && prev.priorUserMessage === info.priorUserMessage &&
-      prev.turn === info.turn && prev.fold === info.fold && prev.isLastMessage === info.isLastMessage &&
+      prev.turn === info.turn && prev.fold === info.fold && prev.foldRole === info.foldRole && prev.answerFiles === info.answerFiles && prev.isLastMessage === info.isLastMessage &&
       prev.showLoginWidget === info.showLoginWidget && prev.showRestartLine === info.showRestartLine ? prev : info;
   });
 
@@ -546,8 +573,17 @@ export function computeTranscriptRowInfos(
     };
     if (expanded) {
       if (running) return;
+      let headed = false;
       for (let k = s; k < e; k++) {
-        if (infos[k].kind !== 'hidden' && foldable(k)) { infos[k].fold = fold; return; }
+        if (infos[k].kind === 'hidden' || !foldable(k)) continue;
+        infos[k].turn = null;
+        infos[k].foldRole = k === finalIdx ? 'answer' : 'step';
+        if (k !== finalIdx) infos[k].isNewGroup = false;
+        if (!headed) { infos[k].fold = fold; headed = true; }
+      }
+      if (finalIdx >= 0) {
+        infos[finalIdx].isNewGroup = true;
+        infos[finalIdx].answerFiles = fold.fileStats?.files?.length ? fold.fileStats.files : null;
       }
       return;
     }
@@ -559,7 +595,11 @@ export function computeTranscriptRowInfos(
         info.toolEntries = kept.length > 0 ? kept : null;
         info.isNewGroup = true;
         info.turn = null;
-        if (!running) info.fold = fold;
+        info.foldRole = 'answer';
+        if (!running) {
+          info.fold = fold;
+          info.answerFiles = fold.fileStats?.files?.length ? fold.fileStats.files : null;
+        }
       } else if (kept.length > 0) {
         info.toolEntries = kept;
         info.turn = null;
@@ -820,7 +860,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
 
     case 'orphanTool':
       return (
-        <div data-message-index={index} ref={setRef} className={`rich-transcript-tool-container orphan ml-6 mb-2 ${groupToolActivity ? 'grouped-activity' : ''}`}>
+        <div data-message-index={index} ref={setRef} className={`rich-transcript-tool-container orphan ml-6 mb-2 ${groupToolActivity ? 'grouped-activity' : ''} ${info.foldRole === 'step' ? 'fold-step' : ''}`}>
           {foldHeader}
           {toolEntries}
           {turnFooter}
@@ -898,7 +938,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     <div
       data-message-index={index}
       ref={setRef}
-      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''}`}
+      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''}`}
     >
       {/* Restart indicator line (dev mode only) - rendered before the first message after restart */}
       {info.showRestartLine && (
@@ -997,7 +1037,27 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
         />
       </div>
 
+      {info.answerFiles && <TurnFileChips files={info.answerFiles} onOpenFile={onOpenFile} />}
       {turnFooter}
     </div>
   );
 });
+
+const MAX_FILE_CHIPS = 8;
+
+/** Files a folded turn changed; each chip opens its file. */
+function TurnFileChips({ files, onOpenFile }: { files: readonly TurnFile[]; onOpenFile?: (path: string) => void }) {
+  const shown = files.slice(0, MAX_FILE_CHIPS);
+  return (
+    <div className="transcript-turn-files" aria-label="Files changed in this turn">
+      {shown.map(file => (
+        <button key={file.path} type="button" className="transcript-turn-file" title={file.path} onClick={() => onOpenFile?.(file.path)}>
+          <span className="transcript-turn-file-name">{file.path.split(/[\\/]/).pop()}</span>
+          {file.added > 0 && <span className="transcript-turn-file-added">+{file.added}</span>}
+          {file.removed > 0 && <span className="transcript-turn-file-removed">−{file.removed}</span>}
+        </button>
+      ))}
+      {files.length > shown.length && <span className="transcript-turn-files-more">+{files.length - shown.length} more</span>}
+    </div>
+  );
+}

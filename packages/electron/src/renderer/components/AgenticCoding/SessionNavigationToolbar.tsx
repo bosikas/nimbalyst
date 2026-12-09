@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAtom } from 'jotai';
+import { atom, useAtom, useAtomValue } from 'jotai';
 import { settingAtom } from '../../store/atoms/settingAtomFamily';
 import { SessionListCustomization } from './SessionListCustomization';
 import { SessionCreationOptions } from './SessionPolicyControls';
@@ -10,7 +10,21 @@ import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { FloatingPortal, useFloatingMenu } from '../../hooks/useFloatingMenu';
 import { RemoteMachineSelector } from '../RemoteMachineSelector';
 import type { WorkSummaryFilter } from '@nimbalyst/runtime/ai/sessionWorkSummary';
-import type { SessionListScope } from './sessionTreeModel';
+import { sessionListScope, type SessionListScope } from './sessionTreeModel';
+import { sessionProcessingAtom, sessionRegistryAtom } from '../../store/atoms/sessions';
+
+/** Running sessions per list, so a switch shows where work is happening. */
+export const runningSessionsByScopeAtom = atom(get => {
+  const rows = get(sessionRegistryAtom);
+  let sessions = 0;
+  let awm = 0;
+  for (const session of rows.values()) {
+    if (!get(sessionProcessingAtom(session.id))) continue;
+    if (sessionListScope(session, rows) === 'awm') awm++;
+    else sessions++;
+  }
+  return `${sessions}:${awm}`;
+});
 
 interface Props {
   workspacePath: string;
@@ -44,6 +58,8 @@ export function SessionNavigationToolbar(props: Props) {
   const [customize, setCustomize] = useState(false);
   const [creating, setCreating] = useState(false);
   const [appearance, saveAppearance] = useAtom(settingAtom('ui.sessionListAppearance'));
+  const [runningSessions, runningAwm] = useAtomValue(runningSessionsByScopeAtom).split(':').map(Number);
+  const running: Record<SessionListScope, number> = { sessions: runningSessions, awm: runningAwm };
   const filterLabel = props.workFilter?.startsWith('area:') ? props.workFilter.slice(5) : props.workFilter === 'remaining' ? 'Remaining work' : props.workFilter === 'blocked' ? 'Blocked' : 'Needs review';
   const action = (label: string, run: () => void, checked?: boolean, disabled = false) => <button
     key={label} type="button" role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={checked} disabled={disabled}
@@ -96,10 +112,12 @@ export function SessionNavigationToolbar(props: Props) {
           key={scope}
           type="button"
           aria-pressed={props.scope === scope}
-          className="session-history-scope rounded border border-transparent px-2 py-1 text-xs text-[var(--nim-text-muted)] hover:bg-[var(--nim-bg-hover)] aria-pressed:border-[var(--nim-border)] aria-pressed:bg-[var(--nim-bg-selected)] aria-pressed:text-[var(--nim-text)]"
+          className="session-history-scope inline-flex items-center gap-1.5 rounded border border-transparent px-2 py-1 text-xs text-[var(--nim-text-muted)] hover:bg-[var(--nim-bg-hover)] aria-pressed:border-[var(--nim-border)] aria-pressed:bg-[var(--nim-bg-selected)] aria-pressed:text-[var(--nim-text)]"
+          title={running[scope] > 0 ? `${running[scope]} running` : undefined}
           onClick={() => props.onScopeChange(scope)}
         >
           {scope === 'awm' ? 'AWM' : 'Sessions'}
+          {running[scope] > 0 && <span className="session-history-scope-running" aria-hidden="true"><span className="session-history-scope-running-dot" />{running[scope]}</span>}
         </button>
       ))}
     </div>

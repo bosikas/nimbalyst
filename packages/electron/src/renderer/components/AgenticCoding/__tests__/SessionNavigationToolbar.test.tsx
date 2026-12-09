@@ -3,7 +3,9 @@ import React from 'react';
 import { Provider } from 'jotai';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SessionNavigationToolbar } from '../SessionNavigationToolbar';
+import { runningSessionsByScopeAtom, SessionNavigationToolbar } from '../SessionNavigationToolbar';
+import { AWM_EXTENSION_ID } from '../sessionTreeModel';
+import { sessionProcessingAtom, sessionRegistryAtom } from '../../../store/atoms/sessions';
 import { store } from '@nimbalyst/runtime/store';
 import { settingAtom } from '../../../store/atoms/settingAtomFamily';
 import { DEFAULT_SESSION_LIST_APPEARANCE } from '../../../../shared/sessionListAppearance';
@@ -35,6 +37,24 @@ it('offers the Sessions and AWM switch in the toolbar even with no sessions', ()
   rerender(<SessionNavigationToolbar {...props} scope="awm" />);
   fireEvent.click(screen.getByRole('button', { name: 'Sessions', pressed: false }));
   expect(onScopeChange).toHaveBeenLastCalledWith('sessions');
+});
+it('counts running sessions on each list switch, with AWM families under AWM', () => {
+  const rows = new Map([
+    ['plain', { id: 'plain' }],
+    ['idle', { id: 'idle' }],
+    ['awm-root', { id: 'awm-root', ownerExtensionId: AWM_EXTENSION_ID }],
+    ['awm-child', { id: 'awm-child', parentSessionId: 'awm-root' }],
+  ]) as unknown as typeof sessionRegistryAtom extends import('jotai').PrimitiveAtom<infer T> ? T : never;
+  store.set(sessionRegistryAtom, rows);
+  store.set(sessionProcessingAtom('plain'), true);
+  store.set(sessionProcessingAtom('awm-child'), true);
+  expect(store.get(runningSessionsByScopeAtom)).toBe('1:1');
+  setup();
+  expect(screen.getByRole('button', { name: 'Sessions' }).getAttribute('title')).toBe('1 running');
+  expect(screen.getByRole('button', { name: 'AWM' }).getAttribute('title')).toBe('1 running');
+  store.set(sessionProcessingAtom('plain'), false);
+  store.set(sessionProcessingAtom('awm-child'), false);
+  store.set(sessionRegistryAtom, new Map());
 });
 it('keeps search and creation direct while secondary controls live in the dismissible menu', async () => {
   const props = setup();
