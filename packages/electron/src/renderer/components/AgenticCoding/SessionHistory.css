@@ -2,6 +2,9 @@
    The shade is resolved on the root, where --nim-bg is defined, then handed to the list as its --nim-bg. */
 .dark-theme { --session-list-bg: color-mix(in srgb, var(--nim-bg) 78%, #000); }
 .dark-theme .session-history { --nim-bg: var(--session-list-bg); }
+/* Same reading font as the conversation, one step larger rows. */
+.session-history { font-family: Inter, "Noto Sans", system-ui, sans-serif; }
+.session-history .session-list-item { font-size: 13px; }
 .session-navigation-toolbar .session-history-search {
   padding: 0;
   border: 0;

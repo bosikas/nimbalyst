@@ -8,6 +8,10 @@
   --chat-composer-min-height: 30px;
   container-type: inline-size;
 }
+/* Reading font for the conversation and its composer: Inter where installed,
+   then Noto Sans (Linux), then the platform UI font. */
+.session-transcript, .session-transcript .ai-chat-input { font-family: Inter, "Noto Sans", system-ui, sans-serif; }
+.session-transcript .fold-turns .transcript-turn-fold { font-size: 14px; }
 .session-transcript[data-chat-density="compact"] { --chat-message-gap: 16px; --chat-paragraph-gap: 8px; --chat-leading: 1.55; }
 .session-transcript[data-chat-density="dense"] { --chat-message-gap: 10px; --chat-paragraph-gap: 6px; --chat-leading: 1.5; }
 .session-transcript .rich-transcript-content .rich-transcript-vlist > div {
