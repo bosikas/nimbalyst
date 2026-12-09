@@ -15,6 +15,8 @@ export type { AIProviderType } from '../../../ai/server/types';
 export interface TranscriptSettings {
   /** Opt-in for desktop; interactive prompts are never grouped. */
   groupToolActivity?: boolean;
+  /** Folds a turn's narration and tools behind one "Worked for" line; questions stay visible. */
+  foldTurns?: boolean;
   showToolCalls: boolean;
   showThinking: boolean;
   compactMode: boolean;

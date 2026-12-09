@@ -2680,6 +2680,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
             initialSettings={{
               showToolCalls: chatShowToolCalls,
               groupToolActivity: chatAppearance.groupToolActivity,
+              foldTurns: chatAppearance.foldTurns,
               compactMode: false,
               collapseTools: false,
               showThinking: true,

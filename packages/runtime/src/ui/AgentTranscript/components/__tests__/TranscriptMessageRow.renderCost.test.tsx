@@ -15,6 +15,7 @@ import type { CustomToolWidgetProps } from '../CustomToolWidgets';
 import { TranscriptToolCard, type SubagentChildContext, type TranscriptToolShared } from '../TranscriptToolCard';
 import { TranscriptMessageRow, computeTranscriptRowInfos, type TranscriptRowInfo } from '../TranscriptMessageRow';
 import { findToolActivityTarget } from '../../utils/toolActivity';
+import { describeLiveTurn } from '../../utils/liveTurnStatus';
 
 const segmentRenders = vi.hoisted(() => ({ byText: new Map<string, number>() }));
 
@@ -200,5 +201,68 @@ describe('transcript row memoization', () => {
       'first prompt': 1, 'first answer': 1, 'second prompt': 1, streaming: 1, 'streaming more': 1,
     });
     expect(widgetRenders).toBe(1);
+  });
+});
+
+describe('folded turns', () => {
+  const tool = (index: number, toolName: string, status = 'completed', args: Record<string, unknown> = {}) => msg(index, {
+    type: 'tool_call',
+    toolCall: { ...toolMsg.toolCall!, toolName, toolDisplayName: toolName, status, arguments: args, providerToolCallId: `call-${index}` } as TranscriptViewMessage['toolCall'],
+  });
+  const fold = (messages: TranscriptViewMessage[], isWaitingForResponse: boolean, expandedTurns: Set<string> = new Set()) =>
+    computeTranscriptRowInfos(messages, {
+      showToolCalls: true, foldTurns: true, expandedTurns, expandedTools: new Set(), supersededToolIndices: new Set(),
+      skippedQuestionIds: new Set(), subagentContext, isWaitingForResponse, restartAfterIndex: -1,
+    }, null);
+  const finished = () => [
+    msg(0, { type: 'user_message', text: 'add a helper chat' }),
+    msg(1, { text: 'Reading the theme first.' }),
+    tool(2, 'Read', 'completed', { file_path: 'theme.css' }),
+    tool(3, 'Bash', 'completed', { command: 'pnpm test' }),
+    msg(4, { text: 'Done. The chat opens from the drawer.' }),
+  ];
+
+  it('shows only the final answer of a finished turn, under one line that counts its steps', () => {
+    const infos = fold(finished(), false);
+    expect(infos.map(info => info.kind)).toEqual(['message', 'hidden', 'hidden', 'hidden', 'message']);
+    expect(infos[4].toolEntries).toBeNull();
+    expect(infos[4].isNewGroup).toBe(true);
+    expect(infos[4].fold).toMatchObject({ key: '0', expanded: false, steps: 2, duration: '4.0s' });
+  });
+
+  it('shows every step again once the turn is opened, with the line on the first step', () => {
+    const infos = fold(finished(), false, new Set(['0']));
+    expect(infos.map(info => info.kind)).toEqual(['message', 'message', 'hidden', 'hidden', 'message']);
+    expect(infos[1].fold).toMatchObject({ expanded: true, steps: 2 });
+    expect(infos[4].toolEntries?.map(entry => entry.index)).toEqual([2, 3]);
+  });
+
+  it('keeps a question visible inside a folded turn', () => {
+    const messages = [...finished().slice(0, 4), tool(4, 'AskUserQuestion', 'running'), msg(5, { text: 'Which base should the PR use?' })];
+    const infos = fold(messages, false);
+    expect(infos[5].kind).toBe('message');
+    expect(infos[5].toolEntries?.map(entry => entry.message.toolCall?.toolName)).toEqual(['AskUserQuestion']);
+    expect(infos[5].fold?.steps).toBe(2);
+  });
+
+  it('hides a running turn\'s steps but keeps the text still streaming', () => {
+    const messages = [...finished().slice(0, 4), msg(4, { text: 'Now the build.' })];
+    const infos = fold(messages, true);
+    expect(infos.map(info => info.kind)).toEqual(['message', 'hidden', 'hidden', 'hidden', 'message']);
+    expect(infos[4].fold).toBeUndefined();
+  });
+
+  it('leaves a plain answer without steps unfolded', () => {
+    const infos = fold([msg(0, { type: 'user_message', text: 'hi' }), msg(1, { text: 'Hello.' })], false);
+    expect(infos[1].fold).toBeUndefined();
+  });
+
+  it('describes the running turn: the tool in flight, the step count and the newest calls', () => {
+    const messages = [...finished().slice(0, 3), tool(3, 'Bash', 'running', { command: 'pnpm test' })];
+    const live = describeLiveTurn(messages, 0, new Set(), 1);
+    expect(live).toMatchObject({ label: 'Run command · pnpm test', steps: 2 });
+    expect(live.log).toEqual([{ index: 3, text: 'Run command · pnpm test', state: 'running' }]);
+    messages.push(msg(4, { text: '## Plan\n- Next I check the **build** output.' }));
+    expect(describeLiveTurn(messages, 0, new Set()).label).toBe('Next I check the build output.');
   });
 });

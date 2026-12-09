@@ -35,6 +35,7 @@ export function ChatAppearanceControl() {
         <label><span>Spacing</span><select aria-label="Chat spacing" value={density} onChange={e => { const next = e.target.value as typeof density; void persist(() => saveDensity(next)); }}><option value="comfortable">Comfortable</option><option value="compact">Compact</option><option value="dense">Dense</option></select></label>
         <label className="chat-appearance-toggle"><span>Show tool activity</span><input type="checkbox" checked={tools} onChange={e => { const next = e.target.checked; void persist(() => saveTools(next)); }} /></label>
         <label className="chat-appearance-toggle"><span>Group tool activity</span><input type="checkbox" checked={appearance.groupToolActivity} onChange={e => { void change({ groupToolActivity: e.target.checked }); }} /></label>
+        <label className="chat-appearance-toggle"><span>Fold finished turns</span><input type="checkbox" checked={appearance.foldTurns} onChange={e => { void change({ foldTurns: e.target.checked }); }} /></label>
         <p className="chat-appearance-note">Questions and approvals stay visible. Expand activity to inspect every tool and its output.</p>
         {error && <p role="alert">{error}</p>}
         <footer><button type="button" onClick={() => { void persist(async () => { await save(DEFAULT_CHAT_APPEARANCE); await saveDensity('comfortable'); await saveTools(true); }); }}>Reset appearance</button></footer>

@@ -10,6 +10,7 @@ import { MaterialSymbol } from '../../icons/MaterialSymbol';
 import { formatMessageTime, formatDuration, formatTurnFinishedAt } from '../../../utils/dateUtils';
 import { isToolLikeMessage } from '../utils/messageTypeHelpers';
 import { AttachmentStagingDeniedCard } from './AttachmentStagingDeniedCard';
+import { describeToolActivity, isToolActivityError } from '../utils/toolActivity';
 import {
   EDIT_TOOL_NAMES,
   TranscriptToolCard,
@@ -277,6 +278,22 @@ export interface TranscriptTurnSummary {
   fileStats: { filesModified: number; linesAdded: number; linesRemoved: number } | null;
 }
 
+/**
+ * "Worked for ..." line of a folded turn. Collapsed, it sits on the turn's
+ * final answer and the rows before it are hidden; expanded, it heads the
+ * turn's first row and every row shows again.
+ */
+export interface TranscriptTurnFold {
+  /** Stable per turn: the index of the user message that opened it. */
+  key: string;
+  expanded: boolean;
+  steps: number;
+  duration: string | null;
+  activity: string;
+  hasError: boolean;
+  fileStats: TranscriptTurnSummary['fileStats'];
+}
+
 export type TranscriptRowKind =
   | 'hidden'
   | 'orphanTool'
@@ -294,6 +311,7 @@ export interface TranscriptRowInfo {
   /** attachmentDenied rows: the user message whose attachments were refused. */
   priorUserMessage: TranscriptViewMessage | null;
   turn: TranscriptTurnSummary | null;
+  fold?: TranscriptTurnFold | null;
   isLastMessage: boolean;
   showLoginWidget: boolean;
   showRestartLine: boolean;
@@ -302,6 +320,9 @@ export interface TranscriptRowInfo {
 export interface TranscriptRowInfoInputs {
   showToolCalls: boolean;
   groupToolActivity?: boolean;
+  foldTurns?: boolean;
+  /** Fold keys the user opened. */
+  expandedTurns?: ReadonlySet<string>;
   expandedTools: ReadonlySet<string>;
   supersededToolIndices: ReadonlySet<number>;
   skippedQuestionIds: ReadonlySet<string>;
@@ -344,6 +365,17 @@ const sameTurn = (a: TranscriptTurnSummary | null, b: TranscriptTurnSummary | nu
   if (!fa || !fb) return false;
   return fa.filesModified === fb.filesModified && fa.linesAdded === fb.linesAdded && fa.linesRemoved === fb.linesRemoved;
 };
+
+const sameFold = (a: TranscriptTurnFold | null | undefined, b: TranscriptTurnFold | null | undefined): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const fa = a.fileStats, fb = b.fileStats;
+  return a.key === b.key && a.expanded === b.expanded && a.steps === b.steps && a.duration === b.duration &&
+    a.activity === b.activity && a.hasError === b.hasError &&
+    (fa === fb || (!!fa && !!fb && fa.filesModified === fb.filesModified && fa.linesAdded === fb.linesAdded && fa.linesRemoved === fb.linesRemoved));
+};
+
+const isInteractiveEntry = (entry: TranscriptToolEntry) => isInteractiveWidgetTool(entry.message.toolCall?.toolName);
 
 /**
  * Builds a `TranscriptRowInfo` per message. Infos (and their `toolEntries`
@@ -442,17 +474,102 @@ export function computeTranscriptRowInfos(
       } else if (info.kind !== 'hidden') owner = -1;
     }
   }
+  if (inputs.foldTurns) {
+    let start = 0;
+    for (let u = 0; u <= n; u++) {
+      if (u < n && messages[u].type !== 'user_message') continue;
+      if (u > start) foldTurn(start, u);
+      start = u + 1;
+    }
+  }
   // Compare after grouping so unchanged owners keep identity while streaming.
   return infos.map((info, i) => {
     const prev = previous?.[i];
     if (!prev) return info;
     if (sameEntries(prev.toolEntries, info.toolEntries)) info.toolEntries = prev.toolEntries;
     if (sameTurn(prev.turn, info.turn)) info.turn = prev.turn;
+    if (sameFold(prev.fold, info.fold)) info.fold = prev.fold;
     return prev.kind === info.kind && prev.isNewGroup === info.isNewGroup &&
       prev.toolEntries === info.toolEntries && prev.priorUserMessage === info.priorUserMessage &&
-      prev.turn === info.turn && prev.isLastMessage === info.isLastMessage &&
+      prev.turn === info.turn && prev.fold === info.fold && prev.isLastMessage === info.isLastMessage &&
       prev.showLoginWidget === info.showLoginWidget && prev.showRestartLine === info.showRestartLine ? prev : info;
   });
+
+  /**
+   * Folds the turn in [s, e): the rows after one user message. A finished turn
+   * keeps only its final answer under a "Worked for" line; a running turn keeps
+   * only the text still streaming (the live status box shows the rest).
+   * Rows carrying a question, approval or other interactive card always stay.
+   */
+  function foldTurn(s: number, e: number): void {
+    const running = isWaitingForResponse && e === n;
+    const foldable = (k: number) => infos[k].kind === 'orphanTool' ||
+      (infos[k].kind === 'message' && messages[k].type === 'assistant_message');
+    let finalIdx = -1;
+    for (let k = e - 1; k >= s; k--) {
+      if (infos[k].kind === 'hidden') continue;
+      if (infos[k].kind === 'message' && messages[k].type === 'assistant_message' && messages[k].text?.trim()) finalIdx = k;
+      break;
+    }
+    if (!running && finalIdx < 0) {
+      // Finished on a tool or card: fold up to the last answer text, if any.
+      for (let k = e - 1; k >= s && finalIdx < 0; k--) {
+        if (infos[k].kind === 'message' && messages[k].type === 'assistant_message' && messages[k].text?.trim()) finalIdx = k;
+      }
+      if (finalIdx < 0) return;
+    }
+    const tools: TranscriptToolEntry[] = [];
+    for (let k = s; k < e; k++) {
+      if (isTool[k] && messages[k].toolCall && !supersededToolIndices.has(k) && !isInteractiveWidgetTool(messages[k].toolCall?.toolName)) {
+        tools.push(makeEntry(k));
+      }
+    }
+    let hidesNarration = false;
+    for (let k = s; k < e; k++) {
+      if (k !== finalIdx && infos[k].kind === 'message' && messages[k].type === 'assistant_message') hidesNarration = true;
+    }
+    if (tools.length === 0 && !hidesNarration) return;
+    const key = String(s - 1);
+    const expanded = !!inputs.expandedTurns?.has(key);
+    const userIdx = s - 1;
+    const endMs = finalIdx >= 0 ? messages[finalIdx].createdAt?.getTime() ?? 0 : 0;
+    const startMs = userIdx >= 0 ? messages[userIdx].createdAt?.getTime() ?? 0 : 0;
+    const duration = !running && userIdx >= 0 && endMs > startMs ? formatDuration(startMs, endMs) : null;
+    const fold: TranscriptTurnFold = {
+      key,
+      expanded,
+      steps: tools.length,
+      duration,
+      activity: tools.length > 1 ? describeToolActivity(tools).title : '',
+      hasError: tools.some(entry => isToolActivityError(entry.message)),
+      fileStats: !running && userIdx >= 0 ? computeTurnFileStats(messages, userIdx, e - 1) : null,
+    };
+    if (expanded) {
+      if (running) return;
+      for (let k = s; k < e; k++) {
+        if (infos[k].kind !== 'hidden' && foldable(k)) { infos[k].fold = fold; return; }
+      }
+      return;
+    }
+    for (let k = s; k < e; k++) {
+      if (!foldable(k)) continue;
+      const info = infos[k];
+      const kept = info.toolEntries?.filter(isInteractiveEntry) ?? [];
+      if (k === finalIdx) {
+        info.toolEntries = kept.length > 0 ? kept : null;
+        info.isNewGroup = true;
+        info.turn = null;
+        if (!running) info.fold = fold;
+      } else if (kept.length > 0) {
+        info.toolEntries = kept;
+        info.turn = null;
+      } else {
+        info.kind = 'hidden';
+        info.toolEntries = null;
+        info.turn = null;
+      }
+    }
+  }
 
   function classifyRow(i: number, message: TranscriptViewMessage, info: TranscriptRowInfo): void {
     // Skip tool calls superseded by a later event with the same providerToolCallId
@@ -597,8 +714,38 @@ export interface TranscriptMessageRowProps {
   /** Stable; also carries sessionId, workspacePath, onOpenFile, onOpenSession. */
   toolShared: TranscriptToolShared;
   onToggleCollapse: (index: number) => void;
+  /** Opens or closes a folded turn by its fold key. */
+  onToggleTurn?: (key: string) => void;
   onCopy: (message: TranscriptViewMessage, index: number) => void;
   registerMessageRef: (index: number, el: HTMLDivElement | null) => void;
+}
+
+function TurnFoldHeader({ fold, onToggle }: { fold: TranscriptTurnFold; onToggle?: (key: string) => void }) {
+  const stats = fold.fileStats;
+  return (
+    <button
+      type="button"
+      className="transcript-turn-fold"
+      aria-expanded={fold.expanded}
+      data-state={fold.hasError ? 'error' : 'ok'}
+      onClick={() => onToggle?.(fold.key)}
+      title={`${fold.expanded ? 'Hide' : 'Show'} the steps of this turn${fold.activity ? `: ${fold.activity}` : ''}`}
+    >
+      <MaterialSymbol icon={fold.expanded ? 'expand_more' : 'chevron_right'} size={16} className="transcript-turn-fold-chevron" />
+      <span className="transcript-turn-fold-time">
+        {fold.duration ? <>Worked for <strong>{fold.duration}</strong></> : 'Worked'}
+      </span>
+      {fold.steps > 0 && <span className="transcript-turn-fold-part">{fold.steps} step{fold.steps === 1 ? '' : 's'}</span>}
+      {stats && stats.filesModified > 0 && (
+        <span className="transcript-turn-fold-part">
+          {stats.filesModified} file{stats.filesModified === 1 ? '' : 's'}
+          {stats.linesAdded > 0 && <span className="transcript-turn-fold-added"> +{stats.linesAdded}</span>}
+          {stats.linesRemoved > 0 && <span className="transcript-turn-fold-removed"> −{stats.linesRemoved}</span>}
+        </span>
+      )}
+      {fold.hasError && <span className="transcript-turn-fold-part transcript-turn-fold-error">had errors</span>}
+    </button>
+  );
 }
 
 function renderToolEntry(entry: TranscriptToolEntry, shared: TranscriptToolShared) {
@@ -634,6 +781,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
   onCompact,
   toolShared,
   onToggleCollapse,
+  onToggleTurn,
   onCopy,
   registerMessageRef,
 }: TranscriptMessageRowProps) {
@@ -663,6 +811,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
       </span>}
     </div>
   );
+  const foldHeader = info.fold && <TurnFoldHeader fold={info.fold} onToggle={onToggleTurn} />;
 
   switch (info.kind) {
     case 'hidden':
@@ -672,6 +821,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     case 'orphanTool':
       return (
         <div data-message-index={index} ref={setRef} className={`rich-transcript-tool-container orphan ml-6 mb-2 ${groupToolActivity ? 'grouped-activity' : ''}`}>
+          {foldHeader}
           {toolEntries}
           {turnFooter}
         </div>
@@ -802,6 +952,8 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
           </div>
         </div>
       )}
+
+      {foldHeader && <div className={`rich-transcript-turn-fold-row ${isNewGroup ? 'ml-6' : ''}`}>{foldHeader}</div>}
 
       {info.toolEntries && (
         <div className={`rich-transcript-tool-messages flex flex-col gap-2 mb-1.5 ${isNewGroup ? 'indented ml-6' : ''}`}>

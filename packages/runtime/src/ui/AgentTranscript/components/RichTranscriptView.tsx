@@ -15,6 +15,7 @@ import { usePendingPermissionNavigation } from './usePendingPermissionNavigation
 import { newestPendingQuestion, usePendingQuestionNavigation } from './usePendingQuestionNavigation';
 import { useElapsedTimeRef } from './CustomToolWidgets/useElapsedTime';
 import { findToolActivityTarget } from '../utils/toolActivity';
+import { describeLiveTurn } from '../utils/liveTurnStatus';
 import { getToolExpandId } from './TranscriptToolCard';
 import type { SubagentChildContext, TranscriptToolShared } from './TranscriptToolCard';
 import { TranscriptMessageRow, computeTranscriptRowInfos, type TranscriptRowInfo } from './TranscriptMessageRow';
@@ -551,6 +552,7 @@ export const RichTranscriptView = React.forwardRef<
 >(({ sessionId, sessionStatus, isProcessing, hasPendingInteractivePrompt, messages, provider, settings: propsSettings, onSettingsChange, showSettings, documentContext, workspacePath, renderEmptyExtra, hideEmptyHelp, readFile, onOpenFile, onOpenSession, onCompact, promptAdditions, currentTeammates, waitingForNoun, backgroundTasks, appStartTime, renderEmbeddedFile, canEmbedFile, loadToolCallDiffs, onSearchBarVisibilityChange, persistScrollState = true }, ref) => {
   const [collapsedMessages, setCollapsedMessages] = useState<Set<number>>(new Set());
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
+  const [expandedTurns, setExpandedTurns] = useState<Set<string>>(new Set());
   const [activityReveals, setActivityReveals] = useState<Record<number, { toolIndex: number; sequence: number }>>({});
   const scrollButtonRef = useRef<HTMLDivElement>(null);
   const scrollButtonElementRef = useRef<HTMLButtonElement>(null);
@@ -1064,6 +1066,15 @@ export const RichTranscriptView = React.forwardRef<
     });
   }, []);
 
+  const toggleTurnFold = useCallback((key: string) => {
+    setExpandedTurns(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
   const copyTranscriptViewMessageContent = useCallback(async (message: TranscriptViewMessage, index: number) => {
     try {
       await copyToClipboard(message.text ?? '');
@@ -1126,6 +1137,8 @@ export const RichTranscriptView = React.forwardRef<
       {
         showToolCalls: settings.showToolCalls,
         groupToolActivity: settings.groupToolActivity,
+        foldTurns: settings.foldTurns,
+        expandedTurns,
         expandedTools,
         supersededToolIndices,
         skippedQuestionIds,
@@ -1137,7 +1150,7 @@ export const RichTranscriptView = React.forwardRef<
     );
     previousRowInfosRef.current = next;
     return next;
-  }, [messages, settings.showToolCalls, settings.groupToolActivity, expandedTools, supersededToolIndices, skippedQuestionIds, subagentContext, isWaitingForResponse, restartAfterIndex]);
+  }, [messages, settings.showToolCalls, settings.groupToolActivity, settings.foldTurns, expandedTurns, expandedTools, supersededToolIndices, skippedQuestionIds, subagentContext, isWaitingForResponse, restartAfterIndex]);
 
   // Expose scroll method via ref
   React.useImperativeHandle(ref, () => ({
@@ -1184,6 +1197,14 @@ export const RichTranscriptView = React.forwardRef<
   // selection helpers can find them.
   let latestPromptIndex = messages.length - 1;
   while (latestPromptIndex >= 0 && messages[latestPromptIndex].type !== 'user_message') latestPromptIndex--;
+  const liveTurn = useMemo(() => {
+    if (!settings.foldTurns || !isWaitingForResponse) return null;
+    let prompt = messages.length - 1;
+    while (prompt >= 0 && messages[prompt].type !== 'user_message') prompt--;
+    return { key: String(prompt), ...describeLiveTurn(messages, prompt, supersededToolIndices) };
+  }, [settings.foldTurns, isWaitingForResponse, messages, supersededToolIndices]);
+  const liveTurnExpanded = !!liveTurn && expandedTurns.has(liveTurn.key);
+
   const renderedMessages = messages.map((message, index) => (
     <TranscriptMessageRow
       key={getTranscriptMessageKey(sessionId, message, index)}
@@ -1203,6 +1224,7 @@ export const RichTranscriptView = React.forwardRef<
       onCompact={onCompact}
       toolShared={toolShared}
       onToggleCollapse={toggleMessageCollapse}
+      onToggleTurn={toggleTurnFold}
       onCopy={copyTranscriptViewMessageContent}
       registerMessageRef={registerMessageRef}
     />
@@ -1323,7 +1345,8 @@ export const RichTranscriptView = React.forwardRef<
                         setAtBottomState(following);
                         if (following && !wasFollowing) releaseNavigationScroll();
                         if (scrollButtonRef.current) {
-                          const show = distanceFromBottom > viewportSize;
+                          // Also as soon as the reader leaves the live edge, so new output never arrives unseen.
+                          const show = distanceFromBottom > viewportSize || (!following && distanceFromBottom > 80);
                           scrollButtonRef.current.style.opacity = show ? '1' : '0';
                           // Only the button opts back into pointer events, and only while visible.
                           // Clearing it lets the button inherit the container's pointer-events: none.
@@ -1359,7 +1382,35 @@ export const RichTranscriptView = React.forwardRef<
                         <div className="flex-1 h-px bg-[var(--nim-error)]" />
                       </div>
                     )}
-                    {isWaitingForResponse && (
+                    {isWaitingForResponse && liveTurn && (liveTurn.label || liveTurn.steps > 0) && (
+                      <div key="waiting" className="rich-transcript-waiting rich-transcript-live mb-2" data-state={liveTurn.log.some(line => line.state === 'error') ? 'error' : 'ok'}>
+                        <div className="rich-transcript-live-head">
+                          <span className="rich-transcript-live-dot" aria-hidden="true" />
+                          <span className="rich-transcript-waiting-text rich-transcript-live-label">{liveTurn.label || waitingText}</span>
+                          {turnStartedAt !== undefined && (
+                            <span
+                              ref={turnElapsedRef}
+                              className="rich-transcript-waiting-elapsed rich-transcript-live-elapsed tabular-nums"
+                              data-testid="turn-elapsed"
+                            />
+                          )}
+                        </div>
+                        {!liveTurnExpanded && liveTurn.log.length > 0 && (
+                          <ol className="rich-transcript-live-log" aria-label="Latest steps">
+                            {liveTurn.log.map(line => (
+                              <li key={line.index} data-state={line.state}>{line.text}</li>
+                            ))}
+                          </ol>
+                        )}
+                        {liveTurn.steps > 0 && (
+                          <button type="button" className="rich-transcript-live-toggle" aria-expanded={liveTurnExpanded} onClick={() => toggleTurnFold(liveTurn.key)}>
+                            <MaterialSymbol icon={liveTurnExpanded ? 'expand_more' : 'chevron_right'} size={14} />
+                            {liveTurnExpanded ? 'Hide steps' : `${liveTurn.steps} step${liveTurn.steps === 1 ? '' : 's'} so far`}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {isWaitingForResponse && !(liveTurn && (liveTurn.label || liveTurn.steps > 0)) && (
                       <div key="waiting" className="rich-transcript-waiting flex items-center gap-2 text-[var(--nim-text-muted)] italic py-2 px-4 mb-2">
                         <div className="rich-transcript-waiting-dots flex gap-1">
                           <div className="rich-transcript-waiting-dot w-2 h-2 rounded-full bg-[var(--nim-primary)]" />
@@ -1405,10 +1456,12 @@ export const RichTranscriptView = React.forwardRef<
             <button
               ref={scrollButtonElementRef}
               onClick={scrollToBottom}
-              className="rich-transcript-scroll-button w-9 h-9 flex items-center justify-center bg-[var(--nim-primary)] text-white rounded-full border-none shadow-lg cursor-pointer transition-all hover:bg-[var(--nim-primary-hover)] hover:scale-110"
-              title="Scroll to bottom"
+              className="rich-transcript-scroll-button h-8 px-3.5 flex items-center gap-1.5 bg-[var(--nim-bg-tertiary)] text-[var(--nim-text)] text-xs font-medium rounded-full border border-[var(--nim-border)] shadow-lg cursor-pointer transition-all hover:bg-[var(--nim-bg-hover)]"
+              title="Jump to latest"
             >
-              <MaterialSymbol icon="arrow_downward" size={20} />
+              {isWaitingForResponse && <span className="rich-transcript-scroll-button-live w-1.5 h-1.5 rounded-full bg-[var(--nim-primary)]" aria-hidden="true" />}
+              Jump to latest
+              <MaterialSymbol icon="arrow_downward" size={16} />
             </button>
           </div>
         </div>
