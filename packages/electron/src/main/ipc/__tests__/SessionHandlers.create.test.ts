@@ -11,6 +11,20 @@ beforeAll(async () => {
   await registerSessionHandlers();
 }, 60_000);
 
+it('saves the bundled startup snapshot on an existing unsent session', async () => {
+  h.get.mockResolvedValueOnce({ id: 'profile', provider: 'openai-codex', workspacePath: '/p', messages: [] });
+  h.updateMetadata.mockClear();
+  const toggle = h.handlers.get('sessions:set-development-profile');
+  expect(toggle).toBeTypeOf('function');
+  const selection = await toggle!({}, { sessionId: 'profile', workspacePath: '/p', enabled: true });
+  expect(selection).toMatchObject({ skipDefaultInstructions: true, instructionSnapshot: { path: 'builtin:nimbalyst-development' } });
+  expect(h.updateMetadata).toHaveBeenLastCalledWith('profile', expect.objectContaining({
+    startupInstructionGuard: { provider: 'openai-codex', workspacePath: '/p' },
+    metadata: expect.objectContaining({ instructionSnapshot: selection.instructionSnapshot, skipDefaultInstructions: true }),
+  }));
+  h.updateMetadata.mockClear();
+});
+
 it('creates a workstream container row and never lets the renderer type any other session', async () => {
   const create = (session: Record<string, unknown>) =>
     h.handlers.get('sessions:create')!({}, { session: { provider: 'claude-code', ...session }, workspaceId: '/p' });

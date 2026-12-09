@@ -320,6 +320,27 @@ describe('AI model picker provider visibility', () => {
 
 
 describe('AI input menu handoff', () => {
+  it('switches the startup profile from the composer and disables changes during a save', () => {
+    const onChange = vi.fn();
+    const renderControls = (enabled: boolean, saving: boolean) => (
+      <AIInputControls
+        developmentProfile={{ enabled, saving, onChange }}
+        modelPickerOpenRequest={0}
+        focusInput={vi.fn()}
+        onActionInsert={vi.fn()}
+      />
+    );
+    const view = render(renderControls(false, false));
+    fireEvent.click(screen.getByRole('button', { name: 'Nimbalyst development', pressed: false }));
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    view.rerender(renderControls(true, true));
+    fireEvent.click(screen.getByRole('button', { name: 'Nimbalyst development', pressed: true }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    view.rerender(renderControls(true, false));
+    fireEvent.click(screen.getByRole('button', { name: 'Nimbalyst development', pressed: true }));
+    expect(onChange).toHaveBeenLastCalledWith(false);
+  });
+
   function setup({ showEffort = true, disabledEffort = false, actions = true } = {}) {
     Object.defineProperty(window, 'electronAPI', {
       configurable: true,

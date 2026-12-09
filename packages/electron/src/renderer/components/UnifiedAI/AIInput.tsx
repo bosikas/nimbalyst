@@ -114,6 +114,7 @@ export interface AIInputProps {
   // OpenCode sessions; the selector hides itself when no roles are known.
   openCodeRole?: string | null;
   onOpenCodeRoleChange?: (role: string | null) => void;
+  developmentProfile?: { enabled: boolean; saving: boolean; onChange: (enabled: boolean) => void };
 
   // Token usage display support (for Claude Code)
   tokenUsage?: {
@@ -211,6 +212,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     reasoningControlsDisabledTitle,
     openCodeRole = null,
     onOpenCodeRoleChange,
+    developmentProfile,
     tokenUsage,
     provider,
     onQueue,
@@ -1547,7 +1549,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
         />
 
         {/* Inline controls row - hidden in memory mode */}
-        {!isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || (tokenUsage && provider === 'claude-code')) && (
+        {!isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
           <AIInputControls
             sessionId={sessionId}
             onModeChange={onModeChange}
@@ -1562,6 +1564,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             onOpenCodeRoleChange={onOpenCodeRoleChange}
             workspacePath={workspacePath}
             openCodeRole={openCodeRole}
+            developmentProfile={developmentProfile}
             isLoading={isLoading}
             showEffortLevel={showEffortLevel}
             onEffortLevelChange={onEffortLevelChange}

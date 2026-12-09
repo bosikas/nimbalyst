@@ -16,11 +16,12 @@ import { RemoteSessionTranscript } from './RemoteSessionTranscript';
  */
 
 import React, { useCallback, useRef, useImperativeHandle, forwardRef, useEffect, useState, useMemo } from 'react';
-import { useAtom, useSetAtom, useAtomValue } from 'jotai';
+import { atom, useAtom, useSetAtom, useAtomValue } from 'jotai';
 import { store, registerInteractiveWidgetHost, unregisterInteractiveWidgetHost } from '@nimbalyst/runtime/store';
 import type { SessionData, ChatAttachment, TranscriptViewMessage } from '@nimbalyst/runtime/ai/server/types';
 import type { ExitPlanModeDeferral } from '@nimbalyst/runtime/ai/exitPlanModeDeferral';
 import { agentCapabilitiesForProviderType } from '@nimbalyst/runtime/ai/server/agentCapabilities';
+import { readDevelopmentProfile, supportsSessionInstructionProfiles } from '@nimbalyst/runtime/ai/sessionInstructions';
 import type { ToolCallDiffLoadResult } from '@nimbalyst/runtime/ai/server/transcript';
 import { AgentTranscriptPanel } from '@nimbalyst/runtime/ui/AgentTranscript/components/AgentTranscriptPanel';
 import './chatDensity.css';
@@ -42,6 +43,7 @@ import { renderComposeArtifactPreview } from '../FeedbackRequest/lazyFeedbackOpt
 import { renderComposeArtifactPopover } from '../FeedbackRequest/composeArtifactPopover';
 import { customEditorRegistry } from '../CustomEditors/registry';
 import { useDialog } from '../../contexts/DialogContext';
+import { errorNotificationService } from '../../services/ErrorNotificationService';
 import { FileGutter } from '../AIChat/FileGutter';
 import { recordClaudeActivity } from '../../store/listeners/claudeUsageListeners';
 import { recordCodexActivity } from '../../store/listeners/codexUsageListeners';
@@ -393,6 +395,8 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   const inputRef = useRef<AIInputRef>(null);
   // Guards the await between Enter and the composer clearing against a second send.
   const submittingRef = useRef(false);
+  const savingDevelopmentProfile = useRef(new Set<string>());
+  const [profileSaves, setProfileSaves] = useState<ReadonlySet<string>>(() => new Set());
   const transcriptPanelRef = useRef<{ scrollToMessage: (index: number) => void; scrollToTop: () => void }>(null);
   const loadToolCallDiffs = useCallback(
     (toolCallItemId: string, toolCallTimestamp?: number): Promise<ToolCallDiffLoadResult> =>
@@ -421,6 +425,14 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   // ============================================================
   const messages = useAtomValue(sessionMessagesAtom(sessionId));
   const provider = useAtomValue(sessionProviderAtom(sessionId));
+  const developmentProfileEnabled = useAtomValue(useMemo(() => atom(get => {
+    const session = get(sessionStoreAtom(sessionId));
+    if (!session || (session.sessionType && session.sessionType !== 'session') ||
+      session.providerSessionId || session.branchedFromSessionId ||
+      session.metadata?.sessionOwner || session.metadata?.remoteHostDeviceId ||
+      !supportsSessionInstructionProfiles(session.provider, session.sessionType)) return null;
+    return readDevelopmentProfile(session.metadata);
+  }), [sessionId]));
   // Declared, not guessed: 'unsupported' hides the Compact affordance instead
   // of offering a button that silently does nothing (#1252).
   const compactionSupport = agentCapabilitiesForProviderType(provider).compaction;
@@ -940,6 +952,23 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   // Derived values
   const isLoading = isProcessing;
   const sessionHasMessages = messages.length > 0;
+  const profileSaving = profileSaves.has(sessionId);
+  const canEditDevelopmentProfile = developmentProfileEnabled !== null && hasSessionData &&
+    !browserSession && !!workspacePath && !sessionHasMessages && !isArchived && !isLoading &&
+    !isQueueing && queuedPrompts.length === 0;
+  const changeDevelopmentProfile = async (enabled: boolean) => {
+    if (!canEditDevelopmentProfile || submittingRef.current || savingDevelopmentProfile.current.has(sessionId)) return;
+    savingDevelopmentProfile.current.add(sessionId);
+    setProfileSaves(new Set(savingDevelopmentProfile.current));
+    try {
+      await window.electronAPI.invoke('sessions:set-development-profile', { sessionId, workspacePath, enabled });
+    } catch (error) {
+      errorNotificationService.showError('Could not change startup instructions', error instanceof Error ? error.message : String(error));
+    } finally {
+      savingDevelopmentProfile.current.delete(sessionId);
+      setProfileSaves(new Set(savingDevelopmentProfile.current));
+    }
+  };
 
   // claude-code-cli (NIM-806): "committed" = the user has started this CLI session.
   // True once it has any transcript message (a turn has run / a prompt was logged)
@@ -1065,7 +1094,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   }, [setDraftAttachments]);
 
   const handleQueue = useCallback(async (message: string) => {
-    if (!message.trim() || isQueueing) return;
+    if (!message.trim() || isQueueing || savingDevelopmentProfile.current.has(sessionId)) return;
     setIsQueueing(true);
 
     try {
@@ -1133,6 +1162,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   }, [sessionId, provider, currentModel]);
 
   const handleSend = useCallback(async () => {
+    if (savingDevelopmentProfile.current.has(sessionId)) return;
     // Read draft state imperatively — we deliberately don't subscribe to
     // these atoms in SessionTranscript (see SessionAIInput).
     const currentDraftInput = store.get(sessionDraftInputAtom(sessionId)) ?? '';
@@ -2851,7 +2881,12 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         enableAttachments={enableAttachments}
         prepareImageAttachment={browserSession?.prepareImageAttachment}
         remoteSession={!!browserSession}
-        disabled={!!browserSession && isQueueing}
+        disabled={profileSaving || (!!browserSession && isQueueing)}
+        developmentProfile={canEditDevelopmentProfile ? {
+          enabled: developmentProfileEnabled,
+          saving: profileSaving,
+          onChange: changeDevelopmentProfile,
+        } : undefined}
         onAttachmentAdd={handleAttachmentAdd}
         onAttachmentRemove={handleAttachmentRemove}
         enableSlashCommands={!browserSession && enableSlashCommands}

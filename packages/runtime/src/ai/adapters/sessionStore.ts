@@ -139,6 +139,8 @@ export interface UpdateSessionMetadataPayload
   isArchived?: boolean;
   /** Host-only atomic archive guard; never serialized into metadata or sync. */
   autoArchiveGuard?: { minutes: number; completedAt: number; cutoff: string };
+  /** Host-only guard for changing the instruction profile before the first prompt. */
+  startupInstructionGuard?: { provider: string; workspacePath: string };
   /** Document state for transition detection (persisted across restarts) */
   lastDocumentState?: PersistedDocumentState | null;
   /** Canonical transcript transform tracking */

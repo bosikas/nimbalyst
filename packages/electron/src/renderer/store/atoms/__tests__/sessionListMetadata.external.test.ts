@@ -14,15 +14,33 @@ vi.mock('../../index', async () => {
 });
 vi.mock('../sessions', async () => {
   const { atom } = await import('jotai');
-  return { activeSessionIdAtom: atom<string | null>(null), sessionRegistryAtom: atom(new Map()), sessionListWorkspaceAtom: atom('/parent'), refreshSessionListAtom: atom(null, () => {}), sessionChildrenAtom: () => atom([]), sessionParentIdAtom: () => atom(null) };
+  const { atomFamily } = await import('jotai/utils');
+  return { activeSessionIdAtom: atom<string | null>(null), sessionRegistryAtom: atom(new Map()), sessionListWorkspaceAtom: atom('/parent'), refreshSessionListAtom: atom(null, () => {}), sessionChildrenAtom: () => atom([]), sessionParentIdAtom: () => atom(null), sessionStoreAtom: atomFamily((_id: string) => atom<import('@nimbalyst/runtime/ai/server/types').SessionData | null>(null)) };
 });
 vi.mock('../workstreamState', async () => {
   const { atom } = await import('jotai'); return { workstreamStateAtom: () => atom({}) };
 });
 import { vi } from 'vitest';
 import { store } from '../../index';
-import { sessionRegistryAtom, activeSessionIdAtom } from '../sessions';
+import { sessionRegistryAtom, activeSessionIdAtom, sessionStoreAtom } from '../sessions';
 import { initSessionListListeners } from '../../listeners/sessionListListeners';
+
+it('updates the loaded composer profile without touching the draft or sidebar registry', () => {
+  const handlers = new Map<string, (...args: any[]) => void>();
+  vi.stubGlobal('window', { electronAPI: { on: (channel: string, handler: any) => { handlers.set(channel, handler); return () => {}; } } });
+  const session = sessionStoreAtom('profile');
+  store.set(session, { id: 'profile', provider: 'openai-codex', draftInput: 'Keep my draft', messages: [], createdAt: 1, updatedAt: 1 });
+  const registry = store.get(sessionRegistryAtom);
+  const dispose = initSessionListListeners();
+  try {
+    const snapshot = { path: 'builtin:nimbalyst-development', content: 'Development instructions', sha256: 'fixture' };
+    handlers.get('sessions:session-updated')!('profile', { startupInstructions: { skipDefaultInstructions: true, instructionSnapshot: snapshot } });
+    expect(store.get(session)).toMatchObject({ draftInput: 'Keep my draft', metadata: { instructionSnapshot: snapshot, skipDefaultInstructions: true } });
+    expect(store.get(sessionRegistryAtom)).toBe(registry);
+    handlers.get('sessions:session-updated')!('profile', { startupInstructions: { skipDefaultInstructions: false, instructionSnapshot: null } });
+    expect(store.get(session)?.metadata).toMatchObject({ instructionSnapshot: null, skipDefaultInstructions: false });
+  } finally { dispose(); vi.unstubAllGlobals(); }
+});
 it('reports selected-session changes for archive protection and unsubscribes on disposal', () => {
   const send = vi.fn();
   vi.stubGlobal('window', { electronAPI: { send, on: () => () => {} } });

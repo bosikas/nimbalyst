@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { PGlite } from '@electric-sql/pglite';
 
 vi.mock('electron', async () => ({
   app: {
@@ -39,6 +40,63 @@ import { readSessionWorkSummary } from '@nimbalyst/runtime/ai/sessionWorkSummary
 
 let tmpDir: string;
 let sqlite: SQLiteDatabase;
+
+it('guards startup profile writes against submitted prompts and existing custom instructions', async () => {
+  const store = createPGLiteSessionStore(sqlite);
+  const create = (id: string, metadata?: Record<string, unknown>) =>
+    store.create({ id, provider: 'openai-codex', workspaceId: '/p', metadata });
+  const profile = { path: 'builtin:nimbalyst-development', content: 'Development instructions', sha256: 'fixture' };
+  const change = {
+    startupInstructionGuard: { provider: 'openai-codex', workspacePath: '/p' },
+    metadata: { instructionSnapshot: profile, skipDefaultInstructions: true },
+  };
+  await create('fresh');
+  await store.updateMetadata('fresh', change);
+  expect((await store.get('fresh'))?.metadata).toMatchObject(change.metadata);
+  await store.updateMetadata('fresh', { ...change, metadata: { instructionSnapshot: null, skipDefaultInstructions: false } });
+  expect((await store.get('fresh'))?.metadata?.instructionSnapshot ?? null).toBeNull();
+
+  await create('custom', { instructionSnapshot: { ...profile, path: '/p/custom.md' } });
+  await expect(store.updateMetadata('custom', change)).rejects.toThrow();
+  await create('submitted', { pendingSubmission: { id: 'pending', prompt: 'Hello', submittedAt: Date.now() } });
+  await expect(store.updateMetadata('submitted', change)).rejects.toThrow();
+  await create('queued');
+  await sqlite.query("INSERT INTO queued_prompts(id,session_id,prompt,status) VALUES ('first-prompt','queued','Hello','pending')");
+  await expect(store.updateMetadata('queued', change)).rejects.toThrow();
+  await create('started');
+  await sqlite.query("INSERT INTO ai_agent_messages(session_id,source,direction,content) VALUES ('started','user','input','Hello')");
+  await expect(store.updateMetadata('started', change)).rejects.toThrow();
+});
+
+it('guards the same startup profile update on PostgreSQL JSONB', async () => {
+  const pg = new PGlite();
+  try {
+    await pg.exec(`
+      CREATE TABLE ai_sessions (
+        id TEXT PRIMARY KEY, provider TEXT, workspace_id TEXT, status TEXT DEFAULT 'idle',
+        is_archived BOOLEAN DEFAULT FALSE, provider_session_id TEXT, branched_from_session_id TEXT,
+        session_type TEXT DEFAULT 'session', metadata JSONB
+      );
+      CREATE TABLE ai_agent_messages (session_id TEXT);
+      CREATE TABLE queued_prompts (session_id TEXT, status TEXT);
+      INSERT INTO ai_sessions (id, provider, workspace_id, metadata)
+      VALUES ('fresh', 'openai-codex', '/p', '{"instructionSnapshot":null,"skipDefaultInstructions":false}');
+    `);
+    const store = createPGLiteSessionStore(pg);
+    const startupInstructionGuard = { provider: 'openai-codex', workspacePath: '/p' };
+    const profile = { path: 'builtin:nimbalyst-development', content: 'Development instructions', sha256: 'fixture' };
+    const enable = { startupInstructionGuard, metadata: { instructionSnapshot: profile, skipDefaultInstructions: true } };
+    await store.updateMetadata('fresh', enable);
+    await store.updateMetadata('fresh', { startupInstructionGuard, metadata: { instructionSnapshot: null, skipDefaultInstructions: false } });
+    expect((await pg.query("SELECT metadata FROM ai_sessions WHERE id='fresh'")).rows).toEqual([
+      { metadata: { instructionSnapshot: null, skipDefaultInstructions: false } },
+    ]);
+    await pg.exec("INSERT INTO queued_prompts VALUES ('fresh','executing')");
+    await expect(store.updateMetadata('fresh', enable)).rejects.toThrow('The session has started');
+  } finally {
+    await pg.close();
+  }
+});
 
 it('automatically archives a completed worktree review without archiving its coordinator or deleting its checkout', async () => {
   const store = createPGLiteSessionStore(sqlite);

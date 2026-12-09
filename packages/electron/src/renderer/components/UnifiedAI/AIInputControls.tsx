@@ -28,6 +28,7 @@ interface AIInputControlsProps
     | 'onOpenCodeRoleChange'
     | 'workspacePath'
     | 'openCodeRole'
+    | 'developmentProfile'
     | 'isLoading'
     | 'showEffortLevel'
     | 'onEffortLevelChange'
@@ -60,6 +61,7 @@ export function AIInputControls({
   onOpenCodeRoleChange,
   workspacePath,
   openCodeRole = null,
+  developmentProfile,
   isLoading,
   showEffortLevel,
   onEffortLevelChange,
@@ -175,6 +177,19 @@ export function AIInputControls({
           onModelChange={onModelChange}
           turnActive={isLoading}
         />
+      )}
+      {developmentProfile && (
+        <button
+          type="button"
+          className="ai-input-development-profile border border-[var(--nim-border)] px-2 text-[var(--nim-text-muted)] hover:bg-[var(--nim-bg-hover)] aria-pressed:bg-[var(--nim-bg-selected)] aria-pressed:text-[var(--nim-text)] disabled:opacity-60"
+          aria-pressed={developmentProfile.enabled}
+          aria-busy={developmentProfile.saving}
+          disabled={developmentProfile.saving}
+          title="Use the bundled Nimbalyst development instructions for this session"
+          onClick={() => developmentProfile.onChange(!developmentProfile.enabled)}
+        >
+          Nimbalyst development
+        </button>
       )}
       {showEffort && onEffortLevelChange && effortLevel && (
         <EffortLevelSelector

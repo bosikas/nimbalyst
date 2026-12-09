@@ -13,6 +13,8 @@ import {
     type AIProviderType,
 } from '@nimbalyst/runtime/ai/server/types';
 import { assertProviderCanRun } from '@nimbalyst/runtime/ai/server/providerRetirement';
+import { getSessionStateManager } from '@nimbalyst/runtime/ai/server/SessionStateManager';
+import { NIMBALYST_DEVELOPMENT_INSTRUCTIONS, readDevelopmentProfile } from '@nimbalyst/runtime/ai/sessionInstructions';
 import type { UpdateSessionMetadataPayload } from '@nimbalyst/runtime/ai/adapters/sessionStore';
 import path from "path";
 import { BrowserWindow } from 'electron';
@@ -35,6 +37,7 @@ import { externalIdentityForSession } from '../services/externalSessions/Externa
 import { isLocalWikiItemId } from '../services/localWiki/localWikiItemIds';
 import { createTrailingSingleFlight } from '../utils/asyncCache';
 import { createUncommittedSessionLookup } from './uncommittedSessionLookup';
+import { snapshotSessionInstructions } from '../services/sessionInstructions';
 
 // Several listeners refresh the list on one event; eight identical calls in the
 // same millisecond each materialized every session row before the OOM abort.
@@ -150,7 +153,6 @@ export async function registerSessionHandlers() {
 
             const requestedProvider = session.provider as AIProviderType;
             const { provider, model } = resolveSessionModelSelection(requestedProvider, session.model);
-            const { snapshotSessionInstructions } = await import('../services/sessionInstructions');
             const instructionSelection = await snapshotSessionInstructions(session.metadata, workspaceId, provider, session.sessionType);
             if (!session.model) {
                 console.log(`[SessionHandlers] No model provided, using default: ${model}`);
@@ -241,6 +243,37 @@ export async function registerSessionHandlers() {
     // Update session draft input
     safeHandle('sessions:update-draft-input', async (event, sessionId: string, draftInput: string) => {
         await sessionManager.updateSessionDraftInput(sessionId, draftInput);
+    });
+
+    safeHandle('sessions:set-development-profile', async (_event, input: { sessionId: string; workspacePath: string; enabled: boolean }) => {
+        const { sessionId, workspacePath, enabled } = input ?? {};
+        if (!sessionId || !workspacePath || typeof enabled !== 'boolean') throw new Error('Session, workspace, and profile choice are required.');
+        await remoteSessions.assertLocalExecution(sessionId);
+        const session = await AISessionsRepository.get(sessionId);
+        if (!session || session.workspacePath !== workspacePath) throw new Error('Session not found in this workspace.');
+        const live = getSessionStateManager().getSessionState(sessionId);
+        if (live && (live.isStreaming || live.status === 'running')) throw new Error('The session has already started.');
+        if (readDevelopmentProfile(session.metadata) === null) throw new Error('This session uses custom startup instructions.');
+        const selection = await snapshotSessionInstructions(
+            enabled ? NIMBALYST_DEVELOPMENT_INSTRUCTIONS : undefined,
+            session.worktreePath ?? workspacePath, session.provider, session.sessionType,
+        );
+        await AISessionsRepository.updateMetadata(sessionId, {
+            startupInstructionGuard: { provider: session.provider, workspacePath },
+            metadata: {
+                ...selection,
+                instructionFile: enabled ? NIMBALYST_DEVELOPMENT_INSTRUCTIONS.instructionFile : null,
+                codexSourceHome: selection.codexSourceHome ?? null,
+            },
+        });
+        // Provider helpers can cache startup settings during composer discovery.
+        ProviderFactory.destroyProvider(sessionId);
+        const { skipDefaultInstructions, instructionSnapshot } = selection;
+        const startupInstructions = { skipDefaultInstructions, instructionSnapshot };
+        for (const window of BrowserWindow.getAllWindows()) {
+            if (!window.isDestroyed()) window.webContents.send('sessions:session-updated', sessionId, { startupInstructions });
+        }
+        return startupInstructions;
     });
 
     // Update session metadata (including mode, isArchived, etc.)

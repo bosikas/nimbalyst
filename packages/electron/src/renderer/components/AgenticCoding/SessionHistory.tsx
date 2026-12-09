@@ -448,7 +448,6 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   }, [sessionRegistry, workspacePath, selectedRemoteHost]);
 
   const [listScope, setListScope] = useState<SessionListScope>('sessions');
-  const hasAwm = useMemo(() => allSessions.some(session => isAwmSession(sessionRegistry.get(session.id) ?? session)), [allSessions, sessionRegistry]);
   const activeSession = activeSessionId ? sessionRegistry.get(activeSessionId) : undefined;
   const activeScope = activeSession ? sessionListScope(activeSession, sessionRegistry) : undefined;
   useEffect(() => {
@@ -2766,6 +2765,13 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
 
   const renderToolbar = (children?: React.ReactNode) => <SessionNavigationToolbar
     workspacePath={workspacePath} search={searchQuery} onSearch={setSearchQuery} onNew={onNewSession}
+    scope={listScope} onScopeChange={scope => {
+      if (scope === listScope) return;
+      clearSelection();
+      scrollPositionRef.current = 0;
+      if (scrollContainerEl) scrollContainerEl.scrollTop = 0;
+      setListScope(scope);
+    }}
     newSessionProvider={resolveProviderFromModel(defaultAgentModel)}
     workFilter={workFilter} onWorkFilter={setWorkFilter} areas={summaryAreas}
     sort={sortBy} onSort={listScope === 'sessions' ? setSortBy : undefined} archived={showArchived} onArchive={toggleShowArchived}
@@ -2835,7 +2841,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     />
   );
 
-  if (sessions.length === 0 && !hasAwm && listScope === 'sessions' && !hasSearchQuery && !hasTagFilter && !hasPhaseFilter) {
+  if (sessions.length === 0 && listScope === 'sessions' && !hasSearchQuery && !hasTagFilter && !hasPhaseFilter) {
     // No sessions at all - show simple empty state without search.
     // When a search or tag filter is active we fall through to the main render so
     // the search input and tag chips stay mounted -- otherwise the user can't
@@ -3115,27 +3121,6 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
           );
         })}
       </div>
-      {(hasAwm || listScope === 'awm') && (
-        <div className="session-history-scopes flex shrink-0 gap-1 border-b border-[var(--nim-border)] px-3 py-1.5" role="group" aria-label="Session lists">
-          {(['sessions', 'awm'] as const).map(scope => (
-            <button
-              key={scope}
-              type="button"
-              aria-pressed={listScope === scope}
-              className="session-history-scope rounded px-2 py-1 text-xs text-[var(--nim-text-muted)] hover:bg-[var(--nim-bg-hover)] aria-pressed:bg-[var(--nim-bg-selected)] aria-pressed:text-[var(--nim-text)]"
-              onClick={() => {
-                if (scope === listScope) return;
-                clearSelection();
-                scrollPositionRef.current = 0;
-                if (scrollContainerEl) scrollContainerEl.scrollTop = 0;
-                setListScope(scope);
-              }}
-            >
-              {scope === 'awm' ? 'AWM' : 'Sessions'}
-            </button>
-          ))}
-        </div>
-      )}
       {(selectedSessionIds.size > 0 || selectedGroupIds.size > 0) && (
         <div className="session-history-bulk-actions flex items-center justify-between px-3 py-2 bg-[var(--nim-bg-selected)] border-b border-[var(--nim-border)] gap-2">
           <span className="session-history-bulk-count text-xs font-medium text-[var(--nim-text)]">{selectedSessionIds.size + selectedGroupIds.size} selected</span>

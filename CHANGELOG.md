@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
-- New session options can load one Nimbalyst development profile for the private fork, extensions, or both.
+- New session options and the message composer can load the Nimbalyst development profile for the private fork, extensions, or both before the first prompt.
 - New coding tasks can start in their own Git worktree. Child sessions share the parent checkout, with project settings for automatic worktrees and concurrent access.
 - Agent shells on Linux and macOS prepare local Node dependencies from the lockfile before building or testing in a linked worktree.
 - Send Now can steer an active Mistral Vibe turn from the desktop app or browser on compatible Vibe installs.
@@ -50,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 <!-- Bug fixes go here -->
-- Session sidebar rows stay in creation order as activity changes, and workflow sessions have a dedicated AWM view.
+- Session sidebar rows stay in creation order as activity changes, and the sidebar header switches between Sessions and AWM.
 - Folders excluded through `.git/info/exclude`, a global git excludes file, or a nested checkout's own ignore rules are no longer watched, and a burst of file changes no longer makes the watcher re-scan the whole project.
 - Coordinator sessions load their MCP tools on demand instead of sending every tool schema with each request.
 - A new message in a running session no longer makes the desktop re-send that session's whole transcript to every window.

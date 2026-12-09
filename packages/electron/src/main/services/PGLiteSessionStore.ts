@@ -1,4 +1,5 @@
 import { sessionMetadataMergeSql } from './sessionMetadataMerge';
+import { NIMBALYST_DEVELOPMENT_PROFILE } from '@nimbalyst/runtime/ai/sessionInstructions';
 /**
  * PGLite implementation of SessionStore interface from runtime package
  */
@@ -761,6 +762,31 @@ export function createPGLiteSessionStore(db: PGliteLike, ensureDbReady?: EnsureR
         if (db.runTransaction) await db.runTransaction(statements);
         else for (const statement of statements) await db.query(statement.sql, statement.params);
         await publishSubtreeArchive(subtree.map(row => row.id), metadata.isArchived);
+      } else if (metadata.startupInstructionGuard) {
+        const { provider, workspacePath } = metadata.startupInstructionGuard;
+        const providerParam = values.push(provider);
+        const workspaceParam = values.push(workspacePath);
+        const profileParam = values.push(NIMBALYST_DEVELOPMENT_PROFILE);
+        // Check the durable send and queue records in the write itself. A
+        // second window may submit a prompt while the snapshot is prepared.
+        const { rows } = await db.query<{ id: string }>(
+          `UPDATE ai_sessions SET ${setClause} WHERE id=$1
+             AND provider=$${providerParam} AND workspace_id=$${workspaceParam}
+             AND COALESCE(status, 'idle')='idle' AND COALESCE(is_archived, FALSE)=FALSE
+             AND provider_session_id IS NULL AND branched_from_session_id IS NULL
+             AND COALESCE(session_type,'session')='session'
+             AND metadata->>'sessionOwner' IS NULL
+             AND metadata->>'remoteHostDeviceId' IS NULL
+             AND metadata->>'pendingSubmission' IS NULL
+             AND (metadata->'instructionSnapshot'->>'path'=$${profileParam}
+               OR (metadata->>'instructionSnapshot' IS NULL
+                 AND COALESCE(CAST(metadata->>'skipDefaultInstructions' AS TEXT), 'false') NOT IN ('true','1')))
+             AND NOT EXISTS (SELECT 1 FROM ai_agent_messages WHERE session_id=$1)
+             AND NOT EXISTS (SELECT 1 FROM queued_prompts WHERE session_id=$1 AND status IN ('pending','executing'))
+             RETURNING id`,
+          values,
+        );
+        if (!rows.length) throw new Error('The session has started or its startup settings have changed.');
       } else {
         await db.query(`UPDATE ai_sessions SET ${setClause} WHERE id=$1`, values);
       }

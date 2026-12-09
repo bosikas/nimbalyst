@@ -3,7 +3,7 @@ import { atom, useAtomValue } from 'jotai';
 import { FloatingPortal, FloatingOverlay, FloatingFocusManager, useFloating, useDismiss, useRole, useInteractions } from '@floating-ui/react';
 import { sessionRegistryAtom } from '../../store/atoms/sessions';
 import { readSessionPolicy, type SessionPolicy } from '@nimbalyst/runtime/ai/sessionPolicy';
-import { NIMBALYST_DEVELOPMENT_PROFILE, type SessionInstructionOptions } from '@nimbalyst/runtime/ai/sessionInstructions';
+import { NIMBALYST_DEVELOPMENT_INSTRUCTIONS, type SessionInstructionOptions } from '@nimbalyst/runtime/ai/sessionInstructions';
 
 export type SessionCreationValues = SessionPolicy & SessionInstructionOptions;
 
@@ -53,7 +53,7 @@ export function SessionCreationOptions({ open, onClose, onCreate, provider }: { 
     }
   }, [open]);
   const selectedInstructions = nimbalystDevelopment
-    ? { instructionFile: NIMBALYST_DEVELOPMENT_PROFILE, skipDefaultInstructions: true }
+    ? NIMBALYST_DEVELOPMENT_INSTRUCTIONS
     : instructions;
   if (!open) return null;
   return <FloatingPortal><FloatingOverlay lockScroll className="session-custom-overlay"><FloatingFocusManager context={floating.context}>

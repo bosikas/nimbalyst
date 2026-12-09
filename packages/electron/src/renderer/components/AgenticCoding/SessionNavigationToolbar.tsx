@@ -10,6 +10,7 @@ import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { FloatingPortal, useFloatingMenu } from '../../hooks/useFloatingMenu';
 import { RemoteMachineSelector } from '../RemoteMachineSelector';
 import type { WorkSummaryFilter } from '@nimbalyst/runtime/ai/sessionWorkSummary';
+import type { SessionListScope } from './sessionTreeModel';
 
 interface Props {
   workspacePath: string;
@@ -17,6 +18,8 @@ interface Props {
   search: string;
   onSearch: (value: string) => void;
   onNew: (policy?: Partial<SessionCreationValues>) => void | Promise<unknown>;
+  scope: SessionListScope;
+  onScopeChange: (scope: SessionListScope) => void;
   sort: 'updated' | 'created';
   onSort?: (sort: 'updated' | 'created') => void;
   archived: boolean;
@@ -48,7 +51,8 @@ export function SessionNavigationToolbar(props: Props) {
     onClick={() => { menu.setIsOpen(false); run(); }}>
     <span>{label}</span>{checked && <MaterialSymbol icon="check" size={12} />}
   </button>;
-  return <div className="session-navigation-toolbar flex shrink-0 items-start gap-1 border-b border-[var(--nim-border)] px-2 py-2">
+  return <header className="session-navigation-header shrink-0">
+    <div className="session-navigation-toolbar flex shrink-0 items-start gap-1 border-b border-[var(--nim-border)] px-2 py-2">
     <div className="session-navigation-search min-w-0 flex-1">
       {props.children ?? <input aria-label="Search sessions" placeholder="Search sessions or work…" title="Search titles, session scope, remaining work and areas" value={props.search} onChange={event => props.onSearch(event.target.value)} className="w-full rounded bg-[var(--nim-bg-secondary)] px-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-[var(--nim-primary)]" />}
       {props.workFilter && props.workFilter !== 'all' && props.onWorkFilter && <button type="button" className="session-filter-active" aria-label={`Clear ${filterLabel} filter`} onClick={() => props.onWorkFilter?.('all')}>
@@ -85,7 +89,21 @@ export function SessionNavigationToolbar(props: Props) {
     </div></FloatingFocusManager></FloatingPortal>}
     <SessionListCustomization open={customize} onClose={() => setCustomize(false)} />
     <SessionCreationOptions open={creating} onClose={() => setCreating(false)} onCreate={props.onNew} provider={props.newSessionProvider} />
-  </div>;
+    </div>
+    <div className="session-history-scopes flex gap-1 px-3 py-1" role="group" aria-label="Session lists">
+      {(['sessions', 'awm'] as const).map(scope => (
+        <button
+          key={scope}
+          type="button"
+          aria-pressed={props.scope === scope}
+          className="session-history-scope rounded border border-transparent px-2 py-1 text-xs text-[var(--nim-text-muted)] hover:bg-[var(--nim-bg-hover)] aria-pressed:border-[var(--nim-border)] aria-pressed:bg-[var(--nim-bg-selected)] aria-pressed:text-[var(--nim-text)]"
+          onClick={() => props.onScopeChange(scope)}
+        >
+          {scope === 'awm' ? 'AWM' : 'Sessions'}
+        </button>
+      ))}
+    </div>
+  </header>;
 }
 
 function SessionWorkFilters({ value, onChange, areas }: { value: WorkSummaryFilter; onChange: (filter: WorkSummaryFilter) => void; areas: string[] }) {

@@ -9,6 +9,7 @@
 
 import { store } from '../index';
 import { readSessionWorkSummary } from '@nimbalyst/runtime/ai/sessionWorkSummary';
+import type { SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
 import { sessionBackgroundTasksAtom, type BackgroundTaskSummary } from '../atoms/sessionBackgroundTasks';
 import {
   refreshSessionListAtom,
@@ -68,6 +69,20 @@ export function initSessionListListeners(): () => void {
   // Handle targeted session metadata updates (e.g., phase/tags from MCP tools)
   // Updates the registry entry directly without a full refresh
   const handleSessionUpdated = (sessionId: string, updates: Record<string, unknown>) => {
+    const startup = updates.startupInstructions as {
+      skipDefaultInstructions: boolean;
+      instructionSnapshot: SessionInstructionSnapshot | null;
+    } | undefined;
+    if (startup) {
+      const session = store.get(sessionStoreAtom(sessionId));
+      if (session) {
+        store.set(sessionStoreAtom(sessionId), {
+          ...session,
+          metadata: { ...session.metadata, ...startup },
+        });
+      }
+      if (Object.keys(updates).length === 1) return;
+    }
     if (updates.checkoutStatus === null || updates.checkoutStatus === 'waiting' || updates.checkoutStatus === 'read-only') {
       store.set(sessionCheckoutStatusAtom(sessionId), updates.checkoutStatus);
     }

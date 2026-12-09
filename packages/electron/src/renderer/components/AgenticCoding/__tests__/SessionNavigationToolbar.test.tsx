@@ -13,6 +13,7 @@ afterEach(cleanup);
 function setup(newSessionProvider?: string) {
   const props = {
     workspacePath: '/project', newSessionProvider, search: '', onSearch: vi.fn(), onNew: vi.fn(),
+    scope: 'sessions' as const, onScopeChange: vi.fn(),
     sort: 'updated' as const, onSort: vi.fn(), archived: false, onArchive: vi.fn(),
     kanban: false, onKanban: vi.fn(), compact: false, onCompact: vi.fn(), context: false, onContext: vi.fn(), count: 27,
     workFilter: 'all' as const, onWorkFilter: vi.fn(), areas: ['Navigation', 'Builds'],
@@ -20,6 +21,21 @@ function setup(newSessionProvider?: string) {
   render(<Provider store={store}><SessionNavigationToolbar {...props} /></Provider>);
   return props;
 }
+it('offers the Sessions and AWM switch in the toolbar even with no sessions', () => {
+  const onScopeChange = vi.fn();
+  const props: React.ComponentProps<typeof SessionNavigationToolbar> = {
+    workspacePath: '/project', search: '', onSearch: vi.fn(), onNew: vi.fn(),
+    scope: 'sessions', onScopeChange, sort: 'created', archived: false, onArchive: vi.fn(),
+    kanban: false, onKanban: vi.fn(), compact: false, onCompact: vi.fn(), context: false, onContext: vi.fn(), count: 0,
+  };
+  const { rerender } = render(<SessionNavigationToolbar {...props} />);
+  expect(screen.getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'AWM', pressed: false }));
+  expect(onScopeChange).toHaveBeenLastCalledWith('awm');
+  rerender(<SessionNavigationToolbar {...props} scope="awm" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Sessions', pressed: false }));
+  expect(onScopeChange).toHaveBeenLastCalledWith('sessions');
+});
 it('keeps search and creation direct while secondary controls live in the dismissible menu', async () => {
   const props = setup();
   fireEvent.change(screen.getByRole('textbox', { name: 'Search sessions' }), { target: { value: 'review' } });
@@ -68,7 +84,7 @@ it('supports keyboard movement through options and retains access to Kanban', as
 });
 it('shows the active filter and clears it without erasing the search query', () => {
   const change = vi.fn();
-  render(<SessionNavigationToolbar workspacePath="/project" search="build" onSearch={vi.fn()} onNew={vi.fn()} sort="updated" onSort={vi.fn()} archived={false} onArchive={vi.fn()} kanban={false} onKanban={vi.fn()} compact={false} onCompact={vi.fn()} context={false} onContext={vi.fn()} count={3} workFilter="review" onWorkFilter={change} />);
+  render(<SessionNavigationToolbar workspacePath="/project" search="build" onSearch={vi.fn()} onNew={vi.fn()} scope="sessions" onScopeChange={vi.fn()} sort="updated" onSort={vi.fn()} archived={false} onArchive={vi.fn()} kanban={false} onKanban={vi.fn()} compact={false} onCompact={vi.fn()} context={false} onContext={vi.fn()} count={3} workFilter="review" onWorkFilter={change} />);
   fireEvent.click(screen.getByRole('button', { name: 'Clear Needs review filter' }));
   expect(change).toHaveBeenCalledWith('all');
   expect((screen.getByRole('textbox', { name: 'Search sessions' }) as HTMLInputElement).value).toBe('build');

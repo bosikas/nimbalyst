@@ -11,7 +11,7 @@ import { readClaudeContextInspection } from './claudeContextInspection';
 import { readVibeContextGroups, recordedVibeStartup } from './vibeContextInspection';
 import { getDatabase } from '../database/initialize';
 import { asObject, str } from './claudeContextReport';
-import { supportsSessionInstructionProfiles } from '../services/sessionInstructions';
+import { supportsSessionInstructionProfiles } from '@nimbalyst/runtime/ai/sessionInstructions';
 
 const CLAUDE_PROVIDERS = new Set(['claude-code', 'claude-code-cli']);
 

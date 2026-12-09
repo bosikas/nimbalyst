@@ -2,13 +2,8 @@ import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { NIMBALYST_DEVELOPMENT_PROFILE, usesGeminiSessionProfiles, type SessionInstructionOptions, type SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
+import { NIMBALYST_DEVELOPMENT_PROFILE, supportsSessionInstructionProfiles, type SessionInstructionOptions, type SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
 import nimbalystDevelopment from './sessionProfiles/nimbalyst-development.AGENTS.md?raw';
-
-export function supportsSessionInstructionProfiles(provider: string, sessionType?: string): boolean {
-  return sessionType !== 'claude-code-cli'
-    && (usesGeminiSessionProfiles(provider) || ['openai-codex', 'openai-codex-acp', 'claude-code', 'mistral-vibe', 'opencode'].includes(provider));
-}
 
 /** Resolve before inserting a session or creating a worktree. Never truncate instructions. */
 export async function snapshotSessionInstructions(options: SessionInstructionOptions | undefined, workspacePath: string | undefined, provider: string, sessionType?: string): Promise<{
