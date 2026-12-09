@@ -122,6 +122,14 @@
 .session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle > .material-symbols-outlined:last-child { opacity: 0; transition: opacity .12s; }
 .session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) > .material-symbols-outlined:last-child { opacity: 1; }
 .session-transcript .fold-turns .fold-step .transcript-tool-activity-steps:not([hidden]) { border-top: 0; padding: 4px 0 6px; }
+/* Inside an opened group each tool is a plain line, not a boxed card; a diff keeps its own frame. */
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-container { margin-bottom: 0; }
+.session-transcript .fold-turns .transcript-tool-activity-steps :is(.rich-transcript-tool-card, .bash-widget, .rich-transcript-edit-card) { border-color: transparent; background: transparent; border-radius: 6px; }
+.session-transcript .fold-turns .transcript-tool-activity-steps :is(.rich-transcript-tool-card, .bash-widget, .rich-transcript-edit-card):hover { background: color-mix(in srgb, var(--nim-text) 4%, transparent); }
+.session-transcript .fold-turns .transcript-tool-activity-steps :is(.bash-widget, .rich-transcript-tool-button) { padding: 2px 6px; }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-edit-card { padding: 4px 6px; }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-name { font-size: 12px; font-weight: 400; color: var(--nim-text-muted); }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-edit-card__title { font-size: 12px; font-weight: 500; }
 
 /* Files the turn changed, under its final answer. */
 .transcript-turn-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
