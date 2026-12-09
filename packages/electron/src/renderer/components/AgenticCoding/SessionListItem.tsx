@@ -11,7 +11,8 @@ import { WorktreeIcon } from '../common/WorktreeIcon';
 import { ProviderIcon } from '@nimbalyst/runtime/ui/icons/ProviderIcons';
 import { getRelativeTimeString } from '../../utils/dateFormatting';
 import { sessionOrChildProcessingAtom, sessionUnreadAtom, sessionPendingPromptAtom, sessionHasPendingInteractivePromptAtom, sessionShareAtom, sessionWakeupAtom, sessionLastActivityAtom } from '../../store';
-import { isSessionIdle } from './sessionHistoryOrder';
+import { isSessionIdle, sessionRowTimestamp } from './sessionHistoryOrder';
+import { globalSessionTurnActivityAtom } from '../../store/atoms/sessionActivity';
 import { sessionRegistryAtom, pendingSessionRenameAtom, createWorkstreamAtom } from '../../store/atoms/sessions';
 import { SessionWorkCaption, SessionWorkSummaryDetails, SessionWorkAttentionIndicator } from './SessionWorkCaption';
 import { SessionContextMenu } from './SessionContextMenu';
@@ -346,9 +347,15 @@ export const SessionListItem = memo<SessionListItemProps>(function SessionListIt
   const liveActivity = useAtomValue(sessionLastActivityAtom(id));
   const effectiveUpdatedAt = liveActivity > 0 ? liveActivity : updatedAt;
 
+  // The Sessions list's 'created' order follows your last message, so the row shows that time,
+  // the same value the list sorts and groups by (getLiveSessionOrderTimestamp).
+  const lastPromptAt = useAtomValue(useMemo(() => atom(get => isAwm ? 0 : Math.max(
+    get(sessionRegistryAtom).get(id)?.lastPromptAt ?? 0,
+    projectPath ? get(globalSessionTurnActivityAtom).get(projectPath)?.get(id) ?? 0 : 0,
+  )), [id, projectPath, isAwm])) ?? 0;
+
   // Show timestamp based on current sort order
-  const timestamp = sortBy === 'updated' ? (effectiveUpdatedAt || createdAt) : createdAt;
-  const timestampLabel = sortBy === 'updated' ? 'updated' : 'created';
+  const { timestamp, timestampLabel } = sessionRowTimestamp(sortBy, createdAt, effectiveUpdatedAt, lastPromptAt);
 
   // A quiet session still ages: relativeTime is derived from a fixed timestamp,
   // so without a periodic re-render the "X ago" label sits frozen until the

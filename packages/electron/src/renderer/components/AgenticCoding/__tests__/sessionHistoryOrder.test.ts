@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { createCommittedRankBuilder, createSessionOrder, getLiveSessionOrderTimestamp, isSessionIdle, SESSION_IDLE_AFTER_MS } from '../sessionHistoryOrder';
+import { createCommittedRankBuilder, createSessionOrder, getLiveSessionOrderTimestamp, isSessionIdle, SESSION_IDLE_AFTER_MS, sessionRowTimestamp } from '../sessionHistoryOrder';
 import { createStore } from 'jotai';
 import { createTodayActivityGroupsAtom, createWorkAttentionCountAtom } from '../sessionTodayActivity';
 import { matchesSessionWorkSearch, matchesWorkSummaryFilter, readSessionWorkSummary, type SessionWorkSummary } from '@nimbalyst/runtime/ai/sessionWorkSummary';
@@ -74,6 +74,16 @@ describe('session history ordering', () => {
       turnActivity.set(session.id, 100 + index);
       expect([a, b, c].sort(ordered().compareSessionOrder).map(session => session.id)).toEqual(['c', 'b', 'a']);
     }
+  });
+});
+
+describe('row time', () => {
+  it('shows the last message time when the list sorts by it, matching the group the row sits in', () => {
+    const session = { id: 'a', createdAt: 1_000, updatedAt: 5_000, lastPromptAt: 9_000 };
+    const order = getLiveSessionOrderTimestamp(session, { sortBy: 'created', mode: 'agent', turnActivity: new Map(), byLastPrompt: true });
+    expect(sessionRowTimestamp('created', session.createdAt, session.updatedAt, session.lastPromptAt)).toEqual({ timestamp: order, timestampLabel: 'last message' });
+    expect(sessionRowTimestamp('created', 1_000, 5_000, 0)).toEqual({ timestamp: 1_000, timestampLabel: 'created' });
+    expect(sessionRowTimestamp('updated', 1_000, 5_000, 9_000)).toEqual({ timestamp: 5_000, timestampLabel: 'updated' });
   });
 });
 

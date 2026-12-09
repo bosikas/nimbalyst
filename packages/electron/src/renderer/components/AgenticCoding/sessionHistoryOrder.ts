@@ -8,6 +8,13 @@ export function isSessionIdle(lastActivityAt: number, now: number, state: { work
   return now - lastActivityAt >= SESSION_IDLE_AFTER_MS;
 }
 
+/** The time a row shows: the one its list sorts and groups by, so "2 hrs ago" never sits under Today by mistake. */
+export function sessionRowTimestamp(sortBy: 'updated' | 'created', createdAt: number, updatedAt: number | undefined, lastPromptAt: number): { timestamp: number; timestampLabel: string } {
+  if (sortBy === 'updated') return { timestamp: updatedAt || createdAt, timestampLabel: 'updated' };
+  if (lastPromptAt > createdAt) return { timestamp: lastPromptAt, timestampLabel: 'last message' };
+  return { timestamp: createdAt, timestampLabel: 'created' };
+}
+
 export function getLiveSessionOrderTimestamp(
   session: OrderableSession,
   options: {
