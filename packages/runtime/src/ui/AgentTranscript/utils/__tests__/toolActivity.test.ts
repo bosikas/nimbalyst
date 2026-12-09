@@ -7,6 +7,18 @@ const entry = (toolName: string, status = 'completed', extra = {}) => ({
 });
 
 describe('tool activity disclosure', () => {
+  it('names an MCP tool readably and previews what it was asked rather than what it printed', () => {
+    const input = entry('mcp__context-mode__ctx_execute');
+    Object.assign(input.message.toolCall!, { toolDisplayName: 'mcp__context-mode__ctx_execute', arguments: { language: 'shell', code: 'df -h /\n du -sh ~/builds' }, result: 'total 32 drwxrwxr-x 3 hacker' });
+    expect(describeToolActivity([input])).toMatchObject({ title: 'Ctx Execute - Context Mode', preview: 'df -h / du -sh ~/builds' });
+  });
+
+  it('leaves session bookkeeping out of a group title', () => {
+    const command = entry('Bash');
+    Object.assign(command.message.toolCall!, { arguments: { command: 'df -h /' } });
+    expect(describeToolActivity([entry('mcp__nimbalyst__update_session_meta'), command]).title).toBe('Run command');
+  });
+
   it('describes the real action and target without replacing the original evidence', () => {
     const input = entry('mcp__nimbalyst__session_send_prompt');
     Object.assign(input.message.toolCall!, { arguments: { sessionName: 'PR stack feedback fixes', prompt: 'Review the callback extension and confirm ownership.' } });

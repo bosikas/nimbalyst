@@ -16,7 +16,10 @@ const excerpt = (text: string, limit = 180) => {
 };
 
 /** Deterministic presentation of known fields; never replaces original tool data. */
-export function describeToolActivity(entries: readonly ActivityEntry[]): { title: string; target: string; preview: string } {
+export function describeToolActivity(allEntries: readonly ActivityEntry[]): { title: string; target: string; preview: string } {
+  // Bookkeeping calls (session summary, tags) never name a group the agent did real work in.
+  const work = allEntries.filter(({ message }) => !isBookkeepingTool(message.toolCall?.toolName));
+  const entries = work.length > 0 ? work : allEntries;
   const descriptions = entries.map(({ message }) => {
     const tool = message.toolCall;
     const name = (tool?.toolName.split('__').pop() ?? 'tool').toLowerCase();
@@ -26,7 +29,8 @@ export function describeToolActivity(entries: readonly ActivityEntry[]): { title
       return '';
     };
     const path = excerpt(tool?.targetFilePath ?? '') || field('file_path', 'filePath', 'path');
-    let title = tool?.toolDisplayName || formatToolDisplayName(tool?.toolName) || 'Tool call';
+    // Providers may hand the raw MCP id over as the display name; both go through the formatter.
+    let title = formatToolDisplayName(tool?.toolDisplayName || tool?.toolName) || 'Tool call';
     let target = '', preview = excerpt(tool?.description ?? '');
     let category = 'other';
     if (/^(read|read_file)$/.test(name)) {
@@ -43,6 +47,10 @@ export function describeToolActivity(entries: readonly ActivityEntry[]): { title
       title = name === 'session_coordination' ? 'Coordinate session' : 'Send prompt';
       target = field('sessionName', 'sessionTitle', 'targetSessionName', 'target', 'sessionId', 'targetSessionId');
       preview = field('prompt', 'message', 'text', 'content') || preview; category = name === 'session_coordination' ? 'other' : 'message';
+    }
+    if (!preview && category === 'other') {
+      // What the step was asked to do reads better than what it printed.
+      preview = field('description', 'intent', 'query', 'question', 'prompt', 'command', 'url', 'path', 'title', 'name', 'code', 'text');
     }
     if (!preview && tool?.result) {
       // JSON envelopes stay inside the full disclosure rather than becoming raw chrome.

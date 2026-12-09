@@ -294,6 +294,10 @@ describe('folded turns', () => {
     const infos = fold(messages, true);
     expect(infos.map(info => info.kind)).toEqual(['message', 'hidden', 'hidden', 'hidden', 'message']);
     expect(infos[4].fold).toBeUndefined();
+    // Opened from the live box, the running turn uses the same step timeline, with no fold line.
+    const opened = fold(messages, true, new Set(['0']));
+    expect([opened[1].foldRole, opened[4].foldRole]).toEqual(['step', 'step']);
+    expect(opened.some(info => info.fold)).toBe(false);
   });
 
   it('leaves a plain answer without steps unfolded', () => {
@@ -307,6 +311,10 @@ describe('folded turns', () => {
     expect(live).toMatchObject({ label: 'Run command · pnpm test', steps: 2 });
     expect(live.log).toEqual([{ index: 3, text: 'Run command · pnpm test', state: 'running' }]);
     messages.push(msg(4, { text: '## Plan\n- Next I check the **build** output.' }));
+    // The newest narration is on screen as text already, so the box does not echo it.
+    expect(describeLiveTurn(messages, 0, new Set()).label).toBe('Thinking…');
+    messages[3] = { ...messages[3], toolCall: { ...messages[3].toolCall!, status: 'completed' } };
+    messages.push(tool(5, 'Bash', 'completed', { command: 'pnpm build' }));
     expect(describeLiveTurn(messages, 0, new Set()).label).toBe('Next I check the build output.');
   });
 });

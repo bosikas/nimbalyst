@@ -589,16 +589,17 @@ export function computeTranscriptRowInfos(
       fileStats: !running && userIdx >= 0 ? computeTurnFileStats(messages, userIdx, e - 1) : null,
     };
     if (expanded) {
-      if (running) return;
-      let headed = false;
+      // A running turn opened from the live box reads as the same timeline;
+      // the live box keeps its toggle, so no fold line heads it.
+      let headed = running;
       for (let k = s; k < e; k++) {
         if (infos[k].kind === 'hidden' || !foldable(k)) continue;
         infos[k].turn = null;
-        infos[k].foldRole = isAnswer(k) ? 'answer' : 'step';
-        if (k !== firstAnswer) infos[k].isNewGroup = false;
+        infos[k].foldRole = !running && isAnswer(k) ? 'answer' : 'step';
+        if (running || k !== firstAnswer) infos[k].isNewGroup = false;
         if (!headed) { infos[k].fold = fold; headed = true; }
       }
-      if (finalIdx >= 0) {
+      if (!running && finalIdx >= 0) {
         infos[firstAnswer].isNewGroup = true;
         infos[finalIdx].answerFiles = fold.fileStats?.files?.length ? fold.fileStats.files : null;
       }

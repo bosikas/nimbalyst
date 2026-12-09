@@ -6,6 +6,8 @@ import { SESSION_ACTIVITY_APPEARANCE, type SessionListAppearance } from '../../.
 
 export function SessionActivityHeader({ title, count }: { title: string; count: number }) {
   const appearance = useAtomValue(settingAtom('ui.sessionListAppearance'));
+  // An empty state ("Needs you 0") is noise in the list; only states with sessions show.
+  if (count === 0) return null;
   return <ActivityHeading title={title} count={count} appearance={appearance} />;
 }
 

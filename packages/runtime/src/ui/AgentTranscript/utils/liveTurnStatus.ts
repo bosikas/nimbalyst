@@ -51,7 +51,10 @@ export function describeLiveTurn(
   }
   const lastTool = tools.length > 0 ? tools[tools.length - 1] : -1;
   const toolRunning = lastTool >= 0 && messages[lastTool].toolCall?.status === 'running';
+  // The newest narration already shows in the chat as the turn's text, so the
+  // box does not repeat it; it repeats an older one only when steps followed.
   const label = lastTool > lastText && toolRunning ? toolLine(messages[lastTool])
+    : lastText > lastTool ? 'Thinking…'
     : lastText >= 0 ? lastLine(messages[lastText].text ?? '')
     : lastTool >= 0 ? toolLine(messages[lastTool]) : '';
   return {

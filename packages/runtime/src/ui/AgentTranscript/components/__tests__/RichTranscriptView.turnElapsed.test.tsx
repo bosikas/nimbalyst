@@ -127,8 +127,8 @@ describe('live turn elapsed counter', () => {
         ]}
       />,
     );
-    // The live label carries the narration, so the background runs need their own line.
-    screen.getByText('launched the build', { selector: '.rich-transcript-live-label' });
+    // The live label carries its own status, so the background runs need their own line.
+    screen.getByText('Thinking…', { selector: '.rich-transcript-live-label' });
     expect(screen.getByTestId('live-background-tasks').textContent).toBe('2 running in background: Build the fork, Watch CI');
   });
 });

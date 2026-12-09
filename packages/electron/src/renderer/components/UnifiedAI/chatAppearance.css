@@ -142,6 +142,10 @@
 .transcript-turn-file:not(:has(.transcript-turn-file-added, .transcript-turn-file-removed)) { padding-right: 8px; }
 .transcript-turn-files-more { align-self: center; font-size: 12px; color: var(--nim-text-faint); }
 
+/* The session's checkout reads as a small badge at the top of the reading column. */
+.session-transcript .session-checkout-status { width: min(calc(100% - 64px), var(--chat-reading-width)); margin: 8px auto 0; padding: 0; }
+.session-transcript .session-checkout-status > span:first-child { padding: 1px 9px; border: 1px solid var(--nim-border); border-radius: 999px; font: 11px/18px var(--nim-font-mono, ui-monospace, monospace); color: var(--nim-text-faint); }
+
 /* Running turn: one status line that replaces itself, plus a log that never grows. */
 .rich-transcript-live { border: 1px solid var(--nim-border); border-radius: 11px; background: color-mix(in srgb, var(--nim-bg-secondary) 70%, transparent); overflow: hidden; }
 .rich-transcript-live[data-state="error"] { border-color: color-mix(in srgb, var(--nim-error) 40%, var(--nim-border)); }
