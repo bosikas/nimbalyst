@@ -71,6 +71,10 @@
 .session-history .session-list-item-right { grid-column: 4; grid-row: 1; margin-top: 10px; }
 .session-history .session-list-item-title { font-size: 15px; line-height: 20px; }
 .session-history .session-list-item.compact { --session-row-height: 32px; }
+/* Rows breathe a little more, and sessions quiet for an hour step back until hovered. */
+.session-history .session-list-item:not(.compact) { margin-bottom: 4px; }
+.session-history .session-list-item:has(.session-work-caption):not(.compact) .session-list-item-content { padding-bottom: 10px; }
+.session-history .session-list-item.idle:not(:hover):not(:focus-visible) { opacity: 0.5; }
 .session-history .session-list-item.compact .session-list-item-title { font-size: 13.5px; line-height: 18px; }
 .session-history .session-list-item.compact .session-list-item-headline { height: 100%; padding-top: 0; }
 .session-history .session-list-item.compact .session-list-item-icon,

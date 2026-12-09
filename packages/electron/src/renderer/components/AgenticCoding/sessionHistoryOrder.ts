@@ -1,6 +1,13 @@
 /** Order callbacks capture only their ordering data, never a component render. */
 type OrderableSession = { id: string; createdAt: number; updatedAt: number; lastPromptAt?: number };
 
+/** A session fades in the list after an hour without activity, unless it is working or waiting for you. */
+export const SESSION_IDLE_AFTER_MS = 60 * 60 * 1000;
+export function isSessionIdle(lastActivityAt: number, now: number, state: { working: boolean; needsYou: boolean; open: boolean }): boolean {
+  if (state.working || state.needsYou || state.open || !lastActivityAt) return false;
+  return now - lastActivityAt >= SESSION_IDLE_AFTER_MS;
+}
+
 export function getLiveSessionOrderTimestamp(
   session: OrderableSession,
   options: {

@@ -11,6 +11,7 @@ import { WorktreeIcon } from '../common/WorktreeIcon';
 import { ProviderIcon } from '@nimbalyst/runtime/ui/icons/ProviderIcons';
 import { getRelativeTimeString } from '../../utils/dateFormatting';
 import { sessionOrChildProcessingAtom, sessionUnreadAtom, sessionPendingPromptAtom, sessionHasPendingInteractivePromptAtom, sessionShareAtom, sessionWakeupAtom, sessionLastActivityAtom } from '../../store';
+import { isSessionIdle } from './sessionHistoryOrder';
 import { sessionRegistryAtom, pendingSessionRenameAtom, createWorkstreamAtom } from '../../store/atoms/sessions';
 import { SessionWorkCaption, SessionWorkSummaryDetails, SessionWorkAttentionIndicator } from './SessionWorkCaption';
 import { SessionContextMenu } from './SessionContextMenu';
@@ -373,6 +374,10 @@ export const SessionListItem = memo<SessionListItemProps>(function SessionListIt
     }),
   }), [timestamp, relativeTimeTick]);
 
+  const working = useAtomValue(sessionOrChildProcessingAtom(id));
+  // relativeTimeTick re-renders the row each minute, so a quiet session dims on time.
+  const isIdle = isSessionIdle(effectiveUpdatedAt || createdAt, Date.now(), { working, needsYou: isAwaitingInput, open: isActive });
+
   // Extract model ID from provider:model format
   const displayModel = model?.includes(':') ? model.split(':')[1] : model;
 
@@ -396,6 +401,7 @@ export const SessionListItem = memo<SessionListItemProps>(function SessionListIt
       className={`session-list-item ${isChild ? 'is-child' : ''} ${isAwm ? 'is-awm' : ''} context-${appearance.childContext} relative flex ${compact || isAwm ? 'compact items-center py-0.5' : 'items-start py-1'} gap-2.5 pr-3 pl-7 cursor-pointer rounded mr-2 transition-[background-color,opacity] duration-150 select-none
         focus:outline-2 focus:outline-[var(--nim-border-focus)] focus:-outline-offset-2
         ${isActive ? 'active' : ''}
+        ${isIdle ? 'idle' : ''}
         ${isLoaded ? 'loaded' : ''}
         ${isArchived ? 'archived opacity-60 hover:opacity-80' : ''}
         ${isSelected ? 'selected' : ''}

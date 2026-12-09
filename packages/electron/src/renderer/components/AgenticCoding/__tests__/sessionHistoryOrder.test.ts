@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { createCommittedRankBuilder, createSessionOrder, getLiveSessionOrderTimestamp } from '../sessionHistoryOrder';
+import { createCommittedRankBuilder, createSessionOrder, getLiveSessionOrderTimestamp, isSessionIdle, SESSION_IDLE_AFTER_MS } from '../sessionHistoryOrder';
 import { createStore } from 'jotai';
 import { createTodayActivityGroupsAtom, createWorkAttentionCountAtom } from '../sessionTodayActivity';
 import { matchesSessionWorkSearch, matchesWorkSummaryFilter, readSessionWorkSummary, type SessionWorkSummary } from '@nimbalyst/runtime/ai/sessionWorkSummary';
@@ -74,6 +74,21 @@ describe('session history ordering', () => {
       turnActivity.set(session.id, 100 + index);
       expect([a, b, c].sort(ordered().compareSessionOrder).map(session => session.id)).toEqual(['c', 'b', 'a']);
     }
+  });
+});
+
+describe('idle sessions', () => {
+  const now = 10 * SESSION_IDLE_AFTER_MS;
+  const quiet = { working: false, needsYou: false, open: false };
+  it('fades a session after an hour without activity', () => {
+    expect(isSessionIdle(now - SESSION_IDLE_AFTER_MS + 60_000, now, quiet)).toBe(false);
+    expect(isSessionIdle(now - SESSION_IDLE_AFTER_MS, now, quiet)).toBe(true);
+  });
+  it('never fades a session that is working, waiting for you or open', () => {
+    const old = now - 5 * SESSION_IDLE_AFTER_MS;
+    expect(isSessionIdle(old, now, { ...quiet, working: true })).toBe(false);
+    expect(isSessionIdle(old, now, { ...quiet, needsYou: true })).toBe(false);
+    expect(isSessionIdle(old, now, { ...quiet, open: true })).toBe(false);
   });
 });
 
