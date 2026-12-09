@@ -10,6 +10,8 @@ import {
   nextTranscriptFollowState,
   parseUnifiedDiffToReplacements,
   shouldAutoScrollTranscript,
+  transcriptItemIndex,
+  visibleTranscriptRows,
   stripMcpPrefix,
   formatSubagentAuditLabel,
   toolCallDiffsToEdits,
@@ -492,6 +494,16 @@ describe('transcript auto-scroll thresholds', () => {
     expect(shouldAutoScrollTranscript(true, true)).toBe(false);
     expect(shouldAutoScrollTranscript(true, false)).toBe(true);
     expect(shouldAutoScrollTranscript(false, false)).toBe(false);
+  });
+});
+
+describe('drawn transcript rows', () => {
+  it('leaves hidden rows out of the list and maps a message to the row that stands for it', () => {
+    const rows = visibleTranscriptRows([{ kind: 'message' }, { kind: 'hidden' }, { kind: 'hidden' }, { kind: 'message' }, { kind: 'hidden' }]);
+    expect(rows).toEqual([0, 3]);
+    // A folded step lands on the answer after it; past the end, the last drawn row.
+    expect([0, 1, 3, 4].map(index => transcriptItemIndex(rows, index))).toEqual([0, 1, 1, 1]);
+    expect(transcriptItemIndex([], 5)).toBe(0);
   });
 });
 

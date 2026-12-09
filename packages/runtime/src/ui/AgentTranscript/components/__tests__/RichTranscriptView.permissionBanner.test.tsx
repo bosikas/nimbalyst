@@ -733,9 +733,11 @@ describe('RichTranscriptView permission review banner', () => {
     fireEvent.click(reviewButton);
 
     await waitFor(() => {
-      expect(vlistState.scrollToIndex).toHaveBeenCalledWith(2, { align: 'center' });
+      // The hidden denial and the folded tool row are not drawn, so the list
+      // holds only the row carrying the permission card, at position 0.
+      expect(vlistState.scrollToIndex).toHaveBeenCalledWith(0, { align: 'center' });
     });
-    expect(vlistState.childCount).toBe(messages.length);
+    expect(vlistState.childCount).toBe(1);
     expect(vlistState.scrollToIndex.mock.calls[0][0]).toBeLessThan(vlistState.childCount);
   });
 });

@@ -31,7 +31,9 @@ export {
 } from './TranscriptToolCard';
 // Per-session VList cache - survives component remounts so returning to a session
 // doesn't re-measure all items from scratch
-const vlistCacheMap = new Map<string, CacheSnapshot>();
+// Sizes are per list position, so a snapshot only fits while the drawn row
+// count is unchanged; new messages or a different fold state re-measure.
+const vlistCacheMap = new Map<string, { cache: CacheSnapshot; rows: number }>();
 
 function summarizeRenderTeammates(
   teammates: Array<{ agentId: string; status: 'running' | 'completed' | 'errored' | 'idle' }> | undefined
@@ -505,6 +507,26 @@ export function shouldAutoScrollTranscript(
  * the viewport are estimated before they are measured, so a long flick upward
  * bounces off a false top several messages into the session.
  */
+/** Message indices of the rows the list draws, ascending. */
+export function visibleTranscriptRows(rowInfos: readonly { kind: string }[]): number[] {
+  const rows: number[] = [];
+  rowInfos.forEach((info, index) => { if (info.kind !== 'hidden') rows.push(index); });
+  return rows;
+}
+
+/**
+ * List position of a message. A hidden message lands on the next drawn row,
+ * which is the answer or card that stands for it; past the end, the last row.
+ */
+export function transcriptItemIndex(visibleRows: readonly number[], messageIndex: number): number {
+  let lo = 0, hi = visibleRows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (visibleRows[mid] < messageIndex) lo = mid + 1; else hi = mid;
+  }
+  return Math.min(lo, Math.max(visibleRows.length - 1, 0));
+}
+
 export function isAtFalseTranscriptTop(scrollOffset: number, firstRowOffset: number): boolean {
   return scrollOffset <= 1 && firstRowOffset < -1;
 }
@@ -573,6 +595,7 @@ export const RichTranscriptView = React.forwardRef<
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const viewRootRef = useRef<HTMLDivElement>(null);
   const vlistRef = useRef<VListHandle>(null);
+  const visibleRowCountRef = useRef(0);
   // Set when a scroll gesture hits a false top (see isAtFalseTranscriptTop);
   // onScrollEnd finishes the trip to the first row once virtua applies its jump.
   const hitFalseTopRef = useRef(false);
@@ -717,7 +740,7 @@ export const RichTranscriptView = React.forwardRef<
   useEffect(() => {
     return () => {
       if (vlistRef.current && sessionId) {
-        vlistCacheMap.set(sessionId, vlistRef.current.cache);
+        vlistCacheMap.set(sessionId, { cache: vlistRef.current.cache, rows: visibleRowCountRef.current });
       }
     };
   }, [sessionId]);
@@ -1152,6 +1175,14 @@ export const RichTranscriptView = React.forwardRef<
     return next;
   }, [messages, settings.showToolCalls, settings.groupToolActivity, settings.foldTurns, expandedTurns, expandedTools, supersededToolIndices, skippedQuestionIds, subagentContext, isWaitingForResponse, restartAfterIndex]);
 
+  // Hidden rows stay out of the list. As empty items each was estimated at the
+  // full itemSize until measured at zero, so a folded session first claimed
+  // tens of thousands of extra pixels and then shrank under the reader while
+  // opening and while scrolling up.
+  const visibleRows = useMemo(() => visibleTranscriptRows(rowInfos), [rowInfos]);
+  visibleRowCountRef.current = visibleRows.length;
+  const toItemIndex = useCallback((messageIndex: number) => transcriptItemIndex(visibleRows, messageIndex), [visibleRows]);
+
   // Expose scroll method via ref
   React.useImperativeHandle(ref, () => ({
     scrollToMessage: (index: number, toolCallId?: string) => {
@@ -1164,7 +1195,7 @@ export const RichTranscriptView = React.forwardRef<
         setActivityReveals(previous => ({ ...previous, [target.owner]: { toolIndex: target.entry.index, sequence: (previous[target.owner]?.sequence ?? 0) + 1 } }));
       }
       const rowIndex = target?.owner ?? index;
-      vlistRef.current.scrollToIndex(rowIndex, { align: toolCallId ? 'start' : 'center' });
+      vlistRef.current.scrollToIndex(toItemIndex(rowIndex), { align: toolCallId ? 'start' : 'center' });
       // Highlight after scroll settles
       setTimeout(() => {
         // A question card can sit deep inside a long tool group; bring the
@@ -1190,7 +1221,7 @@ export const RichTranscriptView = React.forwardRef<
       setAtBottomState(false);
       vlistRef.current?.scrollToIndex(0, { align: 'start' });
     }
-  }), [setAtBottomState, rowInfos, settings.groupToolActivity]);
+  }), [setAtBottomState, rowInfos, settings.groupToolActivity, toItemIndex]);
 
   // Rendered message rows. Each row's outer div carries `data-message-index`
   // and registers its DOM node in `messageRefs` so imperative scroll and
@@ -1205,10 +1236,10 @@ export const RichTranscriptView = React.forwardRef<
   }, [settings.foldTurns, isWaitingForResponse, messages, supersededToolIndices]);
   const liveTurnExpanded = !!liveTurn && expandedTurns.has(liveTurn.key);
 
-  const renderedMessages = messages.map((message, index) => (
+  const renderedMessages = visibleRows.map(index => (
     <TranscriptMessageRow
-      key={getTranscriptMessageKey(sessionId, message, index)}
-      message={message}
+      key={getTranscriptMessageKey(sessionId, messages[index], index)}
+      message={messages[index]}
       index={index}
       info={rowInfos[index]}
       isCollapsed={collapsedMessages.has(index)}
@@ -1241,7 +1272,7 @@ export const RichTranscriptView = React.forwardRef<
           onClose={() => setShowSearchBar(false)}
           onScrollToMessage={(index) => {
             setAtBottomState(false);
-            vlistRef.current?.scrollToIndex(index, { align: 'center' });
+            vlistRef.current?.scrollToIndex(toItemIndex(index), { align: 'center' });
           }}
         />
 
@@ -1315,7 +1346,7 @@ export const RichTranscriptView = React.forwardRef<
                     style={{ height: '100%' }}
                     bufferSize={vlistBufferSize}
                     itemSize={90}
-                    cache={vlistCacheMap.get(sessionId)}
+                    cache={vlistCacheMap.get(sessionId)?.rows === visibleRows.length ? vlistCacheMap.get(sessionId)?.cache : undefined}
                     onScrollEnd={() => {
                       if (!hitFalseTopRef.current) return;
                       hitFalseTopRef.current = false;
@@ -1359,7 +1390,7 @@ export const RichTranscriptView = React.forwardRef<
                           const firstVisibleIdx = vlistRef.current.findItemIndex(offset);
                           const lastVisibleIdx = vlistRef.current.findItemIndex(offset + viewportSize);
                           const anyVisible = pendingPermissionIndices.some(
-                            idx => idx >= firstVisibleIdx && idx <= lastVisibleIdx
+                            idx => toItemIndex(idx) >= firstVisibleIdx && toItemIndex(idx) <= lastVisibleIdx
                           );
                           if (pendingPermissionsVisibleRef.current !== anyVisible) {
                             pendingPermissionsVisibleRef.current = anyVisible;
@@ -1447,7 +1478,7 @@ export const RichTranscriptView = React.forwardRef<
                 onClick={() => {
                   const targetIdx = pendingPermissionIndices[0];
                   setAtBottomState(false);
-                  vlistRef.current?.scrollToIndex(targetIdx, { align: 'center' });
+                  vlistRef.current?.scrollToIndex(toItemIndex(targetIdx), { align: 'center' });
                 }}
                 className="pointer-events-auto flex items-center gap-2 px-4 py-2 bg-[var(--nim-primary)] text-white rounded-full shadow-lg text-sm font-medium cursor-pointer border-none transition-all hover:brightness-110"
               >
