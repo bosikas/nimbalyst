@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the Sessions list sorts by your last message, each row's time shows that message too, so it matches the day group the row sits in.
 - Opening a group of steps in a folded turn lists each command and edit as a plain line instead of a boxed card.
 - Chat polish: tools from connected servers show readable names and what they were asked to do instead of their raw output, session bookkeeping no longer names a group of steps, an opened running turn uses the same step timeline, the live status no longer repeats the agent's newest sentence, the session's checkout shows as a small badge, and the session list hides empty activity counts.
+- A folded turn no longer hides the agent's reply when the agent loads tools or updates its task list after replying.
 - The conversation, composer and session list use a reading font (Inter, then Noto Sans, then the system font), with slightly larger turn lines and session rows.
 - In dark themes the session list sits a shade darker than the conversation, so the two panes read apart.
 - The Sessions list can sort by your last message, so the conversations you are working in stay on top; the AWM list keeps creation order.

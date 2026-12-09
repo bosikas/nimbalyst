@@ -81,7 +81,9 @@ export function isToolActivityError(message: ActivityEntry['message']): boolean 
  * before it stays visible as the answer.
  */
 export function isBookkeepingTool(toolName: string | undefined): boolean {
-  return !!toolName && /(?:^|__)(?:update_session_summary|update_session_meta|(?:workoverview_)?report_work)$/.test(toolName);
+  // ToolSearch only loads tool schemas and the task tools track the agent's own
+  // list; neither does work, so a reply before them is still the answer.
+  return !!toolName && /(?:^|__)(?:update_session_summary|update_session_meta|(?:workoverview_)?report_work|ToolSearch|TodoWrite|Task(?:Create|Update|List|Get))$/.test(toolName);
 }
 
 /** Split at prompts rather than moving a pending decision behind disclosure. */

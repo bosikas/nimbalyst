@@ -248,6 +248,19 @@ describe('folded turns', () => {
     expect([opened[1].foldRole, opened[4].foldRole, opened[6].foldRole]).toEqual(['step', 'answer', 'answer']);
   });
 
+  it('keeps the reply visible when a tool-schema lookup sits between it and the summary call', () => {
+    const messages = [
+      ...finished().slice(0, 4),
+      msg(4, { text: 'Should I also remove the old builds?' }),
+      tool(5, 'ToolSearch'),
+      tool(6, 'mcp__nimbalyst__update_session_summary'),
+      msg(7, { text: 'I have recorded the session summary.' }),
+    ];
+    const infos = fold(messages, false);
+    expect(infos[4]).toMatchObject({ kind: 'message', foldRole: 'answer', isNewGroup: true });
+    expect(infos[4].fold).toMatchObject({ steps: 2 });
+  });
+
   it('lists the files a turn changed, with lines per file, under its answer', () => {
     const messages = [
       ...finished().slice(0, 4),
