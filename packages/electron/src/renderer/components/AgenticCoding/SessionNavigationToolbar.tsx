@@ -18,7 +18,7 @@ interface Props {
   onSearch: (value: string) => void;
   onNew: (policy?: Partial<SessionCreationValues>) => void | Promise<unknown>;
   sort: 'updated' | 'created';
-  onSort: (sort: 'updated' | 'created') => void;
+  onSort?: (sort: 'updated' | 'created') => void;
   archived: boolean;
   onArchive: () => void;
   kanban: boolean;
@@ -69,8 +69,10 @@ export function SessionNavigationToolbar(props: Props) {
       {action(props.kanban ? 'List view' : 'Kanban view', props.onKanban)}
       {action('Show archived', props.onArchive, props.archived)}
       <div className="my-1 border-t border-[var(--nim-border)]" />
-      {action('Last updated first', () => props.onSort('updated'), props.sort === 'updated')}
-      {action('Created first', () => props.onSort('created'), props.sort === 'created')}
+      {props.onSort && <>
+        {action('Last updated first', () => props.onSort?.('updated'), props.sort === 'updated')}
+        {action('Created first', () => props.onSort?.('created'), props.sort === 'created')}
+      </>}
       {action('Compact rows', props.onCompact, props.compact)}
       {action('Show context usage', props.onContext, props.context)}
       {action('Show Next / To review', () => { void Promise.resolve(saveAppearance({ ...appearance, showRemaining: !appearance.showRemaining })).catch(error => errorNotificationService.showError(error, 'Could not save session list preferences.')); }, appearance.showRemaining)}

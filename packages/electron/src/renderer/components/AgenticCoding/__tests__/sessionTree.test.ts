@@ -7,6 +7,7 @@ import {
   rendersAsSessionTree,
   sessionMoveError,
   sessionTreeRootId,
+  sessionListScope,
   sessionFamilyWorktreeId,
   titleSearchReveal,
   titleSearchMatcher,
@@ -23,6 +24,18 @@ const row = (
   parentSessionId: string | null = null,
   extra: Partial<TreeSession> = {}
 ): TreeSession => ({ id, parentSessionId, createdAt: 1, ...extra });
+
+describe('session list scopes', () => {
+  it('keeps AWM children with their workstream and recognizes standalone owned sessions', () => {
+    const legacy = row('legacy', null, { sessionType: 'workstream', title: 'AWM AIF-1037' });
+    const child = row('child', legacy.id, { worktreeId: 'separate-checkout' });
+    const owned = row('owned', null, { ownerExtensionId: 'com.marius.awm' });
+    const regular = row('regular', null, { title: 'AWM runtime investigation' });
+    const registry = new Map([legacy, child, owned, regular].map(session => [session.id, session]));
+    expect([legacy, child, owned, regular].map(session => sessionListScope(session, registry)))
+      .toEqual(['awm', 'awm', 'awm', 'sessions']);
+  });
+});
 describe('session tree projection', () => {
   const reveal = (rows: TreeSession[], match: (s: TreeSession) => boolean) => {
     const { rootIds, expandIds } = titleSearchReveal(new Map(rows.map(r => [r.id, r])), match);

@@ -10,6 +10,7 @@ import {
   selectedWorkstreamAtom,
   type SessionMeta,
 } from '../../store/atoms/sessions';
+import { sortOrderAtom } from '../../store/atoms/agentMode';
 import { workspaceSessionTurnActivityAtom } from '../../store/atoms/sessionActivity';
 import { workstreamStateAtom } from '../../store/atoms/workstreamState';
 import { worktreeRecordAtom } from '../../store/atoms/worktrees';
@@ -22,6 +23,7 @@ export interface SessionTreeProps {
   worktreeLabel?: string;
   onWorktreeMenu?: (event: React.MouseEvent) => void;
   revealMatches?: boolean;
+  sortBy?: 'updated' | 'created';
   sessions: SessionMeta[];
   root?: SessionMeta;
   activeSessionId: string | null;
@@ -73,11 +75,14 @@ export function useVisibleSessionTreeRows(
   activeSessionId: string | null,
   projectPath: string,
   revealMatches = false,
+  orderOverride?: 'created' | 'updated',
 ): Map<string, VisibleSessionTreeRow[]> {
   const registry = useAtomValue(sessionRegistryAtom);
   const appearance = useAtomValue(settingAtom('ui.sessionListAppearance'));
   const store = useStore();
   const activity = useAtomValue(workspaceSessionTurnActivityAtom(projectPath));
+  const sortOrder = useAtomValue(sortOrderAtom);
+  const order = orderOverride ?? sortOrder;
   const forests = useMemo(
     () =>
       trees.map(({ key, rows }) => ({
@@ -86,10 +91,11 @@ export function useVisibleSessionTreeRows(
           rows.map((row) => {
             const current = registry.get(row.id) ?? row;
             return { ...current, updatedAt: Math.max(current.updatedAt, activity.get(row.id) ?? 0) };
-          })
+          }),
+          order,
         ),
       })),
-    [trees, registry, activity]
+    [trees, registry, activity, order]
   );
   // The atom must keep its identity across renders: useAtomValue re-subscribes and
   // re-renders on every new atom, so keying on object identity loops. Key on the
@@ -145,16 +151,20 @@ export function useVisibleSessionTreeRows(
         const awmTree = isAwmSession(root.session);
         const visit = (node: SessionTreeNode<SessionMeta>, pinSession?: SessionMeta) => {
           const awmNode = awmTree || isAwmSession(node.session);
+          const stable = awmNode || order === 'created';
           rows.push({ node, baseDepth: header.depth, pinSession, ...(awmNode && { isAwm: true }) });
           const active = node.children.filter(child => child.ids.some(id => live.has(id)));
           const older = node.children.filter(child => !child.ids.some(id => live.has(id)));
           const full = revealMatches || (searchOverrides.get(node.session.id) ?? expanded.has(node.session.id));
+          const previewCount = awmNode ? 0 : appearance.olderChildren;
           const shown = full
             ? node.children
-            : awmNode
-              ? node.children.filter(child => Boolean(activeSessionId) && child.ids.includes(activeSessionId!))
-              : [...active, ...older.slice(0, appearance.olderChildren)];
-          const ordered = appearance.activeChildrenFirst ? [...active.filter(child => shown.includes(child)), ...older.filter(child => shown.includes(child))] : node.children.filter(child => shown.includes(child));
+            : stable
+              ? node.children.filter((child, index) => index < previewCount || child.ids.some(id => id === activeSessionId))
+              : [...active, ...older.slice(0, previewCount)];
+          const ordered = !stable && appearance.activeChildrenFirst
+            ? [...active.filter(child => shown.includes(child)), ...older.filter(child => shown.includes(child))]
+            : node.children.filter(child => shown.includes(child));
           ordered.forEach(child => visit(child));
         };
         visit(header, root.session);
@@ -162,7 +172,7 @@ export function useVisibleSessionTreeRows(
       result.set(forest.key, rows);
     }
     return result;
-  }, [forests, expandedKey, revealMatches, searchOverrides, liveKey, activeSessionId, appearance.activeChildrenFirst, appearance.olderChildren]);
+  }, [forests, expandedKey, revealMatches, searchOverrides, liveKey, activeSessionId, appearance.activeChildrenFirst, appearance.olderChildren, order]);
 }
 
 /** Non-virtual tree, used inside worktree groups. */
@@ -172,7 +182,7 @@ export function SessionTree(props: SessionTreeProps) {
     () => [{ key: 'tree', rows: props.root ? [props.root, ...props.sessions] : props.sessions }],
     [props.root, props.sessions]
   );
-  const rows = useVisibleSessionTreeRows(trees, props.activeSessionId, projectPath, props.revealMatches).get('tree') ?? [];
+  const rows = useVisibleSessionTreeRows(trees, props.activeSessionId, projectPath, props.revealMatches, props.sortBy).get('tree') ?? [];
   return (
     <div className="session-tree" role="tree" aria-label="Session tree">
       {rows.map((row) => (

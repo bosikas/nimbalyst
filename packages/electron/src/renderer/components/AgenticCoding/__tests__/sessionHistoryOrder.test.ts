@@ -46,6 +46,23 @@ describe('session history ordering', () => {
     const fresh = createCommittedRankBuilder(registry, new Map());
     expect([...fresh(new Map()).keys()]).toEqual(['b', 'c', 'a']);
   });
+
+  it('keeps three sessions in creation order as their turns are recorded', () => {
+    const c = { id: 'c', createdAt: 21, updatedAt: 25 };
+    const turnActivity = new Map<string, number>();
+    const ordered = () => createSessionOrder({
+      sortBy: 'created',
+      mode: 'agent',
+      workspaceTurnActivity: turnActivity,
+      useThrottledTurnOrdering: false,
+      displayOrderTimestampMap: new Map(),
+      displayOrderRankMap: new Map(),
+    });
+    for (const [index, session] of [c, a, b].entries()) {
+      turnActivity.set(session.id, 100 + index);
+      expect([a, b, c].sort(ordered().compareSessionOrder).map(session => session.id)).toEqual(['c', 'b', 'a']);
+    }
+  });
 });
 
 describe('Today live activity sections', () => {

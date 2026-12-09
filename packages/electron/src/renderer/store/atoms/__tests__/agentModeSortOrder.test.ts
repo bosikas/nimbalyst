@@ -2,9 +2,6 @@
 import { describe, it, expect } from 'vitest';
 import { mergeWithDefaults } from '../agentMode';
 
-// Escape hatch for #924: a persisted sortOrder that the panel can't render must
-// not brick the workspace on every launch. mergeWithDefaults is the single load
-// path, so it coerces anything other than the two known values to 'updated'.
 describe('mergeWithDefaults - sessionHistoryLayout.sortOrder (#924)', () => {
   it('opens Today and resets older date groups collapsed while retaining explicit tree and pinned choices', () => {
     const merged = mergeWithDefaults({ sessionHistoryLayout: { collapsedGroups: ['Today', 'Pinned', 'worktree:fixture'] } as never });
@@ -18,23 +15,30 @@ describe('mergeWithDefaults - sessionHistoryLayout.sortOrder (#924)', () => {
     expect(merged.sessionHistoryLayout.sortOrder).toBe('created');
   });
 
-  it('preserves a valid "updated" sortOrder', () => {
+  it('migrates the former activity default to creation order', () => {
     const merged = mergeWithDefaults({
       sessionHistoryLayout: { sortOrder: 'updated' } as never,
     });
-    expect(merged.sessionHistoryLayout.sortOrder).toBe('updated');
+    expect(merged.sessionHistoryLayout.sortOrder).toBe('created');
   });
 
-  it('coerces an unknown/garbage persisted sortOrder to "updated"', () => {
+  it('preserves an explicit activity sort choice', () => {
+    const merged = mergeWithDefaults({
+      sessionHistoryLayout: { sortOrder: 'activity' } as never,
+    });
+    expect(merged.sessionHistoryLayout.sortOrder).toBe('activity');
+  });
+
+  it('coerces an unknown persisted sortOrder to creation order', () => {
     const merged = mergeWithDefaults({
       sessionHistoryLayout: { sortOrder: 'garbage' } as never,
     });
-    expect(merged.sessionHistoryLayout.sortOrder).toBe('updated');
+    expect(merged.sessionHistoryLayout.sortOrder).toBe('created');
   });
 
-  it('defaults to "updated" when sortOrder is missing', () => {
+  it('defaults to creation order when sortOrder is missing', () => {
     const merged = mergeWithDefaults({ sessionHistoryLayout: {} as never });
-    expect(merged.sessionHistoryLayout.sortOrder).toBe('updated');
+    expect(merged.sessionHistoryLayout.sortOrder).toBe('created');
   });
 });
 

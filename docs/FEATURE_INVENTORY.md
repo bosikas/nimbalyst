@@ -139,6 +139,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 ## Agent Mode
 
 - Full-screen AI session interface
+- The session sidebar opens in creation order and updates live status in place. A dedicated AWM view keeps workflow workstreams and their child sessions together. The regular Sessions view can also be sorted by last update.
 - Agent navigation badge with a grouped list of sessions awaiting input, running, or unread
 - Plan mode toggle (Shift+Tab)
 - Suggested next prompt for Claude Code sessions (on by default, toggle under Agent Features): shown in the empty input after a turn you started, Tab fills it in; skipped for turns started by agents or automations

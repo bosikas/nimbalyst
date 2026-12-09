@@ -38,7 +38,7 @@ export interface SessionHistoryLayout {
   collapsed: boolean;
   preCollapseWidth?: number;
   collapsedGroups: string[];
-  sortOrder: 'updated' | 'created';
+  sortOrder: 'activity' | 'created';
   viewMode: 'list' | 'kanban';
   /** One line per session row instead of title plus a metadata line. */
   compactRows: boolean;
@@ -87,7 +87,7 @@ const DEFAULT_SESSION_HISTORY_LAYOUT: SessionHistoryLayout = {
   collapsed: false,
   preCollapseWidth: undefined,
   collapsedGroups: ['Yesterday', 'This Week', 'Last Week', 'This Month', 'Last Month', 'Older'],
-  sortOrder: 'updated',
+  sortOrder: 'created',
   viewMode: 'list',
   compactRows: false,
   showContextUsage: false,
@@ -119,10 +119,9 @@ export function mergeWithDefaults(persisted: Partial<AgentModeLayout> | undefine
     ])],
     // The retired 'card' view mode coerces to 'list' on load.
     viewMode: persisted?.sessionHistoryLayout?.viewMode === 'kanban' ? 'kanban' : 'list',
-    // Escape hatch (#924): a persisted sortOrder that crashes the panel would
-    // otherwise brick the workspace on every launch with no in-app recovery.
-    // Coerce any value other than the two known ones back to 'updated'.
-    sortOrder: persisted?.sessionHistoryLayout?.sortOrder === 'created' ? 'created' : 'updated',
+    // Older layouts stored 'updated' as the default. Only a new explicit
+    // choice of activity order should move rows as sessions run.
+    sortOrder: persisted?.sessionHistoryLayout?.sortOrder === 'activity' ? 'activity' : 'created',
     compactRows: persisted?.sessionHistoryLayout?.compactRows === true,
     showContextUsage: persisted?.sessionHistoryLayout?.showContextUsage === true,
   };
@@ -202,7 +201,7 @@ export const collapsedGroupsAtom = atom(
 
 /** Sort order for sessions */
 export const sortOrderAtom = atom(
-  (get) => get(agentModeLayoutAtom).sessionHistoryLayout.sortOrder
+  (get) => get(agentModeLayoutAtom).sessionHistoryLayout.sortOrder === 'activity' ? 'updated' : 'created'
 );
 
 /** Whether session rows render on a single line */
@@ -455,7 +454,7 @@ export const setCollapsedGroupsAtom = atom(
 export const setSortOrderAtom = atom(
   null,
   (get, set, sortOrder: 'updated' | 'created') => {
-    set(setSessionHistoryLayoutAtom, { sortOrder });
+    set(setSessionHistoryLayoutAtom, { sortOrder: sortOrder === 'updated' ? 'activity' : 'created' });
   }
 );
 

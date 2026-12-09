@@ -158,7 +158,7 @@ export const WorkstreamGroup: React.FC<WorkstreamGroupProps> = ({
   onSelect,
   onMultiSelect,
   sessions,
-  sortBy = 'updated',
+  sortBy,
   activeSessionId,
   onSessionSelect,
   onChildSessionSelect,
@@ -566,7 +566,7 @@ export const WorkstreamGroup: React.FC<WorkstreamGroupProps> = ({
   const hideHeader = type === 'worktree' && appearance.hideRedundantWorktrees && buildSessionTree(sessions).length === 1;
   if (['workstream'].includes(type)) {
     const root = registry.get(id) ?? { id, title, provider: provider || 'claude-code', isPinned: isPinned ?? false, isArchived: isArchived ?? false, childCount: childCount ?? 0, sessionType: 'workstream' as const, workspaceId: projectPath || '', createdAt: 0, updatedAt: 0, messageCount: 0, parentSessionId: null, worktreeId: null, uncommittedCount: 0 };
-    return <SessionTree root={root} sessions={sessions} activeSessionId={activeSessionId} projectPath={projectPath} revealMatches={revealMatches}
+    return <SessionTree root={root} sessions={sessions} activeSessionId={activeSessionId} projectPath={projectPath} revealMatches={revealMatches} sortBy={sortBy}
       onSessionSelect={onSessionSelect} onSessionDelete={onSessionDelete} onSessionArchive={onSessionArchive}
       onSessionUnarchive={onSessionUnarchive} onSessionPinToggle={onSessionPinToggle}
       onSessionRename={onSessionRename} onSessionBranch={onSessionBranch} />;
@@ -729,7 +729,7 @@ export const WorkstreamGroup: React.FC<WorkstreamGroupProps> = ({
       {/* Sessions List */}
       {(isExpanded || hideHeader) && (
         <div className={`workstream-group-sessions ${hideHeader ? 'workstream-group-merged' : 'pt-1 pb-1 pl-4 animate-[workstreamSlideDown_0.2s_ease-out]'}`}>
-          <SessionTree sessions={sessions} activeSessionId={activeSessionId} projectPath={projectPath} revealMatches={revealMatches}
+          <SessionTree sessions={sessions} activeSessionId={activeSessionId} projectPath={projectPath} revealMatches={revealMatches} sortBy={sortBy}
             worktreeLabel={hideHeader ? [displayTitle, worktree?.branch, worktree?.path].filter(Boolean).join(' · ') : undefined}
             onWorktreeMenu={hideHeader ? handleContextMenu : undefined}
             onSessionSelect={onSessionSelect} onSessionDelete={onSessionDelete} onSessionArchive={onSessionArchive}

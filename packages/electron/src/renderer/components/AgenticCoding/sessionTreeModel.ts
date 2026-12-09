@@ -39,7 +39,7 @@ export function treeIndent(depth: number) {
 }
 
 /** Missing parents become visible roots; corrupt cycles are cut without losing rows. */
-export function buildSessionTree<T extends TreeSession>(rows: readonly T[]): SessionTreeNode<T>[] {
+export function buildSessionTree<T extends TreeSession>(rows: readonly T[], order: 'updated' | 'created' = 'updated'): SessionTreeNode<T>[] {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const nodes = new Map<string, SessionTreeNode<T>>();
   const parentIds = new Map<string, string>();
@@ -68,24 +68,24 @@ export function buildSessionTree<T extends TreeSession>(rows: readonly T[]): Ses
     if (parent) parent.children.push(node);
     else roots.push(node);
   }
-  const finish = (node: SessionTreeNode<T>, depth: number) => {
+  const finish = (node: SessionTreeNode<T>, depth: number, stable: boolean) => {
     node.depth = depth;
     for (const child of node.children) {
-      finish(child, depth + 1);
+      finish(child, depth + 1, stable);
       node.activity = Math.max(node.activity, child.activity);
       node.uncommittedCount += child.uncommittedCount;
       node.ids.push(...child.ids);
     }
-    node.children.sort(compareNodes);
+    node.children.sort((a, b) => compareNodes(a, b, stable));
   };
-  roots.forEach((node) => finish(node, 0));
-  return roots.sort(compareNodes);
+  roots.forEach((node) => finish(node, 0, order === 'created' || isAwmSession(node.session)));
+  return roots.sort((a, b) => compareNodes(a, b, order === 'created'));
 }
 
-function compareNodes<T extends TreeSession>(a: SessionTreeNode<T>, b: SessionTreeNode<T>) {
+function compareNodes<T extends TreeSession>(a: SessionTreeNode<T>, b: SessionTreeNode<T>, stable: boolean) {
   return (
     Number(!!b.session.isPinned) - Number(!!a.session.isPinned) ||
-    b.activity - a.activity ||
+    (stable ? b.session.createdAt - a.session.createdAt : b.activity - a.activity) ||
     a.session.id.localeCompare(b.session.id)
   );
 }
@@ -140,14 +140,15 @@ export function mergedTreeHeader<T extends TreeSession>(node: SessionTreeNode<T>
 /** Visible preorder is also the range-selection order; hidden wrappers never participate. */
 export function visibleSessionTreeIds<T extends TreeSession>(
   rows: readonly T[],
-  isExpanded: (node: SessionTreeNode<T>) => boolean
+  isExpanded: (node: SessionTreeNode<T>) => boolean,
+  order: 'updated' | 'created' = 'updated',
 ): string[] {
   const ids: string[] = [];
   const visit = (node: SessionTreeNode<T>) => {
     ids.push(node.session.id);
     if (isExpanded(node)) node.children.forEach(visit);
   };
-  buildSessionTree(rows).forEach((root) => visit(mergedTreeHeader(root)));
+  buildSessionTree(rows, order).forEach((root) => visit(mergedTreeHeader(root)));
   return ids;
 }
 
@@ -177,6 +178,13 @@ export function sessionTreePath(id: string, rows: ReadonlyMap<string, TreeSessio
 export function sessionTreeRootId(id: string, rows: ReadonlyMap<string, TreeSession>): string {
   const path = sessionTreePath(id, rows);
   return path[path.length - 1];
+}
+
+export type SessionListScope = 'sessions' | 'awm';
+
+export function sessionListScope(session: TreeSession, rows: ReadonlyMap<string, TreeSession>): SessionListScope {
+  const root = rows.get(sessionTreeRootId(session.id, rows)) ?? session;
+  return isAwmSession(root) ? 'awm' : 'sessions';
 }
 
 /**

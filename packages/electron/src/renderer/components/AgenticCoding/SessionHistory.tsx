@@ -16,7 +16,7 @@ import { CollapsibleGroup } from './CollapsibleGroup';
 import { WorktreeBaseBranchPicker } from './WorktreeBaseBranchPicker';
 import { SessionListItem } from './SessionListItem';
 import { SessionTreeRow, readTreeExpanded, sessionTreeSearchExpandAtom, useVisibleSessionTreeRows, type VisibleSessionTreeRow } from './SessionTree.tsx';
-import { bulkTreeExpand, isAwmSession, searchExpandEntries, searchExpandKey, titleSearchReveal, visibleSessionTreeIds, sessionTreeRootId, sessionFamilyWorktreeId, rendersAsSessionTree, treeParentIds } from './sessionTreeModel';
+import { bulkTreeExpand, isAwmSession, searchExpandEntries, searchExpandKey, titleSearchReveal, visibleSessionTreeIds, sessionTreeRootId, sessionFamilyWorktreeId, rendersAsSessionTree, treeParentIds, sessionListScope, type SessionListScope } from './sessionTreeModel';
 import { resolveSessionArchiveSelection, sessionArchiveSubtreeIds } from './sessionArchiveSelection';
 import { WorkstreamGroup } from './WorkstreamGroup';
 import { BlitzGroup } from './BlitzGroup';
@@ -213,7 +213,7 @@ function compareUnifiedItems(a: UnifiedListItem, b: UnifiedListItem) {
   if (timestampDiff !== 0) return timestampDiff;
   const rankDiff = a.rank - b.rank;
   if (rankDiff !== 0) return rankDiff;
-  return a.type.localeCompare(b.type);
+  return a.type.localeCompare(b.type) || unifiedItemId(a).localeCompare(unifiedItemId(b));
 }
 
 
@@ -447,14 +447,22 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     return count;
   }, [sessionRegistry, workspacePath, selectedRemoteHost]);
 
+  const [listScope, setListScope] = useState<SessionListScope>('sessions');
+  const hasAwm = useMemo(() => allSessions.some(session => isAwmSession(sessionRegistry.get(session.id) ?? session)), [allSessions, sessionRegistry]);
+  const activeSession = activeSessionId ? sessionRegistry.get(activeSessionId) : undefined;
+  const activeScope = activeSession ? sessionListScope(activeSession, sessionRegistry) : undefined;
+  useEffect(() => {
+    if (activeScope) setListScope(activeScope);
+  }, [activeSessionId, activeScope]);
+
   const [sessions, setSessions] = useState<SessionItem[]>([]); // Filtered sessions to display
   const loading = atomLoading && allSessions.length === 0; // Only show loading on initial load
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [workFilter, setWorkFilter] = useState<WorkSummaryFilter>('all');
   // Use controlled sort order from props if provided, otherwise use internal state
-  const [internalSortOrder, setInternalSortOrder] = useState<'updated' | 'created'>('updated');
-  const sortBy = controlledSortOrder ?? internalSortOrder;
+  const [internalSortOrder, setInternalSortOrder] = useState<'updated' | 'created'>('created');
+  const sortBy = listScope === 'awm' ? 'created' : controlledSortOrder ?? internalSortOrder;
   const setSortBy = onSortOrderChange ?? setInternalSortOrder;
   const newDropdownMenu = useFloatingMenu({ placement: 'bottom-end', offsetPx: 4 });
   const [worktreeBaseBranchPickerOpen, setWorktreeBaseBranchPickerOpen] = useState(false);
@@ -2140,11 +2148,16 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     return { rootOf, membersByRoot };
   }, [sessionRegistry]);
 
+  const scopedSessions = useMemo(
+    () => sessions.filter(session => sessionListScope(session, sessionRegistry) === listScope),
+    [sessions, sessionRegistry, listScope],
+  );
+
   // Keep families together before grouping roots by checkout. A worker's own
   // execution checkout never splits it from its coordinator in the sidebar.
   const worktreeGroupsData = useMemo(() => {
     const groups = new Map<string, { sessions: SessionItem[]; timestamp: number }>();
-    const allowedRoots = new Set(sessions.map(session => session.id));
+    const allowedRoots = new Set(scopedSessions.map(session => session.id));
     for (const session of sessionRegistry.values()) {
       if (!allowedRoots.has(sessionTreeIndex.rootOf.get(session.id) ?? session.id)) continue;
       if (!showArchived && session.isArchived) continue;
@@ -2168,7 +2181,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
 
     return groups;
-  }, [sessions, sortBy, sessionRegistry, sessionTreeIndex, showArchived, getDisplayedOrderTimestamp]);
+  }, [scopedSessions, sortBy, sessionRegistry, sessionTreeIndex, showArchived, getDisplayedOrderTimestamp]);
 
   // Get all worktree IDs for batch fetching
   const sortedWorktreeIds = useMemo(() => {
@@ -2181,7 +2194,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     const items: UnifiedListItem[] = [];
     const pinnedItems: UnifiedListItem[] = [];
     // Add regular sessions and workstreams (those without worktreeId)
-    for (const session of sessions) {
+    for (const session of scopedSessions) {
       // Skip blitz sessions - they're rendered via BlitzGroup, not as individual items
       if (session.sessionType === 'blitz') continue;
 
@@ -2229,7 +2242,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
 
     // Exclude worktrees that belong to Super Loops - those are rendered via SuperLoopGroup
-    const superLoopWorktreeIds = new Set(superLoops.map(loop => loop.worktreeId));
+    const superLoopWorktreeIds = new Set(listScope === 'sessions' ? superLoops.map(loop => loop.worktreeId) : []);
 
     // Group blitz worktrees by blitz parent session ID, keep standalone worktrees separate
     const blitzWorktrees = new Map<string, { worktreeId: string; sessions: SessionItem[] }[]>();
@@ -2256,7 +2269,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
 
     // Also pick up blitz children that have no worktreeId (e.g., analysis sessions)
-    for (const session of sessions) {
+    for (const session of scopedSessions) {
       if (session.sessionType === 'blitz') continue; // Skip blitz parent
       if ((sessionRegistry.get(session.id) ?? session).worktreeId) continue; // Already handled via worktreeGroupsData
       if (!session.parentSessionId) continue;
@@ -2343,7 +2356,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
 
     // Add Super Loops as grouped items
-    for (const loop of superLoops) {
+    for (const loop of listScope === 'sessions' ? superLoops : []) {
       const timestamp = timestampField === 'updatedAt' ? loop.updatedAt : loop.createdAt;
       const loopSessions = worktreeGroupsData.get(loop.worktreeId)?.sessions ?? [];
       const rank = loopSessions.length > 0
@@ -2400,7 +2413,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
 
     return result as Record<TimeGroupKey | 'Pinned' | 'Meta Agent', UnifiedListItem[]>;
-  }, [sessions, sessionRegistry, worktreeGroupsData, sortBy, worktreeCache, workstreamChildrenCache, sessionTreeIndex, blitzCache, superLoops, showArchived, isMetaAgentEnabled, getDisplayedOrderRank, getDisplayedOrderTimestamp, compareSessionOrder, compareUnifiedItems]);
+  }, [scopedSessions, listScope, sessionRegistry, worktreeGroupsData, sortBy, worktreeCache, workstreamChildrenCache, sessionTreeIndex, blitzCache, superLoops, showArchived, isMetaAgentEnabled, getDisplayedOrderRank, getDisplayedOrderTimestamp, compareSessionOrder, compareUnifiedItems]);
 
   const groupKeys = useMemo(
     () => Object.keys(groupedItems) as (TimeGroupKey | 'Pinned' | 'Meta Agent')[],
@@ -2425,7 +2438,6 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   // Workstream trees are flattened to one Virtuoso item per visible row.
   type FlatVirtuosoItem =
     | { kind: 'group-header'; key: string; groupKey: string; itemCount: number; isExpanded: boolean }
-    | { kind: 'activity-header'; key: string; title: string; itemCount: number }
     | { kind: 'item'; key: string; groupKey: string; item: UnifiedListItem }
     | { kind: 'tree-row'; key: string; groupKey: string; row: VisibleSessionTreeRow };
 
@@ -2441,7 +2453,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
     return trees;
   }, [groupKeys, groupedItems, collapsedGroups, sessionRegistry, revealMatches]);
-  const workstreamTreeRows = useVisibleSessionTreeRows(workstreamTrees, activeSessionId, workspacePath, revealTreeMatches);
+  const workstreamTreeRows = useVisibleSessionTreeRows(workstreamTrees, activeSessionId, workspacePath, revealTreeMatches, sortBy);
 
   // Every parent with children in the list, expanded or not, for Collapse all / Expand all.
   const allTreeParentIds = useMemo(() => {
@@ -2472,24 +2484,19 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
       const isExpanded = revealMatches || !collapsedGroups.includes(groupKey);
       flat.push({ kind: 'group-header', key: `group:${groupKey}`, groupKey, itemCount: items.length, isExpanded });
       if (isExpanded) {
-        const sections = groupKey === 'Today' ? Object.entries(todayActivityGroups) : [['', items] as const];
-        for (const [activity, sectionItems] of sections) {
-          if (!sectionItems.length) continue;
-          if (activity) flat.push({ kind: 'activity-header', key: `activity:${activity}`, title: activity, itemCount: sectionItems.length });
-          for (const item of sectionItems) {
-            if (item.type === 'workstream') {
-              for (const row of workstreamTreeRows.get(item.session.id) ?? []) {
-                flat.push({ kind: 'tree-row', key: `tree:${row.node.session.id}`, groupKey, row });
-              }
-              continue;
+        for (const item of items) {
+          if (item.type === 'workstream') {
+            for (const row of workstreamTreeRows.get(item.session.id) ?? []) {
+              flat.push({ kind: 'tree-row', key: `tree:${row.node.session.id}`, groupKey, row });
             }
-            flat.push({ kind: 'item', key: `${item.type}:${unifiedItemId(item)}`, groupKey, item });
+            continue;
           }
+          flat.push({ kind: 'item', key: `${item.type}:${unifiedItemId(item)}`, groupKey, item });
         }
       }
     }
     return flat;
-  }, [groupKeys, groupedItems, collapsedGroups, workstreamTreeRows, revealMatches, todayActivityGroups]);
+  }, [groupKeys, groupedItems, collapsedGroups, workstreamTreeRows, revealMatches]);
 
   // Keep visual order ref in sync with the flattened list for shift-click range selection.
   // Must include ALL visible session IDs in exact visual order -- including sessions nested
@@ -2497,7 +2504,8 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   visualOrderRef.current = () => {
     const ids: string[] = [];
     const treeOrder = (rows: SessionItem[]) => visibleSessionTreeIds(rows.map(row => ({...row, updatedAt: Math.max(row.updatedAt, workspaceTurnActivity.get(row.id) ?? 0)})), node =>
-      revealTreeMatches || readTreeExpanded(store.get, node.session.id)
+      revealTreeMatches || readTreeExpanded(store.get, node.session.id),
+      sortBy,
     );
     for (const entry of flatVirtuosoItems) {
       if (entry.kind === 'tree-row') {
@@ -2760,7 +2768,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     workspacePath={workspacePath} search={searchQuery} onSearch={setSearchQuery} onNew={onNewSession}
     newSessionProvider={resolveProviderFromModel(defaultAgentModel)}
     workFilter={workFilter} onWorkFilter={setWorkFilter} areas={summaryAreas}
-    sort={sortBy} onSort={setSortBy} archived={showArchived} onArchive={toggleShowArchived}
+    sort={sortBy} onSort={listScope === 'sessions' ? setSortBy : undefined} archived={showArchived} onArchive={toggleShowArchived}
     kanban={viewMode === 'kanban'} onKanban={() => {
       const newMode = viewMode === 'kanban' ? 'list' : 'kanban';
       posthog?.capture('session_view_mode_switched', { fromMode: viewMode, toMode: newMode });
@@ -2827,7 +2835,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     />
   );
 
-  if (sessions.length === 0 && !hasSearchQuery && !hasTagFilter && !hasPhaseFilter) {
+  if (sessions.length === 0 && !hasAwm && listScope === 'sessions' && !hasSearchQuery && !hasTagFilter && !hasPhaseFilter) {
     // No sessions at all - show simple empty state without search.
     // When a search or tag filter is active we fall through to the main render so
     // the search input and tag chips stay mounted -- otherwise the user can't
@@ -3107,6 +3115,27 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
           );
         })}
       </div>
+      {(hasAwm || listScope === 'awm') && (
+        <div className="session-history-scopes flex shrink-0 gap-1 border-b border-[var(--nim-border)] px-3 py-1.5" role="group" aria-label="Session lists">
+          {(['sessions', 'awm'] as const).map(scope => (
+            <button
+              key={scope}
+              type="button"
+              aria-pressed={listScope === scope}
+              className="session-history-scope rounded px-2 py-1 text-xs text-[var(--nim-text-muted)] hover:bg-[var(--nim-bg-hover)] aria-pressed:bg-[var(--nim-bg-selected)] aria-pressed:text-[var(--nim-text)]"
+              onClick={() => {
+                if (scope === listScope) return;
+                clearSelection();
+                scrollPositionRef.current = 0;
+                if (scrollContainerEl) scrollContainerEl.scrollTop = 0;
+                setListScope(scope);
+              }}
+            >
+              {scope === 'awm' ? 'AWM' : 'Sessions'}
+            </button>
+          ))}
+        </div>
+      )}
       {(selectedSessionIds.size > 0 || selectedGroupIds.size > 0) && (
         <div className="session-history-bulk-actions flex items-center justify-between px-3 py-2 bg-[var(--nim-bg-selected)] border-b border-[var(--nim-border)] gap-2">
           <span className="session-history-bulk-count text-xs font-medium text-[var(--nim-text)]">{selectedSessionIds.size + selectedGroupIds.size} selected</span>
@@ -3164,6 +3193,10 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
               </button>
             </p>
           </div>
+        ) : groupKeys.length === 0 ? (
+          <p className="session-history-empty p-4 text-center text-xs text-[var(--nim-text-faint)]">
+            {listScope === 'awm' ? 'No AWM sessions' : 'No sessions'}
+          </p>
         ) : (
           /* Virtualized list view - flat Virtuoso list with group headers as items */
           flatVirtuosoItems.length > 0 && scrollContainerEl ? (
@@ -3214,12 +3247,15 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
                         <span className="collapsible-group-title flex-1 overflow-hidden text-ellipsis whitespace-nowrap uppercase tracking-wide">{entry.groupKey}</span>
                         <span className="collapsible-group-count shrink-0 text-[0.625rem] text-nim-faint font-normal">{entry.itemCount}</span>
                       </button>
+                      {entry.groupKey === 'Today' && entry.isExpanded && (
+                        <div className="session-history-activity-summary" role="group" aria-label="Today’s session activity">
+                          {Object.entries(todayActivityGroups).map(([title, items]) => (
+                            <SessionActivityHeader key={title} title={title} count={items.length} />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
-                }
-
-                if (entry.kind === 'activity-header') {
-                  return <SessionActivityHeader title={entry.title} count={entry.itemCount} />;
                 }
 
                 // Render the appropriate item type

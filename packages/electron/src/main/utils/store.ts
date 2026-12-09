@@ -507,7 +507,7 @@ export interface SessionHistoryLayout {
   width: number;
   collapsed: boolean;
   collapsedGroups: string[];
-  sortOrder?: 'updated' | 'created';
+  sortOrder?: 'updated' | 'created' | 'activity';
   compactRows?: boolean;
 }
 

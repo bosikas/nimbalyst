@@ -45,11 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mistral Vibe uses the same context inspector layout as Codex, with request measurements and retained startup records in desktop and browser sessions.
 - Session completion notices show the final response preview and a changed-file count, with individual paths available on demand.
 - Local macOS builds offer a repeatable build-and-install command with artifact reuse, timing reports, lower process priority and a smaller heap allowance while retaining native package checks and a recoverable previous app
-- The session sidebar uses a compact toolbar, activity sections and quieter details, with separate chat navigation and child expansion and fewer redundant worktree headings
+- The session sidebar uses a compact toolbar, live activity counts and quieter details, with separate chat navigation and child expansion and fewer redundant worktree headings
 - Work Overview links can open a session at the exact question, reply or cited decision.
 
 ### Fixed
 <!-- Bug fixes go here -->
+- Session sidebar rows stay in creation order as activity changes, and workflow sessions have a dedicated AWM view.
 - Folders excluded through `.git/info/exclude`, a global git excludes file, or a nested checkout's own ignore rules are no longer watched, and a burst of file changes no longer makes the watcher re-scan the whole project.
 - Coordinator sessions load their MCP tools on demand instead of sending every tool schema with each request.
 - A new message in a running session no longer makes the desktop re-send that session's whole transcript to every window.

@@ -560,6 +560,9 @@
 .session-history .session-navigation-search > input { height: 32px; padding-left: 10px; border: 1px solid var(--nim-border); border-radius: 8px; background: transparent; font-size: 12px; }
 .session-history .session-navigation-toolbar .session-history-search-input:focus { border-color: var(--nim-border-focus); }
 .session-history .session-activity-header { padding: 10px 12px 4px; line-height: 1.5; }
+.session-history-activity-summary { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 0 12px 4px; }
+.session-history-activity-summary .session-activity-header { padding: 0; gap: 4px; }
+.session-history-activity-summary .session-activity-count { min-width: 3ch; font-variant-numeric: tabular-nums; }
 .session-history .session-activity-label > .material-symbols-outlined { font-size: 12px; }
 .session-history .session-activity-count { font-size: 11px; }
 .session-history .session-tree-ancestor-active > .session-list-item { box-shadow: none; }

@@ -103,13 +103,14 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
 });
-function tree() {
+function tree(sortBy?: 'updated' | 'created') {
   return render(
     <Provider store={store}>
       <SessionTree
         root={rows[0]}
         sessions={rows.slice(1, 3)}
         activeSessionId={null}
+        sortBy={sortBy}
         onSessionSelect={vi.fn()}
       />
     </Provider>
@@ -120,7 +121,7 @@ describe('tree interactions', () => {
     vi.useFakeTimers();
     store.set(sessionUnreadAtom('leaf'), true);
     store.set(sessionProcessingAtom('leaf'), true);
-    tree();
+    tree('updated');
     expect(screen.queryByRole('button', { name: /^Show \d+ older/ })).toBeNull();
     screen.getByText('leaf');
     act(() => store.set(sessionProcessingAtom('leaf'), false));
@@ -134,6 +135,33 @@ describe('tree interactions', () => {
     screen.getByText('leaf');
     act(() => vi.advanceTimersByTime(1));
     expect(screen.queryByText('leaf')).toBeNull();
+  });
+
+  it('keeps regular sidebar rows in creation order as three sessions start and finish', () => {
+    const sessions = [
+      row('first', null, { createdAt: 1 }),
+      row('second', null, { createdAt: 2 }),
+      row('third', null, { createdAt: 3 }),
+    ];
+    const trees = [{ key: 'sidebar', rows: sessions }];
+    const { result } = renderHook(() => useVisibleSessionTreeRows(trees, null, '/project'), {
+      wrapper: ({ children }) => <Provider store={store}>{children}</Provider>,
+    });
+    const visibleIds = () => result.current.get('sidebar')?.map(({ node }) => node.session.id);
+    expect(visibleIds()).toEqual(['third', 'second', 'first']);
+    for (const [index, session] of sessions.entries()) {
+      act(() => {
+        store.set(sessionProcessingAtom(session.id), true);
+        const registry = new Map(store.get(sessionRegistryAtom));
+        registry.set(session.id, { ...session, updatedAt: 100 + index });
+        store.set(sessionRegistryAtom, registry);
+      });
+      expect(visibleIds()).toEqual(['third', 'second', 'first']);
+    }
+    for (const session of sessions) {
+      act(() => store.set(sessionProcessingAtom(session.id), false));
+      expect(visibleIds()).toEqual(['third', 'second', 'first']);
+    }
   });
 
   it('opens the ancestors of a title match during search without saving it, and its chevron still collapses', () => {
@@ -337,7 +365,7 @@ describe('tree interactions', () => {
     const visible = () => result.current.get('root')!.map((r) => [r.node.session.id, r.node.depth - r.baseDepth]);
     expect(visible()).toEqual([['root', 0]]);
     act(() => store.set(sessionProcessingAtom('leaf'), true));
-    expect(visible()).toEqual([['root', 0], ['middle', 1], ['leaf', 2]]);
+    expect(visible()).toEqual([['root', 0]]);
     act(() => store.set(sessionProcessingAtom('leaf'), false));
     act(() => {
       store.set(workstreamStateAtom('root'), { treeExpanded: true });
@@ -386,7 +414,7 @@ describe('tree interactions', () => {
     expect(store.get(sessionRegistryAtom).get('child')?.isPinned).toBe(!isPinned);
   });
 
-  it('keeps older children collapsed on reopen while revealing active descendants', async () => {
+  it('keeps children collapsed across activity changes and when the workspace reopens', async () => {
     act(() => store.set(sessionUnreadAtom('leaf'), true));
     const view = tree();
     expect(screen.queryByText('leaf')).toBeNull();
@@ -396,7 +424,8 @@ describe('tree interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Collapse middle' }));
     expect(screen.queryByText('leaf')).toBeNull();
     act(() => store.set(sessionProcessingAtom('leaf'), true));
-    screen.getByText('leaf');
+    expect(screen.queryByText('leaf')).toBeNull();
+    expect(screen.getAllByLabelText('1 running chats')).toHaveLength(2);
     act(() => store.set(sessionProcessingAtom('leaf'), false));
     expect(screen.queryByText('leaf')).toBeNull();
     view.unmount();
