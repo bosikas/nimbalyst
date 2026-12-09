@@ -1,7 +1,7 @@
 import type { TranscriptViewMessage } from '../../../ai/server/types';
 import { isInteractiveWidgetTool } from '../../../ai/server/interactivePromptTools';
 import { isToolLikeMessage } from './messageTypeHelpers';
-import { describeToolActivity, isToolActivityError } from './toolActivity';
+import { describeToolActivity, isBookkeepingTool, isToolActivityError } from './toolActivity';
 
 export interface LiveTurnLogLine {
   index: number;
@@ -44,7 +44,7 @@ export function describeLiveTurn(
   for (let k = promptIndex + 1; k < messages.length; k++) {
     const message = messages[k];
     if (isToolLikeMessage(message)) {
-      if (message.toolCall && !supersededToolIndices.has(k) && !isInteractiveWidgetTool(message.toolCall.toolName)) tools.push(k);
+      if (message.toolCall && !supersededToolIndices.has(k) && !isInteractiveWidgetTool(message.toolCall.toolName) && !isBookkeepingTool(message.toolCall.toolName)) tools.push(k);
     } else if (message.type === 'assistant_message' && message.text?.trim()) {
       lastText = k;
     }

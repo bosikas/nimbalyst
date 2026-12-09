@@ -67,6 +67,15 @@ export function isToolActivityError(message: ActivityEntry['message']): boolean 
   return !!(message.isError || message.toolCall?.isError || message.toolCall?.status === 'error');
 }
 
+/**
+ * Session bookkeeping (summary, phase and tags, work reports) the agent files
+ * for the host. A folded turn does not count it as a step, so a reply written
+ * before it stays visible as the answer.
+ */
+export function isBookkeepingTool(toolName: string | undefined): boolean {
+  return !!toolName && /(?:^|__)(?:update_session_summary|update_session_meta|(?:workoverview_)?report_work)$/.test(toolName);
+}
+
 /** Split at prompts rather than moving a pending decision behind disclosure. */
 export function partitionToolActivity<T extends ActivityEntry>(entries: readonly T[]) {
   const groups: Array<{ kind: 'interactive' | 'activity'; entries: T[] }> = [];

@@ -231,6 +231,23 @@ describe('folded turns', () => {
     expect(infos[4].foldRole).toBe('answer');
   });
 
+  it('keeps a reply written before a session-summary call visible as the answer', () => {
+    const messages = [
+      ...finished().slice(0, 4),
+      msg(4, { text: 'Here is the full explanation.' }),
+      tool(5, 'mcp__nimbalyst__update_session_summary'),
+      msg(6, { text: 'Saved my progress.' }),
+    ];
+    const infos = fold(messages, false);
+    expect(infos.map(info => info.kind)).toEqual(['message', 'hidden', 'hidden', 'hidden', 'message', 'hidden', 'message']);
+    expect(infos[4]).toMatchObject({ foldRole: 'answer', isNewGroup: true, toolEntries: null });
+    expect(infos[4].fold).toMatchObject({ steps: 2 });
+    expect(infos[6]).toMatchObject({ foldRole: 'answer', isNewGroup: false });
+    expect(infos[6].fold).toBeUndefined();
+    const opened = fold(messages, false, new Set(['0']));
+    expect([opened[1].foldRole, opened[4].foldRole, opened[6].foldRole]).toEqual(['step', 'answer', 'answer']);
+  });
+
   it('lists the files a turn changed, with lines per file, under its answer', () => {
     const messages = [
       ...finished().slice(0, 4),

@@ -10,7 +10,7 @@ import { MaterialSymbol } from '../../icons/MaterialSymbol';
 import { formatMessageTime, formatDuration, formatTurnFinishedAt } from '../../../utils/dateUtils';
 import { isToolLikeMessage } from '../utils/messageTypeHelpers';
 import { AttachmentStagingDeniedCard } from './AttachmentStagingDeniedCard';
-import { describeToolActivity, isToolActivityError } from '../utils/toolActivity';
+import { describeToolActivity, isBookkeepingTool, isToolActivityError } from '../utils/toolActivity';
 import {
   EDIT_TOOL_NAMES,
   TranscriptToolCard,
@@ -547,13 +547,30 @@ export function computeTranscriptRowInfos(
     }
     const tools: TranscriptToolEntry[] = [];
     for (let k = s; k < e; k++) {
-      if (isTool[k] && messages[k].toolCall && !supersededToolIndices.has(k) && !isInteractiveWidgetTool(messages[k].toolCall?.toolName)) {
+      if (isTool[k] && messages[k].toolCall && !supersededToolIndices.has(k) && !isInteractiveWidgetTool(messages[k].toolCall?.toolName) && !isBookkeepingTool(messages[k].toolCall?.toolName)) {
         tools.push(makeEntry(k));
       }
     }
+    // The answer is every reply after the last real step: text followed only
+    // by session bookkeeping (a summary or tag update) is still the answer.
+    const answers = new Set<number>(finalIdx >= 0 ? [finalIdx] : []);
+    let firstAnswer = finalIdx;
+    // A row's tool entries are the calls made before its text, so walk back
+    // while the calls between two replies are all bookkeeping.
+    for (let cur = finalIdx; cur >= s && (infos[cur].toolEntries ?? []).every(entry => isBookkeepingTool(entry.message.toolCall?.toolName));) {
+      let p = cur - 1;
+      while (p >= s && infos[p].kind === 'hidden') p--;
+      if (p < s) break;
+      if (infos[p].kind === 'message' && messages[p].type === 'assistant_message' && messages[p].text?.trim()) {
+        answers.add(p);
+        firstAnswer = p;
+      } else if (infos[p].kind !== 'orphanTool') break;
+      cur = p;
+    }
+    const isAnswer = (k: number) => answers.has(k);
     let hidesNarration = false;
     for (let k = s; k < e; k++) {
-      if (k !== finalIdx && infos[k].kind === 'message' && messages[k].type === 'assistant_message') hidesNarration = true;
+      if (!isAnswer(k) && infos[k].kind === 'message' && messages[k].type === 'assistant_message') hidesNarration = true;
     }
     if (tools.length === 0 && !hidesNarration) return;
     const key = String(s - 1);
@@ -577,12 +594,12 @@ export function computeTranscriptRowInfos(
       for (let k = s; k < e; k++) {
         if (infos[k].kind === 'hidden' || !foldable(k)) continue;
         infos[k].turn = null;
-        infos[k].foldRole = k === finalIdx ? 'answer' : 'step';
-        if (k !== finalIdx) infos[k].isNewGroup = false;
+        infos[k].foldRole = isAnswer(k) ? 'answer' : 'step';
+        if (k !== firstAnswer) infos[k].isNewGroup = false;
         if (!headed) { infos[k].fold = fold; headed = true; }
       }
       if (finalIdx >= 0) {
-        infos[finalIdx].isNewGroup = true;
+        infos[firstAnswer].isNewGroup = true;
         infos[finalIdx].answerFiles = fold.fileStats?.files?.length ? fold.fileStats.files : null;
       }
       return;
@@ -591,13 +608,13 @@ export function computeTranscriptRowInfos(
       if (!foldable(k)) continue;
       const info = infos[k];
       const kept = info.toolEntries?.filter(isInteractiveEntry) ?? [];
-      if (k === finalIdx) {
+      if (isAnswer(k)) {
         info.toolEntries = kept.length > 0 ? kept : null;
-        info.isNewGroup = true;
+        info.isNewGroup = k === firstAnswer;
         info.turn = null;
         info.foldRole = 'answer';
-        if (!running) {
-          info.fold = fold;
+        if (!running && k === firstAnswer) info.fold = fold;
+        if (!running && k === finalIdx) {
           info.answerFiles = fold.fileStats?.files?.length ? fold.fileStats.files : null;
         }
       } else if (kept.length > 0) {
