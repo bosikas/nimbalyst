@@ -1,3 +1,7 @@
+/* Dark themes: the session list sits one step darker than the transcript so the two panes read apart.
+   The shade is resolved on the root, where --nim-bg is defined, then handed to the list as its --nim-bg. */
+.dark-theme { --session-list-bg: color-mix(in srgb, var(--nim-bg) 78%, #000); }
+.dark-theme .session-history { --nim-bg: var(--session-list-bg); }
 .session-navigation-toolbar .session-history-search {
   padding: 0;
   border: 0;

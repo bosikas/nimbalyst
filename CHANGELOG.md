@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- In dark themes the session list sits a shade darker than the conversation, so the two panes read apart.
 - The Sessions list can sort by your last message, so the conversations you are working in stay on top; the AWM list keeps creation order.
 - The Sessions and AWM switches show how many sessions are running in each list.
 - Finished agent turns fold into one "Worked for" line above the answer, with the files the turn changed as chips under it and its steps as a timeline when opened; your messages read as right-hand bubbles; running turns show a single live status line with the latest steps, pending questions stand out, and a Jump to latest button appears when you scroll away from new output.
