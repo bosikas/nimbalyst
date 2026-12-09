@@ -36,6 +36,8 @@ export interface SessionMeta {
   uncommittedCount: number;
   createdAt: number;
   updatedAt: number;
+  /** Time of the latest user message in this session; the Sessions list orders by it. */
+  lastPromptAt?: number;
   messageCount: number;
   isArchived: boolean;
   isPinned: boolean;

@@ -91,7 +91,7 @@ export function SessionNavigationToolbar(props: Props) {
       <div className="my-1 border-t border-[var(--nim-border)]" />
       {props.onSort && <>
         {action('Last updated first', () => props.onSort?.('updated'), props.sort === 'updated')}
-        {action('Created first', () => props.onSort?.('created'), props.sort === 'created')}
+        {action('My last message first', () => props.onSort?.('created'), props.sort === 'created')}
       </>}
       {action('Compact rows', props.onCompact, props.compact)}
       {action('Show context usage', props.onContext, props.context)}

@@ -1,5 +1,5 @@
 /** Order callbacks capture only their ordering data, never a component render. */
-type OrderableSession = { id: string; createdAt: number; updatedAt: number };
+type OrderableSession = { id: string; createdAt: number; updatedAt: number; lastPromptAt?: number };
 
 export function getLiveSessionOrderTimestamp(
   session: OrderableSession,
@@ -7,11 +7,16 @@ export function getLiveSessionOrderTimestamp(
     sortBy: 'updated' | 'created';
     mode: 'chat' | 'agent';
     turnActivity: Map<string, number>;
+    /** The Sessions list: 'created' orders by the user's latest message, falling back to creation. */
+    byLastPrompt?: boolean;
   }
 ): number {
-  const { sortBy, mode, turnActivity } = options;
+  const { sortBy, mode, turnActivity, byLastPrompt } = options;
   if (sortBy === 'created') {
-    return session.createdAt;
+    if (!byLastPrompt) return session.createdAt;
+    // A turn starts when a message is sent, so the live turn boundary is the
+    // newest prompt until the next list refresh brings lastPromptAt.
+    return Math.max(session.createdAt, session.lastPromptAt ?? 0, turnActivity.get(session.id) ?? 0);
   }
   if (mode === 'agent') {
     const turnBoundaryTimestamp = turnActivity.get(session.id);
@@ -53,9 +58,10 @@ export function createCommittedRankBuilder(
 
 export function createSessionOrder({
   sortBy, mode, workspaceTurnActivity, useThrottledTurnOrdering,
-  displayOrderTimestampMap, displayOrderRankMap,
+  displayOrderTimestampMap, displayOrderRankMap, byLastPrompt,
 }: {
   sortBy: 'updated' | 'created';
+  byLastPrompt?: boolean;
   mode: 'chat' | 'agent';
   workspaceTurnActivity: Map<string, number>;
   useThrottledTurnOrdering: boolean;
@@ -67,6 +73,7 @@ export function createSessionOrder({
       sortBy,
       mode,
       turnActivity: workspaceTurnActivity,
+      byLastPrompt,
     });
     if (!useThrottledTurnOrdering) {
       return liveTimestamp;

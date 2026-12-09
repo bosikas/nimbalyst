@@ -32,6 +32,7 @@ import { filterSessionsForPersonalSync } from '@nimbalyst/runtime/sync';
 import { readSessionContextUsage } from '@nimbalyst/runtime/ai/sessionContextUsage';
 import { readSessionWorkSummary } from '@nimbalyst/runtime/ai/sessionWorkSummary';
 import { sessionPolicyPatch } from '@nimbalyst/runtime/ai/sessionPolicy';
+import { LAST_PROMPT_AT_SQL } from './sessionLastPromptSql';
 
 type PGliteLike = {
   query<T = any>(sql: string, params?: any[]): Promise<{ rows: T[] }>;
@@ -933,7 +934,8 @@ export function createPGLiteSessionStore(db: PGliteLike, ensureDbReady?: EnsureR
         `SELECT s.id, s.provider, s.model, s.session_type, s.mode, s.agent_role, s.created_by_session_id, s.title, s.workspace_id,
                 s.worktree_id, s.parent_session_id, s.created_at, s.updated_at, s.is_archived, s.is_pinned,
                 s.branched_from_session_id, s.branch_point_message_id, s.branched_at, ${sessionListMetadataSql()},
-                COALESCE(child_stats.child_count, 0) as child_count
+                COALESCE(child_stats.child_count, 0) as child_count,
+                ${LAST_PROMPT_AT_SQL} AS last_prompt_at
          FROM ai_sessions s
          LEFT JOIN worktrees w ON s.worktree_id = w.id
          LEFT JOIN (
@@ -981,6 +983,7 @@ export function createPGLiteSessionStore(db: PGliteLike, ensureDbReady?: EnsureR
           uncommittedCount: 0,
           createdAt,
           updatedAt,
+          lastPromptAt: toMillis(row.last_prompt_at) ?? undefined,
           messageCount: 0,  // Not computed in list query for performance - loaded lazily if needed
           isArchived: !!row.is_archived,
           isPinned: !!row.is_pinned,

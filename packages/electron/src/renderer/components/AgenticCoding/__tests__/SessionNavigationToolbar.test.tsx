@@ -68,7 +68,7 @@ it('keeps search and creation direct while secondary controls live in the dismis
   expect(props.onArchive).toHaveBeenCalledOnce();
   expect(screen.queryByRole('menu')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Session options' }));
-  fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Created first' }));
+  fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'My last message first' }));
   expect(props.onSort).toHaveBeenCalledWith('created');
   expect(props.onNew).toHaveBeenCalledOnce();
 });

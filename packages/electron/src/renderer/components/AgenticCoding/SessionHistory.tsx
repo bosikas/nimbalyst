@@ -645,6 +645,9 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
 
   // Extract workspace name from path
   const useThrottledTurnOrdering = mode === 'agent' && sortBy === 'updated';
+  // The Sessions list's 'created' order follows the user's latest message; AWM stays on creation time.
+  const byLastPrompt = listScope === 'sessions' && sortBy === 'created';
+  const followsActivity = sortBy === 'updated' || byLastPrompt;
   const liveOrderTimestampMap = useMemo(() => {
     const timestamps = new Map<string, number>();
     for (const session of sessionRegistry.values()) {
@@ -652,10 +655,11 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
         sortBy,
         mode,
         turnActivity: workspaceTurnActivity,
+        byLastPrompt,
       }));
     }
     return timestamps;
-  }, [sessionRegistry, sortBy, mode, workspaceTurnActivity]);
+  }, [sessionRegistry, sortBy, mode, workspaceTurnActivity, byLastPrompt]);
   const [displayOrderTimestampMap, setDisplayOrderTimestampMapState] = useState<Map<string, number>>(() => {
     // Initialize ref to mirror state from the start so the throttle effect
     // can compare without an initial null window.
@@ -690,8 +694,8 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     [sessionRegistry, displayOrderRankMap],
   );
   const { getDisplayedOrderTimestamp, getDisplayedOrderRank, compareSessionOrder } = useMemo(
-    () => createSessionOrder({ sortBy, mode, workspaceTurnActivity, useThrottledTurnOrdering, displayOrderTimestampMap, displayOrderRankMap }),
-    [sortBy, mode, workspaceTurnActivity, useThrottledTurnOrdering, displayOrderTimestampMap, displayOrderRankMap],
+    () => createSessionOrder({ sortBy, mode, workspaceTurnActivity, useThrottledTurnOrdering, displayOrderTimestampMap, displayOrderRankMap, byLastPrompt }),
+    [sortBy, mode, workspaceTurnActivity, useThrottledTurnOrdering, displayOrderTimestampMap, displayOrderRankMap, byLastPrompt],
   );
 
   // Load all sessions - now just triggers atom refresh
@@ -2167,20 +2171,20 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
         if (existing) {
           existing.sessions.push(session);
           // For 'updated', track the latest session update. For 'created', we'll use worktree.createdAt later
-          if (sortBy === 'updated') {
+          if (followsActivity) {
             const sessionTimestamp = getDisplayedOrderTimestamp(session);
             existing.timestamp = Math.max(existing.timestamp, sessionTimestamp);
           }
         } else {
           // Initial timestamp (will be replaced with worktree.createdAt for 'created' sort)
-          const initialTimestamp = sortBy === 'updated' ? getDisplayedOrderTimestamp(session) : 0;
+          const initialTimestamp = followsActivity ? getDisplayedOrderTimestamp(session) : 0;
           groups.set(familyWorktreeId, { sessions: [session], timestamp: initialTimestamp });
         }
       }
     }
 
     return groups;
-  }, [scopedSessions, sortBy, sessionRegistry, sessionTreeIndex, showArchived, getDisplayedOrderTimestamp]);
+  }, [scopedSessions, followsActivity, sessionRegistry, sessionTreeIndex, showArchived, getDisplayedOrderTimestamp]);
 
   // Get all worktree IDs for batch fetching
   const sortedWorktreeIds = useMemo(() => {
@@ -2189,7 +2193,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
 
   // Build unified time-grouped data with both sessions and worktrees interleaved
   const groupedItems = useMemo(() => {
-    const timestampField = sortBy === 'updated' ? 'updatedAt' : 'createdAt';
+    const timestampField = followsActivity ? 'updatedAt' : 'createdAt';
     const items: UnifiedListItem[] = [];
     const pinnedItems: UnifiedListItem[] = [];
     // Add regular sessions and workstreams (those without worktreeId)
@@ -2299,7 +2303,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
       let timestamp = Math.max(...allSessions.map(s =>
         timestampField === 'updatedAt' ? getDisplayedOrderTimestamp(s) : s.createdAt
       ));
-      if (sortBy === 'created' && blitzData?.createdAt) {
+      if (!followsActivity && blitzData?.createdAt) {
         timestamp = blitzData.createdAt;
       }
 
@@ -2338,7 +2342,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
         // Multiple sessions in worktree - display as a worktree group hierarchy
         // For 'created' sort, use the worktree's actual creation time, not the latest session time
         let timestamp = data.timestamp;
-        if (sortBy === 'created') {
+        if (!followsActivity) {
           const worktreeData = worktreeCache.get(worktreeId);
           timestamp = worktreeData?.createdAt || 0;
         }
@@ -2412,7 +2416,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
 
     return result as Record<TimeGroupKey | 'Pinned' | 'Meta Agent', UnifiedListItem[]>;
-  }, [scopedSessions, listScope, sessionRegistry, worktreeGroupsData, sortBy, worktreeCache, workstreamChildrenCache, sessionTreeIndex, blitzCache, superLoops, showArchived, isMetaAgentEnabled, getDisplayedOrderRank, getDisplayedOrderTimestamp, compareSessionOrder, compareUnifiedItems]);
+  }, [scopedSessions, listScope, sessionRegistry, worktreeGroupsData, sortBy, followsActivity, worktreeCache, workstreamChildrenCache, sessionTreeIndex, blitzCache, superLoops, showArchived, isMetaAgentEnabled, getDisplayedOrderRank, getDisplayedOrderTimestamp, compareSessionOrder, compareUnifiedItems]);
 
   const groupKeys = useMemo(
     () => Object.keys(groupedItems) as (TimeGroupKey | 'Pinned' | 'Meta Agent')[],

@@ -11,6 +11,7 @@ export function sessionListMetadata(
     title: s.title || "Untitled Session",
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
+    ...(typeof s.lastPromptAt === "number" && { lastPromptAt: s.lastPromptAt }),
     provider: s.provider || "claude",
     model: s.model,
     externalSource: s.externalSource,

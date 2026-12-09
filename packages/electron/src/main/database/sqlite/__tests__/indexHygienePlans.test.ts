@@ -26,6 +26,7 @@ vi.mock('electron', async () => ({
 import { SQLiteDatabase } from '../SQLiteDatabase';
 import { latestAssistantTextSql } from '../../../tray/sessionSnippets';
 import { createPGLiteSessionFileStore } from '../../../services/PGLiteSessionFileStore';
+import { LAST_PROMPT_AT_SQL } from '../../../services/sessionLastPromptSql';
 
 const SCHEMA_DIR = path.resolve(__dirname, '..', 'schemas');
 
@@ -133,6 +134,40 @@ describe('tray snippet query', () => {
     expect(Object.fromEntries(latest.map((row) => [row.session_id, row.searchable_text]))).toEqual({
       'snip-a': 'latest answer',
       'snip-b': 'only answer',
+    });
+  });
+});
+
+describe('session list last-prompt time', () => {
+  const sql = `SELECT s.id, ${LAST_PROMPT_AT_SQL} AS last_prompt_at FROM ai_sessions s WHERE s.workspace_id = $1`;
+
+  it('probes the 0058 partial index once per session', async () => {
+    const plan = await planFor(sql, ['/proj']);
+    expect(plan).toContain('SEARCH m USING INDEX idx_ai_agent_messages_latest_user (session_id=?)');
+    expect(plan).not.toContain('TEMP B-TREE');
+  });
+
+  it('returns the newest user message time and nothing for sessions without one', async () => {
+    for (const id of ['prompt-a', 'prompt-b']) {
+      await sqlite.query(`INSERT INTO ai_sessions(id, provider, workspace_id) VALUES ($1, 'claude-code', '/prompt-ws')`, [id]);
+    }
+    const rows: Array<[string, string, string]> = [
+      ['prompt-a', 'user', '2026-12-01T10:00:00.000Z'],
+      ['prompt-a', 'user', '2026-12-02T10:00:00.000Z'],
+      ['prompt-a', 'assistant', '2026-12-03T10:00:00.000Z'],
+      ['prompt-b', 'assistant', '2026-12-04T10:00:00.000Z'],
+    ];
+    for (const [sessionId, kind, at] of rows) {
+      await sqlite.query(
+        `INSERT INTO ai_agent_messages(session_id, source, direction, content, message_kind, created_at)
+         VALUES ($1, 'claude-code', 'input', '{}', $2, $3)`,
+        [sessionId, kind, at],
+      );
+    }
+    const { rows: result } = await sqlite.query<{ id: string; last_prompt_at: string | null }>(sql, ['/prompt-ws']);
+    expect(Object.fromEntries(result.map((row) => [row.id, row.last_prompt_at]))).toEqual({
+      'prompt-a': '2026-12-02T10:00:00.000Z',
+      'prompt-b': null,
     });
   });
 });

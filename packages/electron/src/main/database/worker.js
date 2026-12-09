@@ -3259,6 +3259,18 @@ class PGLiteWorker {
       throw error;
     }
 
+    // Mirror of SQLite migration 0058_latest_user_prompt_index.sql -- keep in sync.
+    try {
+      await this.db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_ai_agent_messages_latest_user
+          ON ai_agent_messages(session_id, id DESC)
+          WHERE message_kind = 'user';
+      `);
+    } catch (error) {
+      console.error('[PGLite Worker] Failed to create idx_ai_agent_messages_latest_user:', error);
+      throw error;
+    }
+
     // Migration: tray snippet index, redundant indexes dropped (schema version 53).
     // Mirror of SQLite migration 0053_index_hygiene.sql -- keep in sync.
     // The DDL above no longer creates the dropped indexes; the DROPs clear them

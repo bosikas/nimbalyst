@@ -259,6 +259,7 @@ export function getMigrations(schemaDir: string): Migration[] {
     { version: 56, name: 'session_audit_turns', sqlFile: path.join(schemaDir, '0056_session_audit_turns.sql') },
     // Upstream ships this as version 56; this fork's 56 is session_audit_turns.
     { version: 57, name: 'ai_sessions_owner_extension_index', sqlFile: path.join(schemaDir, '0057_ai_sessions_owner_extension_index.sql') },
+    { version: 58, name: 'latest_user_prompt_index', sqlFile: path.join(schemaDir, '0058_latest_user_prompt_index.sql') },
   ];
 }
 

@@ -21,6 +21,18 @@ describe('session history ordering', () => {
     expect(getLiveSessionOrderTimestamp({ ...a, updatedAt: 0 }, { ...options, mode: 'chat' })).toBe(10);
   });
 
+  it('orders the Sessions list by the latest user message, live turn or stored, and falls back to creation', () => {
+    const options = { sortBy: 'created' as const, mode: 'agent' as const, turnActivity: new Map<string, number>(), byLastPrompt: true };
+    const older = { id: 'older', createdAt: 10, updatedAt: 90, lastPromptAt: 40 };
+    const newer = { id: 'newer', createdAt: 20, updatedAt: 25 };
+    expect(getLiveSessionOrderTimestamp(older, options)).toBe(40);
+    expect(getLiveSessionOrderTimestamp(newer, options)).toBe(20);
+    const sent = { ...options, turnActivity: new Map([['newer', 60]]) };
+    const order = createSessionOrder({ ...sent, workspaceTurnActivity: sent.turnActivity, useThrottledTurnOrdering: false, displayOrderTimestampMap: new Map(), displayOrderRankMap: new Map() });
+    expect([older, newer].sort(order.compareSessionOrder).map(s => s.id)).toEqual(['newer', 'older']);
+    expect(getLiveSessionOrderTimestamp(older, { ...options, byLastPrompt: false })).toBe(10);
+  });
+
   it('holds displayed order while live turns change, then uses rank and creation time to break ties', () => {
     const options = {
       sortBy: 'updated' as const, mode: 'agent' as const,
