@@ -527,6 +527,32 @@ export function transcriptItemIndex(visibleRows: readonly number[], messageIndex
   return Math.min(lo, Math.max(visibleRows.length - 1, 0));
 }
 
+/**
+ * The prompt the reader is inside: your newest message at or above the top
+ * row, once its own row has scrolled out of view. -1 when that prompt is the
+ * top row itself or there is none. Notes an automation sent do not count.
+ */
+export function pinnedPromptIndex(
+  messages: readonly { type: string; promptActor?: string | null; text?: string | null }[],
+  topMessageIndex: number
+): number {
+  for (let i = Math.min(topMessageIndex, messages.length - 1); i >= 0; i--) {
+    const message = messages[i];
+    if (message.type === 'user_message' && message.promptActor !== 'system' && message.text?.trim()) {
+      return i === topMessageIndex ? -1 : i;
+    }
+  }
+  return -1;
+}
+
+/** First readable line of a prompt, without attachment mentions or markdown marks. */
+export function pinnedPromptLine(text: string): string {
+  const line = text.split('\n')
+    .map(l => l.replace(/@\S+\.(?:png|jpe?g|gif|webp)\b/gi, '').replace(/^\s*(?:[#>*-]+|\d+\.)\s*/, '').replace(/[*_`]/g, '').trim())
+    .find(Boolean) ?? '';
+  return line.length > 200 ? line.slice(0, 200) + '…' : line;
+}
+
 export function isAtFalseTranscriptTop(scrollOffset: number, firstRowOffset: number): boolean {
   return scrollOffset <= 1 && firstRowOffset < -1;
 }
@@ -578,6 +604,10 @@ export const RichTranscriptView = React.forwardRef<
   const [activityReveals, setActivityReveals] = useState<Record<number, { toolIndex: number; sequence: number }>>({});
   const scrollButtonRef = useRef<HTMLDivElement>(null);
   const scrollButtonElementRef = useRef<HTMLButtonElement>(null);
+  // Message index of the prompt pinned over the top of a long turn; -1 for none.
+  const [pinnedPrompt, setPinnedPrompt] = useState(-1);
+  const pinnedPromptRef = useRef(-1);
+  useEffect(() => { pinnedPromptRef.current = -1; setPinnedPrompt(-1); }, [sessionId]);
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
   const [showSearchBar, setShowSearchBar] = useState(false);
 
@@ -1385,6 +1415,12 @@ export const RichTranscriptView = React.forwardRef<
                             scrollButtonElementRef.current.style.pointerEvents = show ? 'auto' : '';
                           }
                         }
+                        // Pin the prompt this stretch of the turn answers once it scrolls away.
+                        const pin = pinnedPromptIndex(messages, visibleRows[vlistRef.current.findItemIndex(offset)] ?? -1);
+                        if (pin !== pinnedPromptRef.current) {
+                          pinnedPromptRef.current = pin;
+                          setPinnedPrompt(pin);
+                        }
                         // Check if any pending permission widgets are visible in viewport
                         if (pendingPermissionIndices.length > 0) {
                           const firstVisibleIdx = vlistRef.current.findItemIndex(offset);
@@ -1486,6 +1522,21 @@ export const RichTranscriptView = React.forwardRef<
                 {pendingPermissionIndices.length} pending permission{pendingPermissionIndices.length > 1 ? 's' : ''} — click to review
               </button>
             </div>
+          )}
+
+          {pinnedPrompt >= 0 && messages[pinnedPrompt]?.type === 'user_message' && (
+            <button
+              type="button"
+              className="rich-transcript-pinned-prompt"
+              title="Go to this message"
+              onClick={() => {
+                setAtBottomState(false);
+                vlistRef.current?.scrollToIndex(toItemIndex(pinnedPrompt), { align: 'start' });
+              }}
+            >
+              <MaterialSymbol icon="north" size={14} />
+              <span className="rich-transcript-pinned-prompt-text">{pinnedPromptLine(messages[pinnedPrompt].text ?? '') || 'Your message'}</span>
+            </button>
           )}
 
           {/* Scroll to bottom button - uses ref + opacity to avoid layout shifts that interfere with text selection.

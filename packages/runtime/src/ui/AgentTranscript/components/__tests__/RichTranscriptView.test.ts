@@ -10,6 +10,8 @@ import {
   nextTranscriptFollowState,
   parseUnifiedDiffToReplacements,
   shouldAutoScrollTranscript,
+  pinnedPromptIndex,
+  pinnedPromptLine,
   transcriptItemIndex,
   visibleTranscriptRows,
   stripMcpPrefix,
@@ -556,6 +558,27 @@ describe('interactive widget tool name normalization', () => {
     expect(isInteractiveWidgetTool(undefined)).toBe(false);
     expect(isInteractiveWidgetTool(null)).toBe(false);
     expect(isInteractiveWidgetTool('')).toBe(false);
+  });
+});
+
+describe('pinned prompt', () => {
+  const you = (text: string) => ({ type: 'user_message', text });
+  const reply = { type: 'assistant_message', text: 'Done.' };
+  const automation = { type: 'user_message', promptActor: 'system', text: 'CI finished' };
+
+  it('pins your newest prompt above the top row, and nothing while that prompt is the top row', () => {
+    const messages = [you('Fix the login bug'), reply, reply, you('Now the tests'), reply, automation, reply];
+    expect(pinnedPromptIndex(messages, 0)).toBe(-1);
+    expect(pinnedPromptIndex(messages, 2)).toBe(0);
+    expect(pinnedPromptIndex(messages, 3)).toBe(-1);
+    // An automation's note is not your prompt, so the one you wrote stays pinned.
+    expect(pinnedPromptIndex(messages, 6)).toBe(3);
+    expect(pinnedPromptIndex([reply, reply], 1)).toBe(-1);
+  });
+
+  it('reads the first real line, without picture mentions or markdown marks', () => {
+    expect(pinnedPromptLine('@pasted-image-2026-12-10T14-19-05.png\n\n## Make **this** `bubble` nicer\nmore')).toBe('Make this bubble nicer');
+    expect(pinnedPromptLine('x'.repeat(250))).toHaveLength(201);
   });
 });
 
