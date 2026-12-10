@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chat polish: tools from connected servers show readable names and what they were asked to do instead of their raw output, session bookkeeping no longer names a group of steps, an opened running turn uses the same step timeline, the live status no longer repeats the agent's newest sentence, the session's checkout shows as a small badge, and the session list hides empty activity counts.
 - A folded turn no longer hides the agent's reply when the agent loads tools or updates its task list after replying.
 - Long sessions with folded turns open and scroll without jumping.
+- Chat transcripts read the same for Codex, Mistral Vibe and Gemini as for Claude: every step shows a kind icon and the plain command or short path, short thoughts show their first line, a reminder no longer hides the agent's real answer, pasted pictures sit above your message instead of inside a card, and jump to latest is a small corner button.
 - Session summary updates no longer show as a card under the answer, and narrow chat windows use slimmer side margins.
 - The conversation, composer and session list use a reading font (Inter, then Noto Sans, then the system font), with slightly larger turn lines and session rows.
 - In dark themes the session list sits a shade darker than the conversation, so the two panes read apart.

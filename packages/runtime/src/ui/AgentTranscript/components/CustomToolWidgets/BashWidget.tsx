@@ -14,6 +14,7 @@ import type { CustomToolWidgetProps } from './index';
 import { copyToClipboard } from '../../../../utils/clipboard';
 import { ToolCallChanges } from '../ToolCallChanges';
 import { unwrapShellCommand } from '../../utils/unwrapShellCommand';
+import { readableCommand } from '../../utils/toolIdentity';
 import { useElapsedTimeRef } from './useElapsedTime';
 import { isToolActivityError } from '../../utils/toolActivity';
 
@@ -25,7 +26,8 @@ const MAX_VISIBLE_LINES = 15;
 /**
  * Maximum characters for collapsed command display
  */
-const MAX_COLLAPSED_COMMAND_LENGTH = 60;
+// The row ellipsizes to its own width; this only bounds very long commands.
+const MAX_COLLAPSED_COMMAND_LENGTH = 240;
 
 /**
  * Extract the command from tool arguments
@@ -51,11 +53,25 @@ function extractDescription(args: Record<string, any> | undefined): string | nul
 /**
  * Extract output text from the tool result
  */
-function extractOutputText(result: any): string | null {
+export function extractOutputText(result: any, depth = 0): string | null {
   if (!result) return null;
 
-  // Handle string result directly
+  // Handle string result directly. ACP agents hand back a JSON envelope as
+  // text (Vibe: {"result":"{\"stdout\":…}"}, Gemini: {"success":true,"output":…});
+  // the reader wants the command's output, not the envelope.
   if (typeof result === 'string') {
+    const trimmed = result.trimStart();
+    if (depth < 3 && trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const inner = typeof parsed.result === 'string' || (parsed.result && typeof parsed.result === 'object')
+            ? extractOutputText(parsed.result, depth + 1)
+            : extractOutputText(parsed, depth + 1);
+          if (inner !== null) return inner;
+        }
+      } catch { /* plain text that happens to start with a brace */ }
+    }
     return result;
   }
 
@@ -236,7 +252,9 @@ export const BashWidget: React.FC<CustomToolWidgetProps> = ({ message, isExpande
   // Collapsed view - two lines: description/label + command
   if (!isExpanded) {
     // Get first line of command for display
-    const firstLineCommand = command ? command.split('\n')[0] : null;
+    // Display only: the leading `cd <checkout> &&` is dropped so the command
+    // itself fits the row; copy and the expanded view keep it.
+    const firstLineCommand = command ? readableCommand(command).split('\n')[0] : null;
     const displayCommand = firstLineCommand
       ? truncateCommand(firstLineCommand, MAX_COLLAPSED_COMMAND_LENGTH)
       : null;
@@ -277,14 +295,14 @@ export const BashWidget: React.FC<CustomToolWidgetProps> = ({ message, isExpande
             </span>
           )}
           {!isRunning && !hasError && (
-            <span className="flex items-center gap-1 text-[0.7rem] font-medium font-sans text-nim-success">
+            <span className="bash-widget-status-ok flex items-center gap-1 text-[0.7rem] font-medium font-sans text-nim-success">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="20 6 9 17 4 12"></polyline>
               </svg>
             </span>
           )}
           {!isRunning && hasError && (
-            <span className="flex items-center gap-1 text-[0.7rem] font-medium font-sans text-nim-error">
+            <span className="bash-widget-status-error flex items-center gap-1 text-[0.7rem] font-medium font-sans text-nim-error">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="6" x2="18" y2="18"></line>

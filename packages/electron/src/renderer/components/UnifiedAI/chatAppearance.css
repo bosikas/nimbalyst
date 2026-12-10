@@ -115,24 +115,26 @@
 .session-transcript .fold-turns .rich-transcript-message.fold-answer { margin-top: 2px; }
 .session-transcript .fold-turns :is(.fold-step, .fold-answer) .rich-transcript-turn-fold-row,
 .session-transcript .fold-turns :is(.fold-step, .fold-answer) :is(.rich-transcript-tool-messages, .rich-transcript-message-content) { margin-left: 0; }
-.session-transcript .fold-turns .fold-step { --fold-rail-top: 0px; position: relative; margin: 0 0 0 4px !important; padding: 4px 0 8px 20px !important; }
-.session-transcript .fold-turns .fold-step:has(> .rich-transcript-turn-fold-row, > .transcript-turn-fold) { --fold-rail-top: 32px; }
-.session-transcript .fold-turns .fold-step::after { content: ""; position: absolute; left: 0; top: var(--fold-rail-top); bottom: 0; width: 1px; background: var(--nim-border); }
-.session-transcript .fold-turns .fold-step::before { content: ""; z-index: 1; position: absolute; left: -3px; top: calc(var(--fold-rail-top) + 12px); width: 7px; height: 7px; border-radius: 50%; background: var(--nim-text-faint); box-shadow: 0 0 0 3px var(--nim-bg); }
-.session-transcript .fold-turns .fold-step:has(.transcript-tool-activity)::before { background: var(--nim-primary); }
-.session-transcript .fold-turns .fold-step:has(.transcript-tool-activity[data-state="error"])::before { background: var(--nim-error); }
-.session-transcript .fold-turns .fold-step > :is(.rich-transcript-turn-fold-row, .transcript-turn-fold) { margin-left: -24px; }
-.session-transcript .fold-turns .fold-step .markdown-content { font-size: calc(var(--chat-text-size) - 0.5px); }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-run { margin: 2px 0 4px; gap: 2px; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity { border: 0; border-radius: 6px; background: transparent; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle { padding: 3px 6px 3px 0; font-size: 12.5px; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-heading { color: var(--nim-text-muted); font-weight: 450; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-preview { margin-top: 1px; font-family: var(--nim-font-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--nim-text-faint); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; }
+/* The steps that ran just before the answer belong to the same timeline, so they
+   share the rail and plain lines instead of closing the turn with a boxed card. */
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) { --fold-rail-top: 0px; position: relative; margin: 0 0 0 4px !important; padding: 4px 0 8px 20px !important; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages):has(> .rich-transcript-turn-fold-row, > .transcript-turn-fold) { --fold-rail-top: 32px; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages)::after { content: ""; position: absolute; left: 3px; top: var(--fold-rail-top); bottom: 0; width: 1px; background: var(--nim-border); }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages)::before { content: ""; z-index: 1; position: absolute; left: 0; top: calc(var(--fold-rail-top) + 12px); width: 7px; height: 7px; border-radius: 50%; background: var(--nim-text-faint); box-shadow: 0 0 0 3px var(--nim-bg); }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages):has(.transcript-tool-activity)::before { background: var(--nim-primary); }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages):has(.transcript-tool-activity[data-state="error"])::before { background: var(--nim-error); }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) > :is(.rich-transcript-turn-fold-row, .transcript-turn-fold) { margin-left: -24px; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .markdown-content { font-size: calc(var(--chat-text-size) - 0.5px); }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-run { margin: 2px 0 4px; gap: 2px; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity { border: 0; border-radius: 6px; background: transparent; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-toggle { padding: 3px 6px 3px 0; font-size: 12.5px; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-heading { color: var(--nim-text-muted); font-weight: 450; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-preview { margin-top: 1px; font-family: var(--nim-font-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--nim-text-faint); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; }
 /* One line per step, as in the mock: the status word only appears when a step failed or stopped. */
-.session-transcript .fold-turns .fold-step .transcript-tool-activity:not([data-state="error"], [data-state="stopped"]) .transcript-tool-activity-count { display: none; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle > .material-symbols-outlined:last-child { opacity: 0; transition: opacity .12s; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) > .material-symbols-outlined:last-child { opacity: 1; }
-.session-transcript .fold-turns .fold-step .transcript-tool-activity-steps:not([hidden]) { border-top: 0; padding: 4px 0 6px; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity:not([data-state="error"], [data-state="stopped"]) .transcript-tool-activity-count { display: none; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-toggle > .material-symbols-outlined:last-child { opacity: 0; transition: opacity .12s; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) > .material-symbols-outlined:last-child { opacity: 1; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-steps:not([hidden]) { border-top: 0; padding: 4px 0 6px; }
 /* Inside an opened group each tool is a plain line, not a boxed card; a diff keeps its own frame. */
 .session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-container { margin-bottom: 0; }
 .session-transcript .fold-turns .transcript-tool-activity-steps :is(.rich-transcript-tool-card, .bash-widget, .rich-transcript-edit-card) { border-color: transparent; background: transparent; border-radius: 6px; }
@@ -141,6 +143,84 @@
 .session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-edit-card { padding: 4px 6px; }
 .session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-name { font-size: 12px; font-weight: 400; color: var(--nim-text-muted); }
 .session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-edit-card__title { font-size: 12px; font-weight: 500; }
+/* Every step line has one shape, whichever agent ran it: a faint kind icon, the
+   action in the reading font, its target in mono. Success is the quiet default;
+   only a failure shows a mark. */
+.session-transcript .fold-turns .transcript-tool-activity-steps { gap: 0; }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-button { gap: 8px; min-height: 26px; }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-icon { width: 14px; height: 14px; font-size: 14px !important; color: var(--nim-text-faint); }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-name { font-size: 12.5px; font-weight: 450; }
+/* Text scrolls away under a short fade instead of being sliced at the top edge. */
+.session-transcript .rich-transcript-scroll-container { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px); mask-image: linear-gradient(to bottom, transparent 0, #000 16px); }
+/* Prompts an automation sent (CI watch results, scheduler nudges) are not your
+   words: a quiet note in the reading column instead of a bubble. */
+.session-transcript .fold-turns .rich-transcript-message.user.from-system { width: auto; max-width: none; margin-left: 0; padding: 2px 0 2px 12px; border: 0; border-left: 2px solid var(--nim-border); border-radius: 0; background: transparent !important; }
+.session-transcript .rich-transcript-message.user.from-system .markdown-content { font-size: 12.5px; line-height: 1.6; color: var(--nim-text-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.session-transcript .rich-transcript-message.user.from-system:is(:hover, :focus-within) .markdown-content { -webkit-line-clamp: unset; }
+/* A message with pictures: the pictures sit above the bubble on their own, and
+   only the words get the bubble, so there is no card inside a card. */
+.session-transcript .fold-turns .rich-transcript-message.user:has(.message-attachments) { padding: 0; border: 0; border-radius: 0; background: transparent !important; overflow: visible; }
+.session-transcript .fold-turns .rich-transcript-message.user:has(.message-attachments) .rich-transcript-message-content > .flex { align-items: flex-end; gap: 6px; }
+.session-transcript .fold-turns .rich-transcript-message.user .message-attachments { justify-content: flex-end; margin: 0; }
+.session-transcript .fold-turns .rich-transcript-message.user .message-attachments + div { width: fit-content; padding: 10px 16px; border: 1px solid var(--nim-border); border-radius: 14px; background: var(--nim-bg-secondary); }
+.session-transcript .fold-turns .rich-transcript-message.user .message-attachments + div:empty { display: none; }
+.session-transcript .rich-transcript-message.user .message-attachment-image { border-radius: 10px; }
+/* A bubble hugs its words: the first and last paragraph add no outer margin. */
+.session-transcript .fold-turns .rich-transcript-message.user .markdown-content > :first-child { margin-top: 0 !important; }
+.session-transcript .fold-turns .rich-transcript-message.user .markdown-content > :last-child { margin-bottom: 0 !important; }
+.session-transcript .rich-transcript-message.user .message-attachment-image:hover { transform: translateY(-1px); }
+/* Jump to latest is a small round button in the right gutter, where it covers
+   almost no text; the live dot still shows while the agent works. */
+.session-transcript .rich-transcript-scroll-button-container { justify-content: flex-end; padding-right: 14px; }
+.session-transcript .rich-transcript-scroll-button { position: relative; width: 32px; height: 32px; padding: 0; justify-content: center; color: var(--nim-text-muted); background: color-mix(in srgb, var(--nim-bg-secondary) 88%, transparent); backdrop-filter: blur(6px); box-shadow: 0 4px 14px color-mix(in srgb, var(--nim-bg) 60%, transparent); }
+.session-transcript .rich-transcript-scroll-button:hover { color: var(--nim-text); }
+.session-transcript .rich-transcript-scroll-button-label { display: none; }
+.session-transcript .rich-transcript-scroll-button-live { position: absolute; top: 3px; right: 3px; }
+/* A second reply in the same answer (after a summary call or reminder) reads as
+   the next paragraph, not a new message. */
+.session-transcript .fold-turns .rich-transcript-message.fold-answer.continuation { margin-top: calc(var(--chat-message-gap) * -1 + 10px); }
+/* A reminder the app sent the agent is a footnote, not a card: one faint line in
+   sentence case that opens on click. */
+.session-transcript .fold-turns .rich-transcript-system-reminder { margin: 0 0 10px; padding: 2px 0; border: 0; background: transparent; }
+.session-transcript .fold-turns .rich-transcript-system-reminder > button { gap: 6px; font-size: 12px; color: var(--nim-text-faint); }
+.session-transcript .fold-turns .rich-transcript-system-reminder > button:hover { color: var(--nim-text-muted); }
+.session-transcript .fold-turns .rich-transcript-system-reminder > button span.font-medium { text-transform: none; letter-spacing: 0; font-weight: 450; }
+.session-transcript .fold-turns .rich-transcript-system-reminder > button > span:last-child { opacity: 0; transition: opacity 120ms; }
+.session-transcript .fold-turns .rich-transcript-system-reminder > button:hover > span:last-child { opacity: 1; }
+.session-transcript .fold-turns .rich-transcript-system-reminder p { font-size: 12.5px; padding-left: 20px; }
+/* A failed step in the timeline is marked by its icon and status word; a whole
+   red line read as an alarm when one search simply found nothing. */
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity[data-state="error"] .transcript-tool-activity-label { color: inherit; }
+.session-transcript .fold-turns .transcript-tool-activity[data-state="error"] .transcript-tool-activity-count { color: var(--nim-error); }
+/* A single-step line keeps its target on the same row, in mono, cut to one line. */
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-heading { flex-wrap: nowrap; min-width: 0; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-heading > :first-child { flex: none; }
+.session-transcript .fold-turns :is(.fold-step, .fold-answer > .rich-transcript-tool-messages) .transcript-tool-activity-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px/1.5 var(--nim-font-mono, ui-monospace, monospace); color: var(--nim-text-faint); }
+/* The server repeats on every line of a run; the name's tooltip keeps it. */
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-server { display: none; }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-args { font: 11.5px/1.5 var(--nim-font-mono, ui-monospace, monospace); color: var(--nim-text-faint); }
+.session-transcript .fold-turns .transcript-tool-activity-steps .rich-transcript-tool-args-link { color: var(--nim-text-muted); }
+.session-transcript .fold-turns .transcript-tool-activity-steps :is(.rich-transcript-tool-success, .bash-widget-status-ok) { display: none; }
+.session-transcript .fold-turns .transcript-tool-activity-steps .bash-widget { min-height: 26px; }
+.session-transcript .fold-turns .transcript-tool-activity-steps .bash-widget code { font-size: 11.5px; color: var(--nim-text-muted); }
+.session-transcript .fold-turns .transcript-tool-activity-steps :is(.rich-transcript-tool-chevron, .bash-widget > div:last-child > svg:last-child) { opacity: 0; transition: opacity .12s; }
+.session-transcript .fold-turns .transcript-tool-activity-steps :is(.rich-transcript-tool-button, .bash-widget):is(:hover, :focus-visible) :is(.rich-transcript-tool-chevron, svg:last-child) { opacity: 1; }
+/* Thinking is a quiet disclosure line, not a filled pill between every step. */
+.session-transcript .rich-transcript-thinking { background: transparent; border-radius: 0; }
+.session-transcript .rich-transcript-thinking > summary { width: fit-content; max-width: 100%;padding: 2px 0; gap: 6px; font-size: 12px; color: var(--nim-text-faint); list-style: none; }
+.session-transcript .rich-transcript-thinking > summary::-webkit-details-marker { display: none; }
+.session-transcript .rich-transcript-thinking > summary:hover { color: var(--nim-text-muted); }
+.session-transcript .rich-transcript-thinking[open] > summary { color: var(--nim-text-muted); }
+/* Closed, the thought's first line stands in for the word "Thinking"; open, the
+   full thought shows below, so the line goes back to the plain label. */
+.session-transcript .rich-transcript-thinking:not([open]) > summary:has(.rich-transcript-thinking-preview) .rich-transcript-thinking-label { display: none; }
+.session-transcript .rich-transcript-thinking[open] .rich-transcript-thinking-preview { display: none; }
+.session-transcript .rich-transcript-thinking-preview { font-style: italic; }
+.session-transcript .rich-transcript-thinking > div { margin: 2px 0 6px; padding: 2px 0 2px 12px; border-left: 1px solid var(--nim-border); font-size: 12.5px; line-height: 1.6; }
+/* Inline code reads as part of the sentence. */
+.session-transcript .markdown-content .rich-transcript-inline-code { background: color-mix(in srgb, var(--nim-text) 7%, transparent) !important; border: 1px solid color-mix(in srgb, var(--nim-text) 8%, transparent); color: color-mix(in srgb, var(--nim-text) 92%, var(--nim-primary)) !important; }
+.session-transcript .markdown-content strong .rich-transcript-inline-code { font-weight: 550; }
+.session-transcript .markdown-content a .rich-transcript-inline-code { color: inherit !important; }
 
 /* Files the turn changed, under its final answer. */
 .transcript-turn-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }

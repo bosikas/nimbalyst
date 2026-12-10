@@ -1497,9 +1497,10 @@ export const RichTranscriptView = React.forwardRef<
               onClick={scrollToBottom}
               className="rich-transcript-scroll-button h-8 px-3.5 flex items-center gap-1.5 bg-[var(--nim-bg-tertiary)] text-[var(--nim-text)] text-xs font-medium rounded-full border border-[var(--nim-border)] shadow-lg cursor-pointer transition-all hover:bg-[var(--nim-bg-hover)]"
               title="Jump to latest"
+              aria-label="Jump to latest"
             >
               {isWaitingForResponse && <span className="rich-transcript-scroll-button-live w-1.5 h-1.5 rounded-full bg-[var(--nim-primary)]" aria-hidden="true" />}
-              Jump to latest
+              <span className="rich-transcript-scroll-button-label">Jump to latest</span>
               <MaterialSymbol icon="arrow_downward" size={16} />
             </button>
           </div>

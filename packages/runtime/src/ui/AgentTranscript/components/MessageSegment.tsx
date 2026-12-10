@@ -171,11 +171,15 @@ export const MessageSegment = React.memo(function MessageSegment({
       );
     }
     if (!showThinking) return null;
+    // The closed line names what the agent was thinking about (its first line),
+    // so a timeline of short thoughts reads without opening each one.
+    const firstLine = thinking.trim().split('\n').find(line => line.trim())?.replace(/[*_`#>]+/g, '').trim() ?? '';
     return (
       <details className="rich-transcript-thinking rounded-md bg-[var(--nim-bg-secondary)]">
-        <summary className="flex items-center gap-1.5 px-2 py-1 text-xs text-[var(--nim-text-muted)] cursor-pointer select-none">
-          <MaterialSymbol icon="psychology" size={14} />
-          <span>Thinking</span>
+        <summary className="flex items-center gap-1.5 px-2 py-1 text-xs text-[var(--nim-text-muted)] cursor-pointer select-none" title={firstLine}>
+          <MaterialSymbol icon="psychology" size={14} className="shrink-0" />
+          <span className="rich-transcript-thinking-label shrink-0">Thinking</span>
+          {firstLine && <span className="rich-transcript-thinking-preview min-w-0 truncate">{firstLine}</span>}
         </summary>
         <div className="px-2 pb-2 pt-1 text-xs text-[var(--nim-text-muted)] whitespace-pre-wrap">
           {thinking}
@@ -262,8 +266,22 @@ export const MessageSegment = React.memo(function MessageSegment({
     // Slight visual variation for system messages
     const isSystemMessage = message.type === 'system_message';
 
-    // Strip out system message from user messages
-    const displayContent = isUser ? stripSystemMessage(message.text ?? '') : message.text;
+    // Strip out system message from user messages, and `@file` mentions of
+    // attached files: the attachment above the words already shows them.
+    const attachedNames = new Set((message.attachments ?? []).map(a => a.filename));
+    const displayContent = isUser
+      ? stripSystemMessage(message.text ?? '')
+          .split('\n')
+          .flatMap(line => {
+            const parts = line.split(/(\s+)/);
+            const kept = parts.filter(part => !(part.startsWith('@') && attachedNames.has(part.slice(1))));
+            if (kept.length === parts.length) return [line];
+            const rest = kept.join('').replace(/\s{2,}/g, ' ').trim();
+            return rest ? [rest] : [];
+          })
+          .join('\n')
+          .trim()
+      : message.text;
 
     // Codex raw events are now rendered directly in RichTranscriptView (grouped together)
     // This component only handles non-Codex messages
@@ -479,7 +497,23 @@ export const MessageSegment = React.memo(function MessageSegment({
 
     return (
       <div className="message-attachments flex flex-wrap gap-2 mb-2">
-        {message.attachments.map((attachment) => (
+        {message.attachments.map((attachment) => attachment.type === 'image' ? (
+          // An image is its own preview: no card, file name or size around it.
+          <button
+            type="button"
+            key={attachment.id}
+            className="message-attachment-image p-0 border border-[var(--nim-border)] rounded-lg overflow-hidden bg-[var(--nim-bg-tertiary)] cursor-zoom-in transition-[border-color,transform] duration-150 hover:border-[var(--nim-text-faint)]"
+            onClick={() => handleAttachmentClick(attachment as ChatAttachment)}
+            title={attachment.filename}
+            aria-label={`Open ${attachment.filename}`}
+          >
+            <img
+              src={(attachment as any).thumbnail || localAssetUrl(attachment.filepath)}
+              alt={attachment.filename}
+              className="message-attachment-thumbnail block h-24 w-auto max-w-[220px] object-cover"
+            />
+          </button>
+        ) : (
           <div
             key={attachment.id}
             className="message-attachment-item flex items-center gap-2 px-2.5 py-1.5 border border-[var(--nim-border)] rounded-md bg-[var(--nim-bg-secondary)] cursor-pointer transition-colors duration-150 max-w-[200px] hover:bg-[var(--nim-bg-hover)]"

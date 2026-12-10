@@ -369,8 +369,32 @@ describe('MessageSegment', () => {
         onToggleToolExpand={() => {}}
       />
     );
-    expect(screen.getByText('screenshot.png')).toBeDefined();
-    expect(screen.getByText('1.0 KB')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Open screenshot.png' }).querySelector('img')?.getAttribute('alt')).toBe('screenshot.png');
+    expect(screen.getByText('Check this image')).toBeDefined();
+  });
+
+  it('drops mentions of attached files, since the attachment already shows them', () => {
+    const message = makeMessage({
+      type: 'user_message',
+      text: 'it still hides the answer:\n@pasted-image-1.png\n@pasted-image-1.png  maybe a reminder? @other.png',
+      attachments: [{ id: 'att-1', filename: 'pasted-image-1.png', filepath: '/tmp/p.png', mimeType: 'image/png', size: 1024, type: 'image' }],
+    });
+    const { container } = render(
+      <MessageSegment message={message} isUser={true} showToolCalls={false} showThinking={false} expandedTools={new Set()} onToggleToolExpand={() => {}} />
+    );
+    expect(container.querySelector('.markdown-content')?.textContent).not.toContain('@pasted-image-1.png');
+    expect(container.querySelector('.markdown-content')?.textContent).toContain('maybe a reminder? @other.png');
+  });
+
+  it('keeps a file name and size for attachments that are not images', () => {
+    const message = makeMessage({
+      type: 'user_message',
+      text: 'Read this',
+      attachments: [{ id: 'att-2', filename: 'notes.pdf', filepath: '/tmp/notes.pdf', mimeType: 'application/pdf', size: 2048, type: 'pdf' }],
+    });
+    render(<MessageSegment message={message} isUser={true} showToolCalls={false} showThinking={false} expandedTools={new Set()} onToggleToolExpand={() => {}} />);
+    expect(screen.getByText('notes.pdf')).toBeDefined();
+    expect(screen.getByText('2.0 KB')).toBeDefined();
   });
 });
 

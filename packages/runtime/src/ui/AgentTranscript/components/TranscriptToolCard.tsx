@@ -8,6 +8,7 @@ import { JSONViewer } from './JSONViewer';
 import { formatToolArguments, extractFilePathFromArgs } from '../utils/pathResolver';
 import { EditToolResultCard } from './EditToolResultCard';
 import { formatToolDisplayName } from '../utils/toolNameFormatter';
+import { identifyTool, toolKindIcon } from '../utils/toolIdentity';
 import { getCustomToolWidget, ToolWidgetErrorBoundary } from './CustomToolWidgets';
 import { useTranscriptToolWidgetRegistryVersion } from '../contributions';
 import { ToolCallChanges } from './ToolCallChanges';
@@ -675,7 +676,14 @@ export const TranscriptToolCard = React.memo(function TranscriptToolCard({
     );
   }
 
-  const toolDisplayName = formatToolDisplayName(tool.toolName || '') || tool.toolName || 'Tool';
+  // One reading of the tool for every provider: plain label, kind icon, and the
+  // MCP server as a quiet suffix instead of "Tool Name - Server Name".
+  const identity = identifyTool(tool);
+  const toolDisplayName = identity.label || formatToolDisplayName(tool.toolName || '') || tool.toolName || 'Tool';
+  const argumentToolName = identity.kind === 'read' ? 'read'
+    : identity.kind === 'write' ? 'write'
+    : identity.kind === 'edit' ? 'edit'
+    : tool.toolName;
 
   // Extract description from arguments for sub-agents
   const toolArgs = tool.arguments as Record<string, any> | undefined;
@@ -711,10 +719,9 @@ export const TranscriptToolCard = React.memo(function TranscriptToolCard({
             // Document icon for synchronous sub-agents
             <MaterialSymbol icon="description" size={16} className="rich-transcript-tool-icon sub-agent-icon w-4 h-4 text-[var(--nim-primary)] shrink-0" />
           ) : (
-            // Wrench icon for regular tools
-            <MaterialSymbol icon="build" size={16} className="rich-transcript-tool-icon w-4 h-4 text-[var(--nim-primary)] shrink-0" />
+            <MaterialSymbol icon={toolKindIcon(identity.kind)} size={16} className="rich-transcript-tool-icon w-4 h-4 text-[var(--nim-primary)] shrink-0" />
           )}
-          <span className="rich-transcript-tool-name font-mono text-sm text-[var(--nim-text)] font-medium" title={tool.toolName || undefined}>
+          <span className="rich-transcript-tool-name text-sm text-[var(--nim-text)] font-medium shrink-0" title={tool.toolName || undefined}>
             {isTeammate
               ? (toolMsg.subagent?.teammateName || 'Teammate')
               : isSubAgent
@@ -725,6 +732,9 @@ export const TranscriptToolCard = React.memo(function TranscriptToolCard({
             )}
             {isSubAgent && !isTeammate && toolMsg.subagent?.agentType && (
               <span className="rich-transcript-tool-subagent-type text-[var(--nim-primary)] font-semibold"> [{toolMsg.subagent?.agentType}]</span>
+            )}
+            {!isSubAgent && identity.server && (
+              <span className="rich-transcript-tool-server text-[var(--nim-text-faint)] font-normal text-xs ml-1.5">{identity.server}</span>
             )}
           </span>
           {subagentAuditLabel && (
@@ -737,11 +747,11 @@ export const TranscriptToolCard = React.memo(function TranscriptToolCard({
             </span>
           )}
           {!isSubAgent && tool.arguments && (() => {
-            const argStr = formatToolArguments(tool.toolName, tool.arguments, workspacePath);
+            const argStr = formatToolArguments(argumentToolName, tool.arguments, workspacePath);
             if (!argStr) return null;
 
             // Check if there's a clickable file path (only for tools that reference actual files)
-            const filePath = extractFilePathFromArgs(tool.toolName, tool.arguments);
+            const filePath = extractFilePathFromArgs(argumentToolName, tool.arguments);
             const isClickable = onOpenFile && filePath;
 
             if (isClickable) {

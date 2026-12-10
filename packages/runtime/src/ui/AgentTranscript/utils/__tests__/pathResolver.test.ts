@@ -185,6 +185,20 @@ describe('pathResolver', () => {
         expect(result).toContain('bar');
       });
 
+      it('shows a list of paths as its first project path and a count, and skips nested objects', () => {
+        const args = {
+          files: ['/Users/john/projects/myapp/internal/api.go', '/Users/john/projects/myapp/internal/api_test.go'],
+          options: { strict: true },
+          mode: 'full',
+        };
+        expect(formatToolArguments('go_diagnostics', args, workspacePath)).toBe('internal/api.go +1, full');
+      });
+
+      it('shows a script by its first command, without the cd prefix or its language', () => {
+        const args = { language: 'shell', code: 'cd /Users/john/projects/myapp && rg -n Service' };
+        expect(formatToolArguments('mcp_context_mode.ctx_execute', args, workspacePath)).toBe('rg -n Service');
+      });
+
       it('should handle empty args', () => {
         const result = formatToolArguments('UnknownTool', {}, workspacePath);
         expect(result).toBe('');

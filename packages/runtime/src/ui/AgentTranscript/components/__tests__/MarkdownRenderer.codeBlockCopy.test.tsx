@@ -59,11 +59,13 @@ describe('MarkdownRenderer code block copy button', () => {
     const { container } = render(<MarkdownRenderer content="run `npm install` now" />);
     expect(screen.queryByTestId('code-block-copy-button')).toBeNull();
 
-    // Inline spans share the fenced-block style object, so a change meant for
-    // blocks can silently turn them into block elements - which breaks the
-    // sentence onto separate lines and adds the copy button's reserved gutter.
+    // An inline span must stay a text run: as a block or inline-block it
+    // breaks the sentence and strands the punctuation after it on its own line.
     const inlineCode = container.querySelector('code');
-    expect(inlineCode?.style.display).toBe('inline-block');
-    expect(inlineCode?.style.padding).toBe('0.25rem 0.5rem');
+    expect(inlineCode?.style.display).toBe('');
+    expect(inlineCode?.classList.contains('rich-transcript-inline-code')).toBe(true);
+    // A fenced single-line block still renders as a block.
+    const { container: fenced } = render(<MarkdownRenderer content={'```\nnpm install\n```'} />);
+    expect(fenced.querySelector('code')?.style.display).toBe('block');
   });
 });

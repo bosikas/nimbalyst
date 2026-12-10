@@ -684,18 +684,24 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
       // hover-visible copy button to fenced blocks only.
       const isFencedBlock = Boolean(isCodeBlock);
 
-      // True inline code (backticks in text)
-      if (inline) {
+      // True inline code (backticks in text). react-markdown v9+ never sets
+      // `inline`, so a single-line span outside a fence is the real signal.
+      // It stays a text run: an inline-block chip with block padding pushed
+      // lines apart and stranded trailing punctuation on its own line.
+      if (inline || (!isFencedBlock && isSingleLine && !language)) {
         return (
           <code
-            className={className}
+            className={className ? `${className} rich-transcript-inline-code` : 'rich-transcript-inline-code'}
             style={{
               backgroundColor: 'var(--nim-bg-tertiary)',
-              padding: '0.125rem 0.375rem',
-              borderRadius: '0.25rem',
-              fontSize: '0.875em',
+              padding: '0.1em 0.35em',
+              borderRadius: '0.3em',
+              fontSize: '0.86em',
               fontFamily: 'var(--font-mono, monospace)',
-              color: 'var(--nim-text)'
+              color: 'var(--nim-text)',
+              overflowWrap: 'anywhere',
+              boxDecorationBreak: 'clone',
+              WebkitBoxDecorationBreak: 'clone'
             }}
             {...props}
           >

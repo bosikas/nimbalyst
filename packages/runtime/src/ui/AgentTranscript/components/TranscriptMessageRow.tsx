@@ -540,7 +540,10 @@ export function computeTranscriptRowInfos(
    */
   function foldTurn(s: number, e: number): void {
     const running = isWaitingForResponse && e === n;
-    const foldable = (k: number) => infos[k].kind === 'orphanTool' ||
+    // System reminders inside a turn are steps too: Codex is nudged to update
+    // session metadata after answering, and the reminder must not split the
+    // answer from the turn.
+    const foldable = (k: number) => infos[k].kind === 'orphanTool' || infos[k].kind === 'system' ||
       (infos[k].kind === 'message' && messages[k].type === 'assistant_message');
     let finalIdx = -1;
     for (let k = e - 1; k >= s; k--) {
@@ -574,7 +577,7 @@ export function computeTranscriptRowInfos(
       if (infos[p].kind === 'message' && messages[p].type === 'assistant_message' && messages[p].text?.trim()) {
         answers.add(p);
         firstAnswer = p;
-      } else if (infos[p].kind !== 'orphanTool') break;
+      } else if (infos[p].kind !== 'orphanTool' && infos[p].kind !== 'system') break;
       cur = p;
     }
     const isAnswer = (k: number) => answers.has(k);
@@ -966,7 +969,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     <div
       data-message-index={index}
       ref={setRef}
-      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''}`}
+      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''} ${isUser && message.promptActor === 'system' ? 'from-system' : ''}`}
     >
       {/* Restart indicator line (dev mode only) - rendered before the first message after restart */}
       {info.showRestartLine && (

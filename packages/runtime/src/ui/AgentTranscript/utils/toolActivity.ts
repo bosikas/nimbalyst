@@ -1,5 +1,5 @@
 import { isInteractiveWidgetTool } from '../../../ai/server/interactivePromptTools';
-import { formatToolDisplayName } from './toolNameFormatter';
+import { compactPath, identifyTool, readableCommand } from './toolIdentity';
 
 interface ActivityEntry {
   message: {
@@ -28,29 +28,30 @@ export function describeToolActivity(allEntries: readonly ActivityEntry[]): { ti
       for (const key of keys) if (typeof args[key] === 'string' && (args[key] as string).trim()) return excerpt(args[key] as string);
       return '';
     };
-    const path = excerpt(tool?.targetFilePath ?? '') || field('file_path', 'filePath', 'path');
-    // Providers may hand the raw MCP id over as the display name; both go through the formatter.
-    let title = formatToolDisplayName(tool?.toolDisplayName || tool?.toolName) || 'Tool call';
-    let target = '', preview = excerpt(tool?.description ?? '');
-    let category = 'other';
-    if (/^(read|read_file)$/.test(name)) {
-      title = 'Read file'; target = path; category = 'read';
+    // Every provider's naming (Codex `command_execution`, Vibe "bash: …" titles,
+    // `mcp_server.tool` ids) resolves to the same kind and plain label.
+    const identity = identifyTool(tool);
+    let title = identity.label;
+    const shownTarget = identity.kind === 'command' ? readableCommand(identity.target)
+      : ['read', 'write', 'edit'].includes(identity.kind) ? compactPath(identity.target) : identity.target;
+    let target = excerpt(shownTarget), preview = excerpt(tool?.description ?? '');
+    let category: string = identity.kind === 'write' ? 'edit' : identity.kind === 'process' ? 'command' : identity.kind;
+    if (identity.kind === 'read') {
       const start = args.offset ?? args.startLine;
       if (typeof start === 'number') preview = `From line ${start}${typeof args.limit === 'number' ? ` · ${args.limit} lines requested` : ''}`;
-    } else if (/^(bash|shell|command_execution|exec_command|execute_command)$/.test(name)) {
-      title = 'Run command'; target = field('command', 'cmd'); category = 'command';
-    } else if (/^(edit|write|multiedit|multi_edit|apply_patch|file_change|write_file|edit_file)$/.test(name)) {
-      title = name.includes('write') ? 'Write file' : 'Edit file'; target = path; category = 'edit';
-    } else if (/^(grep|glob|search|search_files|web_search)$/.test(name)) {
-      title = 'Search'; target = field('pattern', 'query', 'searchTerm'); category = 'search';
-    } else if (/^(session_send_prompt|send_prompt|send_message|session_coordination)$/.test(name)) {
-      title = name === 'session_coordination' ? 'Coordinate session' : 'Send prompt';
+    } else if (identity.kind === 'message') {
+      preview = field('prompt', 'message', 'text', 'content') || preview;
+    } else if (name === 'session_coordination') {
+      title = 'Coordinate session'; category = 'other';
       target = field('sessionName', 'sessionTitle', 'targetSessionName', 'target', 'sessionId', 'targetSessionId');
-      preview = field('prompt', 'message', 'text', 'content') || preview; category = name === 'session_coordination' ? 'other' : 'message';
+      preview = field('prompt', 'message', 'text', 'content') || preview;
     }
+    if (!['read', 'edit', 'command', 'search', 'message', 'wait'].includes(category)) category = 'other';
     if (!preview && category === 'other') {
       // What the step was asked to do reads better than what it printed.
-      preview = field('description', 'intent', 'query', 'question', 'prompt', 'command', 'url', 'path', 'title', 'name', 'code', 'text');
+      // Script runners (ctx_execute and the like) lead with the same `cd <repo> &&`
+      // noise a shell call does.
+      preview = readableCommand(field('description', 'intent', 'query', 'question', 'prompt', 'command', 'url', 'path', 'title', 'name', 'code', 'text'));
     }
     if (!preview && tool?.result) {
       // JSON envelopes stay inside the full disclosure rather than becoming raw chrome.
@@ -65,8 +66,10 @@ export function describeToolActivity(allEntries: readonly ActivityEntry[]): { ti
   const titles = [...counts].map(([category, count]) => category === 'read' ? `read ${count} file${count === 1 ? '' : 's'}`
     : category === 'search' ? 'searched' : category === 'edit' ? `edited ${count} file${count === 1 ? '' : 's'}`
     : category === 'command' ? `ran ${count} command${count === 1 ? '' : 's'}`
-    : category === 'message' ? `sent ${count} message${count === 1 ? '' : 's'}` : `used ${count} tool${count === 1 ? '' : 's'}`);
-  const title = titles.join(' and ');
+    : category === 'message' ? `sent ${count} message${count === 1 ? '' : 's'}`
+    : category === 'wait' ? 'waited' : `used ${count} tool${count === 1 ? '' : 's'}`);
+  // "Ran 3 commands, read 2 files and edited 1 file", not a chain of "and"s.
+  const title = titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}` : titles.join('');
   return { title: title ? title[0].toUpperCase() + title.slice(1) : 'Tool activity', target: '', preview: excerpt([...new Set(descriptions.map(d => d.target || d.title))].join(' · ')) };
 }
 
@@ -83,7 +86,10 @@ export function isToolActivityError(message: ActivityEntry['message']): boolean 
 export function isBookkeepingTool(toolName: string | undefined): boolean {
   // ToolSearch only loads tool schemas and the task tools track the agent's own
   // list; neither does work, so a reply before them is still the answer.
-  return !!toolName && /(?:^|__)(?:update_session_summary|update_session_meta|(?:workoverview_)?report_work|ToolSearch|TodoWrite|Task(?:Create|Update|List|Get))$/.test(toolName);
+  // Vibe names MCP tools `mcp_server.tool` and titles its plan and tool-loading
+  // calls ("Writing 5 todos", "Searching for relevant tools").
+  return !!toolName && (/(?:^|__|\.)(?:update_session_summary|update_session_meta|(?:workoverview_)?report_work|ToolSearch|TodoWrite|Task(?:Create|Update|List|Get))$/.test(toolName)
+    || /^(?:Writing \d+ todos?|Searching for relevant tools)$/.test(toolName));
 }
 
 /** Split at prompts rather than moving a pending decision behind disclosure. */

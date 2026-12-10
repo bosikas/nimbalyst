@@ -271,6 +271,33 @@ describe('folded turns', () => {
     expect(infos[4].fold).toMatchObject({ steps: 2 });
   });
 
+  it('keeps the real answer visible when a system reminder forces one more reply, and folds the reminder', () => {
+    const messages = [
+      ...finished().slice(0, 4),
+      msg(4, { text: 'Fixed the PR and pushed the repair.' }),
+      msg(5, { type: 'system_message', text: '<SYSTEM_REMINDER>Call the session metadata tool now.</SYSTEM_REMINDER>' }),
+      tool(6, 'mcp__nimbalyst__update_session_meta'),
+      msg(7, { text: 'The metadata is updated.' }),
+    ];
+    const infos = fold(messages, false);
+    expect(infos.map(info => info.kind)).toEqual(['message', 'hidden', 'hidden', 'hidden', 'message', 'hidden', 'hidden', 'message']);
+    expect(infos[4]).toMatchObject({ foldRole: 'answer', isNewGroup: true });
+    expect(infos[4].fold).toMatchObject({ steps: 2 });
+    const opened = fold(messages, false, new Set(['0']));
+    expect(opened[5]).toMatchObject({ kind: 'system', foldRole: 'step' });
+
+    // A background-task notice followed by a short reply with no tools.
+    const settled = [
+      ...finished().slice(0, 4),
+      msg(4, { text: 'No, it was not. Here are the four fixes.' }),
+      msg(5, { type: 'system_message', text: '[System: background task(s) you launched have settled]', systemMessage: { systemType: 'status' } as TranscriptViewMessage['systemMessage'] }),
+      msg(6, { text: 'That failure is expected.' }),
+    ];
+    const settledInfos = fold(settled, false);
+    expect(settledInfos.map(info => info.kind)).toEqual(['message', 'hidden', 'hidden', 'hidden', 'message', 'hidden', 'message']);
+    expect(settledInfos[4]).toMatchObject({ foldRole: 'answer', isNewGroup: true });
+  });
+
   it('lists the files a turn changed, with lines per file, under its answer', () => {
     const messages = [
       ...finished().slice(0, 4),

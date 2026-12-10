@@ -2,6 +2,8 @@
  * Utilities for resolving and formatting file paths in the agent transcript
  */
 
+import { readableCommand } from './toolIdentity';
+
 /**
  * Tools that have file paths that should be clickable (actual files, not directories)
  */
@@ -249,16 +251,29 @@ export function formatToolArguments(
         return shortenPath(relativePath, 50);
       }
 
-      // Fall back to showing first few args
+      // Fall back to the first few plain values. Paths read relative to the
+      // project, a list shows its first item and a count, and nested objects
+      // are skipped: raw JSON in a one-line step reads as noise.
+      const plain = (val: unknown): string | null => {
+        if (typeof val === 'string') {
+          if (val.startsWith('/')) return shortenPath(toProjectRelative(val, workspacePath), 40);
+          const text = readableCommand(val);
+          return text.length > 40 ? text.substring(0, 40) + '…' : text;
+        }
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+        if (Array.isArray(val) && val.length > 0) {
+          const first = plain(val[0]);
+          if (first === null) return null;
+          return val.length > 1 ? `${first} +${val.length - 1}` : first;
+        }
+        return null;
+      };
+      // A script's language says less than its first line does.
       return keys
+        .filter(k => k !== 'language')
+        .map(k => plain(args[k]))
+        .filter((v): v is string => !!v)
         .slice(0, 2)
-        .map(k => {
-          const val = args[k];
-          if (typeof val === 'string') {
-            return val.length > 20 ? val.substring(0, 20) + '...' : val;
-          }
-          return JSON.stringify(val);
-        })
         .join(', ');
   }
 

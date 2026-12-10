@@ -105,7 +105,8 @@ export type CustomToolWidgetComponent = React.FC<CustomToolWidgetProps>;
 export type CustomToolWidgetRegistry = Record<string, CustomToolWidgetComponent>;
 
 const SHELL_WRAPPER_NAME_REGEX = /^(?:\/(?:bin|usr\/bin)\/)?(?:bash|zsh|sh)\s+-l?c\s+[\s\S]+$/;
-const WINDOWS_SHELL_NAME_REGEX = /^(?:"?[A-Za-z]:\\[^"]*\\)?(?:powershell|pwsh|cmd)(?:\.exe)?"?\s+(?:-Command|\/[cC])\s+[\s\S]+$/i;
+const ACP_SHELL_TITLE_REGEX = /^bash:\s/;
+const WINDOWS_SHELL_NAME_REGEX =/^(?:"?[A-Za-z]:\\[^"]*\\)?(?:powershell|pwsh|cmd)(?:\.exe)?"?\s+(?:-Command|\/[cC])\s+[\s\S]+$/i;
 
 // Import custom widgets
 import { EditorScreenshotWidget } from './EditorScreenshotWidget';
@@ -293,6 +294,11 @@ export function getCustomToolWidget(toolName: string): CustomToolWidgetComponent
   // command_execution type. Anchored to bash/zsh/sh/powershell/cmd
   // invocations; everything else falls through to the generic tool card.
   if (SHELL_WRAPPER_NAME_REGEX.test(toolName) || WINDOWS_SHELL_NAME_REGEX.test(toolName)) {
+    return BashWidget;
+  }
+  // ACP agents (Mistral Vibe) title a shell call "bash: <command>" and keep
+  // the command in its arguments; it reads as a terminal, as Claude's does.
+  if (ACP_SHELL_TITLE_REGEX.test(toolName)) {
     return BashWidget;
   }
 
