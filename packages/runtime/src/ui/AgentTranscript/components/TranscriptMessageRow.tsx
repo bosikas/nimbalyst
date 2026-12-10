@@ -507,6 +507,16 @@ export function computeTranscriptRowInfos(
       if (u > start) foldTurn(start, u);
       start = u + 1;
     }
+    // Session bookkeeping (summary, tags, work reports) is for the host, not
+    // the reader: it never draws a card, even after the answer or in a turn
+    // with nothing else to fold.
+    for (const info of infos) {
+      if (!info.toolEntries) continue;
+      const kept = info.toolEntries.filter(entry => !isBookkeepingTool(entry.message.toolCall?.toolName));
+      if (kept.length === info.toolEntries.length) continue;
+      info.toolEntries = kept.length > 0 ? kept : null;
+      if (!info.toolEntries && info.kind === 'orphanTool' && !info.turn) info.kind = 'hidden';
+    }
   }
   // Compare after grouping so unchanged owners keep identity while streaming.
   return infos.map((info, i) => {

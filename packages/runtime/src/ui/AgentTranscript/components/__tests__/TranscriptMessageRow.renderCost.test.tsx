@@ -248,6 +248,16 @@ describe('folded turns', () => {
     expect([opened[1].foldRole, opened[4].foldRole, opened[6].foldRole]).toEqual(['step', 'answer', 'answer']);
   });
 
+  it('draws no card for a summary call made after a plain answer', () => {
+    const messages = [
+      msg(0, { type: 'user_message', text: 'how do we avoid this?' }),
+      msg(1, { text: 'Three changes would prevent it.' }),
+      tool(2, 'mcp__nimbalyst__update_session_summary'),
+    ];
+    const infos = fold(messages, false);
+    expect(infos.map(info => info.kind)).toEqual(['message', 'message', 'hidden']);
+  });
+
   it('keeps the reply visible when a tool-schema lookup sits between it and the summary call', () => {
     const messages = [
       ...finished().slice(0, 4),

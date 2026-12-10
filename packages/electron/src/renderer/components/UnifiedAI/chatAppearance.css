@@ -6,6 +6,11 @@
   --chat-paragraph-gap: 12px;
   --chat-leading: 1.65;
   --chat-composer-min-height: 30px;
+  /* One column for text, composer, queue tray and checkout badge. Measured
+     against the transcript (cqw), not each element's parent, whose own
+     padding left the composer narrower than the text on small windows. */
+  --chat-gutter: 32px;
+  --chat-column: min(calc(100cqw - 2 * var(--chat-gutter)), var(--chat-reading-width));
   container-type: inline-size;
 }
 /* Reading font for the conversation and its composer: Inter where installed,
@@ -16,10 +21,10 @@
 .session-transcript[data-chat-density="dense"] { --chat-message-gap: 10px; --chat-paragraph-gap: 6px; --chat-leading: 1.5; }
 .session-transcript .rich-transcript-content .rich-transcript-vlist > div {
   width: 100%;
-  max-width: calc(var(--chat-reading-width) + 64px);
+  max-width: calc(var(--chat-column) + 2 * var(--chat-gutter));
   margin-inline: auto;
   box-sizing: border-box;
-  padding-inline: 32px;
+  padding-inline: var(--chat-gutter);
   padding-block: 28px 20px;
 }
 .session-transcript .rich-transcript-message,
@@ -143,7 +148,7 @@
 .transcript-turn-files-more { align-self: center; font-size: 12px; color: var(--nim-text-faint); }
 
 /* The session's checkout reads as a small badge at the top of the reading column. */
-.session-transcript .session-checkout-status { width: min(calc(100% - 64px), var(--chat-reading-width)); margin: 8px auto 0; padding: 0; }
+.session-transcript .session-checkout-status { width: var(--chat-column); margin: 8px auto 0; padding: 0; }
 .session-transcript .session-checkout-status > span:first-child { padding: 1px 9px; border: 1px solid var(--nim-border); border-radius: 999px; font: 11px/18px var(--nim-font-mono, ui-monospace, monospace); color: var(--nim-text-faint); }
 
 /* Running turn: one status line that replaces itself, plus a log that never grows. */
@@ -190,7 +195,7 @@
 /* Queued messages sit in the reading column, as a tray on top of the composer. */
 .session-transcript .prompt-queue-list {
   align-self: center;
-  width: min(calc(100% - 64px), var(--chat-reading-width));
+  width: var(--chat-column);
   margin: 4px auto -6px;
   padding: 8px 10px 12px;
   border: 1px solid var(--nim-border);
@@ -206,7 +211,7 @@
 /* A single, quiet composer aligned with the reading column. */
 .session-transcript .ai-chat-input {
   align-self: center;
-  width: min(calc(100% - 64px), var(--chat-reading-width));
+  width: var(--chat-column);
   margin: 4px auto 9px;
   padding: 5px;
   border: 1px solid var(--nim-border);
@@ -258,9 +263,15 @@
 .chat-appearance-panel .chat-appearance-toggle input { width: auto; }
 .chat-appearance-panel footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--nim-border); font-size: 11px; }
 .chat-appearance-panel [role="alert"] { color: var(--nim-error); }
+@container (max-width: 720px) {
+  /* A query styles the container's descendants only, and the column var is
+     substituted where declared, so both are redeclared one level down. */
+  .session-transcript > * {
+    --chat-gutter: 16px;
+    --chat-column: min(calc(100cqw - 2 * var(--chat-gutter)), var(--chat-reading-width));
+  }
+}
 @container (max-width: 560px) {
-  .session-transcript .rich-transcript-content .rich-transcript-vlist > div { padding-inline: 16px; }
-  .session-transcript .ai-chat-input { width: calc(100% - 32px); margin-bottom: 9px; }
   .session-transcript .rich-transcript-message.user { padding: 12px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .transcript-tool-activity-spinner { animation: none; } }
