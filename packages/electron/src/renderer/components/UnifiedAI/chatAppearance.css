@@ -156,7 +156,12 @@
    words: a quiet note in the reading column instead of a bubble. */
 .session-transcript .fold-turns .rich-transcript-message.user.from-system { width: auto; max-width: none; margin-left: 0; padding: 2px 0 2px 12px; border: 0; border-left: 2px solid var(--nim-border); border-radius: 0; background: transparent !important; }
 .session-transcript .rich-transcript-message.user.from-system .markdown-content { font-size: 12.5px; line-height: 1.6; color: var(--nim-text-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
-.session-transcript .rich-transcript-message.user.from-system:is(:hover, :focus-within) .markdown-content { -webkit-line-clamp: unset; }
+/* Opens on click, not hover: growing under the pointer made the list shift and flicker. */
+.session-transcript .rich-transcript-message.user.from-system { cursor: pointer; }
+.session-transcript .rich-transcript-message.user.from-system:hover { border-left-color: var(--nim-text-faint); }
+.session-transcript .rich-transcript-message.user.from-system:focus-visible { outline: 2px solid var(--nim-primary); outline-offset: 2px; }
+.session-transcript .rich-transcript-message.user.from-system.is-open { cursor: auto; }
+.session-transcript .rich-transcript-message.user.from-system.is-open .markdown-content { -webkit-line-clamp: unset; }
 /* A message with pictures: the pictures sit above the bubble on their own, and
    only the words get the bubble, so there is no card inside a card. */
 .session-transcript .fold-turns .rich-transcript-message.user:has(.message-attachments) { padding: 0; border: 0; border-radius: 0; background: transparent !important; overflow: visible; }

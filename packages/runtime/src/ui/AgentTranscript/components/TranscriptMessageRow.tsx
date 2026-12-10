@@ -866,6 +866,20 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     ? parseChildSessionUpdate(message.text ?? '', message.promptActor)
     : null, [isUser, message.text, message.promptActor]);
   const { isNewGroup } = info;
+  // An automation's note shows three lines until clicked. Expanding on hover
+  // grew the row under the pointer, the list moved it away, and it flickered.
+  const isSystemNote = isUser && message.promptActor === 'system';
+  const [systemNoteOpen, setSystemNoteOpen] = useState(false);
+  const toggleSystemNote = (event: React.MouseEvent | React.KeyboardEvent) => {
+    if ((event.target as HTMLElement).closest('a, button, input, textarea')) return;
+    if ('key' in event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+    } else if (window.getSelection()?.toString()) {
+      return; // selecting text is not a click to fold
+    }
+    setSystemNoteOpen(open => !open);
+  };
 
   const toolEntries = info.toolEntries && (groupToolActivity
     ? <ToolActivityGroup reveal={toolActivityReveal} entries={info.toolEntries} isProcessing={isProcessing} renderEntry={entry => renderToolEntry(entry, toolShared)} />
@@ -969,7 +983,15 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     <div
       data-message-index={index}
       ref={setRef}
-      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''} ${isUser && message.promptActor === 'system' ? 'from-system' : ''}`}
+      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''} ${isSystemNote ? `from-system${systemNoteOpen ? ' is-open' : ''}` : ''}`}
+      {...(isSystemNote ? {
+        role: 'button',
+        tabIndex: 0,
+        'aria-expanded': systemNoteOpen,
+        title: systemNoteOpen ? 'Show less' : 'Show the whole note',
+        onClick: toggleSystemNote,
+        onKeyDown: toggleSystemNote,
+      } : {})}
     >
       {/* Restart indicator line (dev mode only) - rendered before the first message after restart */}
       {info.showRestartLine && (

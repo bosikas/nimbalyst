@@ -7,7 +7,7 @@
  * waste, hence a test.
  */
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptViewMessage } from '../../../../ai/server/types';
 import { setTranscriptToolWidgets, clearTranscriptToolWidgets } from '../../contributions/TranscriptToolWidgetContributions';
@@ -348,6 +348,19 @@ describe('folded turns', () => {
     const opened = fold(messages, true, new Set(['0']));
     expect([opened[1].foldRole, opened[4].foldRole]).toEqual(['step', 'step']);
     expect(opened.some(info => info.fold)).toBe(false);
+  });
+
+  it('opens an automation note on click, not on hover, so the row does not jump under the pointer', () => {
+    const messages = [msg(0, { type: 'user_message', promptActor: 'system', text: 'AWM run · ui-review · turn 4' })];
+    render(<Rows messages={messages} infos={infosFor(messages, null)} tick={0} />);
+    const note = screen.getByRole('button', { name: /AWM run/ });
+    expect(note.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.mouseEnter(note);
+    expect(note.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(note);
+    expect(note.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(note, { key: 'Enter' });
+    expect(note.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('leaves a plain answer without steps unfolded', () => {
