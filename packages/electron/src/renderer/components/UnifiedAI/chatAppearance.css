@@ -24,8 +24,14 @@
   max-width: calc(var(--chat-column) + 2 * var(--chat-gutter));
   margin-inline: auto;
   box-sizing: border-box;
-  padding-inline: var(--chat-gutter);
   padding-block: 28px 20px;
+}
+/* virtua positions each row absolutely at the wrapper's padding edge, so the
+   gutter belongs on the rows; on the wrapper it was ignored and narrow windows
+   ran text edge to edge. */
+.session-transcript .rich-transcript-content .rich-transcript-vlist > div > * {
+  box-sizing: border-box;
+  padding-inline: var(--chat-gutter);
 }
 .session-transcript .rich-transcript-message,
 .session-transcript[data-chat-density] .rich-transcript-message {
