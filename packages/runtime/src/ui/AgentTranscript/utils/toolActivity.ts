@@ -31,7 +31,10 @@ export function describeToolActivity(allEntries: readonly ActivityEntry[]): { ti
     // Every provider's naming (Codex `command_execution`, Vibe "bash: …" titles,
     // `mcp_server.tool` ids) resolves to the same kind and plain label.
     const identity = identifyTool(tool);
-    let title = identity.label;
+    // The agent's own words for a command ("Run backlog server tests") lead;
+    // the command itself follows as the quieter target.
+    let title = identity.summary || identity.label;
+    const summarized = !!identity.summary;
     const shownTarget = identity.kind === 'command' ? readableCommand(identity.target)
       : ['read', 'write', 'edit'].includes(identity.kind) ? compactPath(identity.target) : identity.target;
     let target = excerpt(shownTarget), preview = excerpt(tool?.description ?? '');
@@ -58,9 +61,12 @@ export function describeToolActivity(allEntries: readonly ActivityEntry[]): { ti
       const result = tool.result.slice(0, 1200).trimStart();
       if (!result.startsWith('{') && !result.startsWith('[')) preview = excerpt(result);
     }
-    return { title, target, preview, category };
+    return { title, target, preview, category, summarized };
   });
-  if (descriptions.length === 1) return descriptions[0];
+  if (descriptions.length === 1) {
+    const { title, target, preview } = descriptions[0];
+    return { title, target, preview };
+  }
   const counts = new Map<string, number>();
   for (const d of descriptions) counts.set(d.category, (counts.get(d.category) ?? 0) + 1);
   const titles = [...counts].map(([category, count]) => category === 'read' ? `read ${count} file${count === 1 ? '' : 's'}`
@@ -70,7 +76,7 @@ export function describeToolActivity(allEntries: readonly ActivityEntry[]): { ti
     : category === 'wait' ? 'waited' : `used ${count} tool${count === 1 ? '' : 's'}`);
   // "Ran 3 commands, read 2 files and edited 1 file", not a chain of "and"s.
   const title = titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}` : titles.join('');
-  return { title: title ? title[0].toUpperCase() + title.slice(1) : 'Tool activity', target: '', preview: excerpt([...new Set(descriptions.map(d => d.target || d.title))].join(' · ')) };
+  return { title: title ? title[0].toUpperCase() + title.slice(1) : 'Tool activity', target: '', preview: excerpt([...new Set(descriptions.map(d => d.summarized ? d.title : d.target || d.title))].join(' · ')) };
 }
 
 /** Replayed provider events can carry failure on the tool without a message flag. */

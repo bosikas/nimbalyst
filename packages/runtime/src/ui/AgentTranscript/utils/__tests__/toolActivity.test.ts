@@ -19,6 +19,22 @@ describe('tool activity disclosure', () => {
     expect(describeToolActivity([entry('mcp__nimbalyst__update_session_meta'), command]).title).toBe('Run command');
   });
 
+  it('leads a command with the agent\'s own description and keeps the command beside it', () => {
+    const tests = entry('Bash');
+    Object.assign(tests.message.toolCall!, { arguments: { command: 'cd /work/repo && go test ./internal/backlog/...', description: 'Run backlog server tests' } });
+    expect(describeToolActivity([tests])).toMatchObject({ title: 'Run backlog server tests', target: 'go test ./internal/backlog/...' });
+
+    const format = entry('Bash');
+    Object.assign(format.message.toolCall!, { arguments: { command: 'gofmt -l .', description: 'List unformatted Go files' } });
+    const bare = entry('Bash');
+    Object.assign(bare.message.toolCall!, { arguments: { command: 'git status' } });
+    expect(describeToolActivity([tests, format, bare])).toMatchObject({ title: 'Ran 3 commands', preview: 'Run backlog server tests · List unformatted Go files · git status' });
+
+    const essay = entry('Bash');
+    Object.assign(essay.message.toolCall!, { arguments: { command: 'make', description: 'Build everything.\nThen run the checks.' } });
+    expect(describeToolActivity([essay])).toMatchObject({ title: 'Run command', target: 'make' });
+  });
+
   it('describes the real action and target without replacing the original evidence', () => {
     const input = entry('mcp__nimbalyst__session_send_prompt');
     Object.assign(input.message.toolCall!, { arguments: { sessionName: 'PR stack feedback fixes', prompt: 'Review the callback extension and confirm ownership.' } });

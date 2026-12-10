@@ -22,6 +22,11 @@ export interface ToolIdentity {
   server?: string;
   /** The file, command or query the call acted on, when known. */
   target: string;
+  /**
+   * The agent's own one-line account of a command ("Run backlog server tests").
+   * Claude sends it with every shell call; other providers rarely do.
+   */
+  summary?: string;
 }
 
 interface ToolLike {
@@ -70,7 +75,13 @@ const stringArg = (args: Record<string, unknown>, ...keys: string[]) => {
   return '';
 };
 
-const BASE_KINDS: Array<[RegExp, ToolKind, string]> = [
+/** A short single-line description reads as a label; anything longer stays in the card. */
+const commandSummary = (args: Record<string, unknown>) => {
+  const value = typeof args.description === 'string' ? args.description.trim() : '';
+  return value && !value.includes('\n') && value.length <= 120 ? value : '';
+};
+
+const BASE_KINDS:Array<[RegExp, ToolKind, string]> = [
   [/^(read|read_file|view)$/, 'read', 'Read file'],
   [/^(bash|shell|command_execution|exec_command|execute_command|run_shell_command|local_shell)$/, 'command', 'Run command'],
   [/^(write|write_file|create_file)$/, 'write', 'Write file'],
@@ -109,7 +120,8 @@ export function identifyTool(tool: ToolLike | undefined): ToolIdentity {
       : kind === 'message' ? stringArg(args, 'sessionName', 'sessionTitle', 'targetSessionName', 'target', 'sessionId', 'targetSessionId')
       : kind === 'read' || kind === 'write' || kind === 'edit' ? path
       : '';
-    return { kind, label: kind === 'edit' && base.includes('write') ? 'Write file' : label, target, ...(mcp ? { server: sentence(mcp.server) } : {}) };
+    const summary = kind === 'command' ? commandSummary(args) : '';
+    return { kind, label: kind === 'edit' && base.includes('write') ? 'Write file' : label, target, ...(summary ? { summary } : {}), ...(mcp ? { server: sentence(mcp.server) } : {}) };
   }
   if (mcp) return { kind: 'mcp', label: sentence(mcp.tool), server: sentence(mcp.server), target: '' };
   const display = (tool?.toolDisplayName ?? '').trim();
