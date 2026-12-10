@@ -4,7 +4,7 @@ import { safeHandle } from '../utils/ipcRegistry';
 export type BrowserPanelCommand =
   | 'sessions:list' | 'sessions:get' | 'sessions:create' | 'sessions:search' | 'sessions:list-children'
   | 'sessions:update-title' | 'sessions:update-metadata' | 'sessions:update-pinned'
-  | 'sessions:create-child' | 'sessions:update-session-metadata'
+  | 'sessions:create-child' | 'sessions:update-session-metadata' | 'sessions:archive-empty-workstream'
   | 'ai-session-state:get-running' | 'ai-session-state:get-state'
   | 'ai:getModels' | 'ai:listPendingPrompts' | 'ai:createQueuedPrompt' | 'ai:triggerQueueProcessing'
   | 'ai:compactSession' | 'ai:deleteQueuedPrompt' | 'ai:sendQueuedVibePromptNow'

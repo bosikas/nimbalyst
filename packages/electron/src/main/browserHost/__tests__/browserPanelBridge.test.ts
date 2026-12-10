@@ -222,6 +222,7 @@ beforeEach(() => {
 it('rejects unmatched workspaces, foreign session IDs and unmapped desktop IPC', async () => {
   mocks.getSession.mockResolvedValue({ workspacePath: '/other' });
   await expect(dispatch('sessions:list', ['/other'])).rejects.toThrow('workspace denied');
+  await expect(dispatch('sessions:archive-empty-workstream', ['foreign', '/workspace'])).rejects.toThrow('Session not found');
   await expect(dispatch('ai:createQueuedPrompt', ['foreign', 'prompt'])).rejects.toThrow('Session not found');
   await expect(dispatch('filesystem:readFile', ['/other/private'])).rejects.toThrow('unavailable');
   expect(mocks.invoke).not.toHaveBeenCalled();
@@ -233,6 +234,8 @@ it('uses native archive validation with the configured workspace and only the re
   await expect(dispatch('sessions:update-metadata', ['local', { isArchived: true, provider: 'other' }]))
     .resolves.toEqual({ success: true });
   expect(mocks.invoke).toHaveBeenCalledWith('sessions:update-metadata', mocks.sender, ['local', { isArchived: true }]);
+  await expect(dispatch('sessions:archive-empty-workstream', ['local', '/workspace'])).resolves.toEqual({ success: true });
+  expect(mocks.invoke).toHaveBeenCalledWith('sessions:archive-empty-workstream', mocks.sender, ['local', '/workspace']);
   mocks.getWorktree.mockResolvedValue({ projectPath: '/other' });
   await expect(dispatch('worktree:archive', ['foreign', '/workspace'])).rejects.toThrow('Worktree not found');
 });

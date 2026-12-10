@@ -125,6 +125,9 @@ export async function invokeBrowserPanel(workspacePath: string, extensionId: str
       if (typeof update.isArchived !== 'boolean') throw new Error('Invalid archive change');
       return invoke(channel, [await requireSession(first), { isArchived: update.isArchived }]);
     }
+    case 'sessions:archive-empty-workstream':
+      assertWorkspace(second);
+      return invoke(channel, [await requireSession(first), workspacePath]);
     case 'sessions:create': {
       const input = record(first);
       assertWorkspace(input.workspaceId);

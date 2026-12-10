@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { SQLiteDatabase } from '../../database/sqlite/SQLiteDatabase';
 import { createPGLiteSessionStore } from '../PGLiteSessionStore';
-import { readSessionSubtree, findSessionTreeRoot, SESSION_SUBTREE_SQL, SESSION_DESCENDANTS_CTE, type HierarchyDatabase } from '../sessionHierarchy';
+import { archiveEmptyWorkstream, readSessionSubtree, findSessionTreeRoot, SESSION_SUBTREE_SQL, SESSION_DESCENDANTS_CTE, type HierarchyDatabase } from '../sessionHierarchy';
 import { migrateSessionTrees } from '../sessionTreeMigration';
 import { healArchivedWorkstreamChildren } from '../healArchivedWorkstreamChildren';
 import { assertChildSpawnCapacity, reserveChildSpawnCapacity, getSpawnedSessionRows } from '../metaAgentSessionQueries';
@@ -28,7 +28,7 @@ const PG_SCHEMA = `CREATE TABLE worktrees (id TEXT PRIMARY KEY, name TEXT, branc
     is_archived BOOLEAN DEFAULT FALSE, is_pinned BOOLEAN DEFAULT FALSE, status TEXT DEFAULT 'idle', last_activity TIMESTAMPTZ,
     last_read_timestamp TIMESTAMPTZ, last_document_state JSONB
   );
-  CREATE TABLE ai_agent_messages (id INTEGER, session_id TEXT, direction TEXT, hidden BOOLEAN);
+  CREATE TABLE ai_agent_messages (id INTEGER, session_id TEXT, direction TEXT, hidden BOOLEAN, created_at TIMESTAMPTZ, message_kind TEXT);
   CREATE TABLE queued_prompts (id TEXT PRIMARY KEY, session_id TEXT, prompt TEXT, status TEXT);`;
 
 async function openBackend(backend: 'pglite' | 'sqlite') {
@@ -102,6 +102,31 @@ it.each(['pglite', 'sqlite'] as const)('%s executes recursive fetch/count/archiv
     }
     expect(await findSessionTreeRoot(db, 'chain-20', '/p')).toBe('chain-0');
     expect(Number((await readSessionSubtree(db, 'chain-0', '/p')).find(row => row.id === 'chain-20')?.depth)).toBe(20);
+  } finally { await close(); }
+});
+
+it.each(['pglite', 'sqlite'] as const)('%s archives only a workstream whose descendants are all archived', async backend => {
+  const { db, close } = await openBackend(backend);
+  try {
+    const store = createPGLiteSessionStore(db);
+    await store.create({ id: 'group', provider: 'claude-code', workspaceId: '/p', sessionType: 'workstream' });
+    await store.create({ id: 'parent', provider: 'claude-code', workspaceId: '/p', parentSessionId: 'group' });
+    await store.create({ id: 'leaf', provider: 'claude-code', workspaceId: '/p', parentSessionId: 'parent' });
+    await store.updateMetadata('parent', { isArchived: true });
+    await store.updateMetadata('leaf', { isArchived: false });
+    expect(await archiveEmptyWorkstream(db, 'group', '/p')).toBe(false);
+    expect((await store.get('leaf'))?.isArchived).toBe(false);
+    expect((await store.get('group'))?.isArchived).toBe(false);
+
+    await store.updateMetadata('leaf', { isArchived: true });
+    expect(await archiveEmptyWorkstream(db, 'group', '/other')).toBe(false);
+    expect(await archiveEmptyWorkstream(db, 'leaf', '/p')).toBe(false);
+    expect(await archiveEmptyWorkstream(db, 'group', '/p')).toBe(true);
+    expect((await store.get('group'))?.isArchived).toBe(true);
+    expect(await archiveEmptyWorkstream(db, 'group', '/p')).toBe(false);
+    await store.create({ id: 'later', provider: 'claude-code', workspaceId: '/p', parentSessionId: 'group' });
+    expect(await healArchivedWorkstreamChildren(db)).toEqual({ healed: 0 });
+    expect((await store.get('later'))?.isArchived).toBe(false);
   } finally { await close(); }
 });
 

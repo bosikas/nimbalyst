@@ -7,8 +7,9 @@
  * orphans that kept counting toward the active total. The write path now
  * cascades, but pre-existing orphans need a one-time cleanup.
  *
- * This runs idempotently at startup: it archives any active session whose
- * parent session is archived. After the first successful pass (and with the
+ * This runs idempotently at startup for legacy subtree archives. An empty
+ * workstream archive never authorizes archiving a session added later.
+ * After the first successful pass (and with the
  * write-path cascade in place) subsequent runs find nothing to do and issue
  * no write.
  */
@@ -19,6 +20,7 @@ type PGliteLike = {
 
 const ARCHIVED_SUBTREES = `WITH RECURSIVE archived_subtrees(id, workspace_id) AS (
   SELECT id, workspace_id FROM ai_sessions WHERE is_archived = TRUE
+    AND COALESCE(CAST(metadata->>'archivedAsEmptyWorkstream' AS TEXT), 'false') NOT IN ('true', '1')
   UNION
   SELECT c.id, c.workspace_id FROM ai_sessions c JOIN archived_subtrees p ON c.parent_session_id = p.id AND c.workspace_id = p.workspace_id
 )`;

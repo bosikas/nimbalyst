@@ -31,7 +31,7 @@ import { destroyProviderForArchivedSession } from '../services/ai/archiveSession
 import { sessionCreationPolicy, sessionPolicyPatch } from '@nimbalyst/runtime/ai/sessionPolicy';
 import { resolveSessionModelSelection } from '../services/ai/sessionModelSelection';
 import { inheritedOwnership, readSessionOwner, stripOwnerControlledMetadata } from '../services/extensionSessions/sessionOwnership';
-import { readSessionSubtree } from '../services/sessionHierarchy';
+import { archiveEmptyWorkstream, readSessionSubtree } from '../services/sessionHierarchy';
 import { recordDeletedExternalSession } from '../services/externalSessions/deletedExternalSessions';
 import { externalIdentityForSession } from '../services/externalSessions/ExternalSessionPersistence';
 import { isLocalWikiItemId } from '../services/localWiki/localWikiItemIds';
@@ -367,6 +367,24 @@ export async function registerSessionHandlers() {
             return { success: true };
         } catch (error) {
             console.error('[SessionHandlers] Failed to update session metadata:', error);
+            return { success: false, error: String(error) };
+        }
+    });
+
+    registerBrowserPanelCommand('sessions:archive-empty-workstream', async (_event, sessionId: string, workspacePath: string) => {
+        try {
+            if (typeof sessionId !== 'string' || !sessionId.trim() || typeof workspacePath !== 'string' || !workspacePath.trim()) {
+                throw new Error('Session ID and workspace path are required');
+            }
+            const archived = await archiveEmptyWorkstream(database, sessionId, workspacePath);
+            if (archived) {
+                for (const window of BrowserWindow.getAllWindows()) {
+                    if (!window.isDestroyed()) window.webContents.send('sessions:session-updated', sessionId, { isArchived: true });
+                }
+            }
+            return { success: true, archived };
+        } catch (error) {
+            console.error('[SessionHandlers] Failed to archive empty workstream:', error);
             return { success: false, error: String(error) };
         }
     });

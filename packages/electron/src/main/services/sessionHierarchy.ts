@@ -145,6 +145,26 @@ export const SESSION_DESCENDANTS_CTE = `WITH RECURSIVE session_subtree(id, works
   WHERE c.workspace_id = p.workspace_id
 )`;
 
+/** Close the container only. Check for open descendants in the same write. */
+export function archiveEmptyWorkstream(db: HierarchyDatabase, sessionId: string, workspaceId: string): Promise<boolean> {
+  return withHierarchyWrite(async () => {
+    const patch = { archivedAsEmptyWorkstream: true };
+    const { rows } = await db.query<{ id: string }>(`${SESSION_DESCENDANTS_CTE}
+      UPDATE ai_sessions SET is_archived = TRUE,
+        metadata = ${sessionMetadataMergeSql("COALESCE(metadata, '{}'::jsonb)", 3, patch)}
+      WHERE id = $1 AND workspace_id = $2 AND session_type = 'workstream'
+        AND COALESCE(is_archived, FALSE) = FALSE
+        AND NOT EXISTS (
+          SELECT 1 FROM session_subtree t JOIN ai_sessions s ON s.id = t.id
+          WHERE t.id <> $1 AND COALESCE(s.is_archived, FALSE) = FALSE
+        )
+      RETURNING id`, [sessionId, workspaceId, JSON.stringify(patch)]);
+    if (!rows.length) return false;
+    await publishSubtreeArchive([sessionId], true);
+    return true;
+  });
+}
+
 export const SESSION_SUBTREE_SQL = `WITH RECURSIVE subtree(id, depth, workspace_id) AS (
     SELECT id, 0, workspace_id FROM ai_sessions WHERE id = $1 AND workspace_id = $2
     UNION
