@@ -67,8 +67,8 @@ describe('WindowTopBar', () => {
 
     const git = screen.getByTestId('window-top-bar-git-status');
     expect(git.textContent).toContain('feature/custom-title-bar');
-    expect(git.textContent).toContain('Modified');
-    expect(git.textContent).toContain('2');
+    expect(git.textContent).toContain('Uncommitted');
+    expect(git.textContent).toContain('2 unpushed');
     expect(git.textContent).toContain('3');
     expect(git.querySelector('[data-icon="arrow_upward"]')).not.toBeNull();
     expect(git.querySelector('[data-icon="arrow_downward"]')).not.toBeNull();
@@ -161,6 +161,7 @@ describe('WindowTopBar', () => {
   });
 
   it('opens git actions from the intermediate status control', () => {
+    const onFetch = vi.fn();
     const onPull = vi.fn();
     const onPush = vi.fn();
     const onOpenLog = vi.fn();
@@ -169,11 +170,13 @@ describe('WindowTopBar', () => {
         workspaceName="Repo"
         activeModeLabel="Files"
         gitStatus={{ branch: 'main', hasUncommitted: false, ahead: 1, behind: 2 }}
-        gitActions={{ onPull, onPush, onOpenLog }}
+        gitActions={{ onFetch, onPull, onPush, onOpenLog }}
       />,
     );
 
     fireEvent.click(screen.getByTestId('window-top-bar-git-status'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Fetch' }));
+    expect(onFetch).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Pull' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Push' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Open Git Log' }));

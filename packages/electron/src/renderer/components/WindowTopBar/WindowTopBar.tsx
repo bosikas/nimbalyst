@@ -16,6 +16,7 @@ import { WindowMenuBar } from './WindowMenuBar';
 
 export interface WindowTopBarGitStatus {
   branch: string;
+  hasUpstream?: boolean;
   ahead: number;
   behind: number;
   hasUncommitted: boolean;
@@ -69,6 +70,7 @@ export interface WindowTopBarGitRepo {
 }
 
 export interface WindowTopBarGitActions {
+  onFetch?: () => void;
   onPull: () => void;
   onPush: () => void;
   onOpenLog: () => void;
@@ -87,7 +89,7 @@ export interface WindowTopBarGitActions {
   onOpenActivity?: () => void;
   onOpenExtensionSettings?: () => void;
   gitLogAvailable?: boolean;
-  busyAction?: 'pull' | 'push' | null;
+  busyAction?: 'fetch' | 'pull' | 'push' | null;
   /**
    * Foreground Git activity projected from the main-process journal, covering
    * commands this window did not start (Git panel, agent sessions).
@@ -363,12 +365,14 @@ function GitStatusMenu({
 }) {
   const menu = useFloatingMenu({ placement: 'bottom-end' });
   const activityDescription = describeGitActivity(actions.activity);
+  const noUpstream = gitStatus?.hasUpstream === false && gitStatus.branch !== 'HEAD';
   const branchTitle = gitStatus
     ? [
         gitStatus.branch,
-        gitStatus.hasUncommitted ? 'Modified' : null,
-        gitStatus.ahead > 0 ? `${gitStatus.ahead} ahead` : null,
-        gitStatus.behind > 0 ? `${gitStatus.behind} behind` : null,
+        gitStatus.hasUncommitted ? 'Uncommitted changes' : null,
+        noUpstream ? 'No upstream branch to compare with' : null,
+        gitStatus.ahead > 0 ? `${gitStatus.ahead} unpushed` : null,
+        gitStatus.behind > 0 ? `${gitStatus.behind} to pull` : null,
         activityDescription,
       ].filter(Boolean).join(' · ')
     : 'Git unavailable';
@@ -406,7 +410,7 @@ function GitStatusMenu({
         <MaterialSymbol icon="account_tree" size={16} />
         {showRepos && (
           <span
-            className="window-top-bar__git-repo min-w-0 shrink-0 overflow-hidden text-nim-muted text-ellipsis whitespace-nowrap"
+            className="window-top-bar__git-repo min-w-0 max-w-[20%] shrink-0 overflow-hidden text-nim-muted text-ellipsis whitespace-nowrap"
             data-testid="window-top-bar-git-repo"
           >
             {repos.find(repo => repo.path === actions.activeRepoPath)?.label ?? ''}
@@ -419,24 +423,28 @@ function GitStatusMenu({
             </span>
             {gitStatus.hasUncommitted && (
               <span className={`window-top-bar__git-detail window-top-bar__dirty text-nim-warning ${GIT_DETAIL}`}>
-                Modified
+                <span className="window-top-bar__git-label">Uncommitted</span>
+                <span aria-hidden="true" className="window-top-bar__git-short">*</span>
               </span>
+            )}
+            {noUpstream && (
+              <span className={`window-top-bar__git-label text-nim-muted ${GIT_DETAIL}`}>No upstream</span>
             )}
             {gitStatus.ahead > 0 && (
               <span
-                className={`window-top-bar__git-detail window-top-bar__git-count inline-flex items-center gap-px text-nim-faint ${GIT_DETAIL}`}
-                title={`${gitStatus.ahead} ahead`}
-                aria-label={`${gitStatus.ahead} ahead`}
+                className={`window-top-bar__git-detail window-top-bar__git-count inline-flex items-center gap-px text-nim-warning ${GIT_DETAIL}`}
+                title={`${gitStatus.ahead} unpushed`}
+                aria-label={`${gitStatus.ahead} unpushed`}
               >
                 <MaterialSymbol icon="arrow_upward" size={14} />
-                {gitStatus.ahead}
+                {gitStatus.ahead}<span className="window-top-bar__git-unpushed"> unpushed</span>
               </span>
             )}
             {gitStatus.behind > 0 && (
               <span
                 className={`window-top-bar__git-detail window-top-bar__git-count inline-flex items-center gap-px text-nim-faint ${GIT_DETAIL}`}
-                title={`${gitStatus.behind} behind`}
-                aria-label={`${gitStatus.behind} behind`}
+                title={`${gitStatus.behind} to pull`}
+                aria-label={`${gitStatus.behind} to pull`}
               >
                 <MaterialSymbol icon="arrow_downward" size={14} />
                 {gitStatus.behind}
@@ -452,7 +460,7 @@ function GitStatusMenu({
             reflow every time a background-ish command starts and stops. */}
         {latestActivity && (
           <span
-            className="window-top-bar__git-activity inline-flex items-center gap-1 min-w-0 text-nim-muted"
+            className="window-top-bar__git-activity max-w-[20%] inline-flex items-center gap-1 min-w-0 text-nim-muted"
             data-testid="window-top-bar-git-activity"
             data-source={latestActivity.source}
             role="status"
@@ -482,6 +490,9 @@ function GitStatusMenu({
             className={`window-top-bar__menu window-top-bar__git-menu min-w-[210px] max-w-[min(420px,calc(100vw-24px))] ${MENU_SURFACE} ${NO_DRAG_REGION}`}
             data-testid="window-top-bar-git-menu"
           >
+            <div className="window-top-bar__git-summary px-2 py-1 text-[11px] text-nim select-text [overflow-wrap:anywhere]">
+              {branchTitle}
+            </div>
             {showRepos && (
               <>
                 <div className="window-top-bar__menu-heading px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-nim-faint">
@@ -546,6 +557,19 @@ function GitStatusMenu({
                 ))}
                 <div className="window-top-bar__menu-separator h-px my-1 mx-0.5 bg-[var(--nim-border)]" />
               </>
+            )}
+            {actions.onFetch && (
+              <button
+                type="button"
+                role="menuitem"
+                className={`window-top-bar__menu-item ${MENU_ITEM}`}
+                disabled={!gitStatus || busy}
+                onClick={actions.onFetch}
+                title="Check for remote commits without changing your files"
+              >
+                <MaterialSymbol icon="refresh" size={17} />
+                <span>{actions.busyAction === 'fetch' ? 'Fetching…' : 'Fetch'}</span>
+              </button>
             )}
             <button
               type="button"

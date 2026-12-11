@@ -182,6 +182,11 @@ function expectArgv(args: string[]): void {
 }
 
 describe('exact argv and preserved behavior', () => {
+  it('lets Git choose the tracked remote for title bar fetches', async () => {
+    await invoke('git:fetch', '/fixture', { useBranchRemote: true });
+    expectArgv(['fetch']);
+  });
+
   it('defaults only absent or undefined fields and preserves push precedence and ignored branch', async () => {
     for (const options of [undefined, {}, { remote: undefined, branch: undefined, force: undefined, setUpstream: undefined }]) {
       await invoke('git:push', '/fixture', options);

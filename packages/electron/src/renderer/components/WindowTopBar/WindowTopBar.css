@@ -9,3 +9,22 @@
 .window-top-bar__panel-button[data-collapsed="false"]:hover { color: var(--nim-text); }
 .window-top-bar__panel-split-toggle { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .window-top-bar :is(.window-top-bar__panel-split-caret,.window-top-bar__create-caret) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+/* Keep room for the branch before showing longer labels and activity. */
+.window-top-bar__git-slot { container-type: inline-size; }
+.window-top-bar__git-short { display: none; }
+@container (max-width: 380px) {
+  .window-top-bar__git-label, .window-top-bar__git-repo { display: none; }
+  .window-top-bar__git-short { display: inline; }
+}
+.window-top-bar__git-unpushed { white-space: pre; }
+@container (max-width: 260px) {
+  .window-top-bar__git-unpushed { display: none; }
+}
+@container (max-width: 320px) {
+  .window-top-bar__git-activity { display: none; }
+  .window-top-bar__git { gap: 2px; padding-inline: 2px; }
+}
+@container (max-width: 140px) {
+  .window-top-bar__git > .material-symbols-outlined { display: none; }
+}

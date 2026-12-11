@@ -14,7 +14,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { ModelIdentifier } from '@nimbalyst/runtime/ai/server/types';
 import {
-  gitStatusAtom,
+  type GitStatus,
   gitCommitsAtom,
   isCommittingAtom,
   worktreeRefreshCounterAtom,
@@ -87,8 +87,9 @@ interface GitOperationsPanelProps {
 export const GitOperationsPanel: React.FC<GitOperationsPanelProps> = React.memo(
   ({ workspacePath, workstreamId, sessionId, editedFiles, worktreeId, worktreePath, onWorktreeArchived, onFileClick }) => {
     // Use useAtomValue for read-only, useSetAtom for write-only to minimize re-renders
-    const gitStatus = useAtomValue(gitStatusAtom);
-    const setGitStatus = useSetAtom(gitStatusAtom);
+    // A session worktree can differ from the title bar's selected repository.
+    // Its status must never replace the branch targeted by Pull and Push.
+    const [panelStatus, setPanelStatus] = useState<{ path: string; status: GitStatus } | null>(null);
     const gitCommits = useAtomValue(gitCommitsAtom);
     const setGitCommits = useSetAtom(gitCommitsAtom);
     const isCommitting = useAtomValue(isCommittingAtom);
@@ -105,6 +106,10 @@ export const GitOperationsPanel: React.FC<GitOperationsPanelProps> = React.memo(
      */
     const activeFileRepoPath = useAtomValue(activeFileRepoPathAtom);
     const statusRepoPath = worktreePath || activeFileRepoPath || workspacePath;
+    const gitStatus = panelStatus?.path === statusRepoPath ? panelStatus?.status : null;
+    const setGitStatus = useCallback((status: GitStatus) => {
+      if (statusRepoPath) setPanelStatus({ path: statusRepoPath, status });
+    }, [statusRepoPath]);
 
     /**
      * Roots a file may live under and still be committable from this panel. A

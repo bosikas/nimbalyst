@@ -184,6 +184,7 @@ export function resolveGitDiffTarget(
 
 interface GitStatusResult {
   branch: string;
+  hasUpstream?: boolean;
   ahead: number;
   behind: number;
   hasUncommitted: boolean;
@@ -356,6 +357,7 @@ export async function readBranchStatus(repoPath: string): Promise<GitStatusResul
   const status = await git.status();
   return {
     branch: normalizeCurrentBranch(status.current) || 'HEAD',
+    hasUpstream: Boolean(status.tracking),
     ahead: status.ahead || 0,
     behind: status.behind || 0,
     hasUncommitted: !status.isClean(),
@@ -637,17 +639,17 @@ export function registerGitHandlers(): void {
    */
   safeHandle(
     'git:fetch',
-    async (_event, repoPath: string, options?: { remote?: string }):
+    async (_event, repoPath: string, options?: { remote?: string; useBranchRemote?: boolean }):
       Promise<{ success: boolean; error?: string }> => {
       validateGitCwd(repoPath, 'repoPath');
-      validateGitOptions(options, [], ['remote']);
+      validateGitOptions(options, ['useBranchRemote'], ['remote']);
       if (!isGitRepository(repoPath)) return { success: false, error: 'Not a git repository' };
 
       try {
         const result = await runGitCommandStreaming(
           operationLog,
           repoPath,
-          ['fetch', '--', options?.remote === undefined ? 'origin' : options.remote],
+          options?.useBranchRemote ? ['fetch'] : ['fetch', '--', options?.remote === undefined ? 'origin' : options.remote],
         );
         return result.success ? { success: true } : { success: false, error: result.error };
       } catch (error) {

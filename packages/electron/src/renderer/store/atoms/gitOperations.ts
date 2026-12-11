@@ -15,6 +15,7 @@ import { activeWorkspacePathAtom } from './openProjects';
 
 export interface GitStatus {
   branch: string;
+  hasUpstream?: boolean;
   ahead: number;
   behind: number;
   hasUncommitted: boolean;

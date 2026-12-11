@@ -265,7 +265,7 @@ import {
 import { gitStatusAtom } from './store/atoms/gitOperations';
 import { activeFileRepoPathAtom, workspaceRepoPathsAtom } from './store/atoms/workspaceRepos';
 import { repoLabels } from './utils/workspaceRepos';
-import { normalizeGitStatus } from './utils/gitStatus';
+import { createGitStatusReader, normalizeGitStatus } from './utils/gitStatus';
 import { useGitActivity, type GitActivityEntry } from './hooks/useGitActivity';
 import {
   GIT_SHOW_OUTPUT_REQUEST_EVENT,
@@ -323,7 +323,7 @@ import {
 } from './store/atoms/terminals';
 
 interface TitleBarGitActionState {
-  busyAction: 'pull' | 'push' | null;
+  busyAction: 'fetch' | 'pull' | 'push' | null;
   feedback: { kind: 'success' | 'error'; message: string } | null;
 }
 const IDLE_TITLE_BAR_GIT_ACTION: TitleBarGitActionState = { busyAction: null, feedback: null };
@@ -731,6 +731,8 @@ export default function App() {
   const setGitStatus = useSetAtom(gitStatusAtom);
   // The title bar's own pull/push, per repository: a pull in one repository
   // must not grey out pull and push for the others.
+  const refreshTitleBar = useRef<((path: string) => void) | null>(null);
+  const lastFetch = useRef(new Map<string, number>());
   const [gitActionByRepo, setGitActionByRepo] = useState<Record<string, TitleBarGitActionState>>({});
   const setGitActionForRepo = useCallback((repoPath: string, update: (current: TitleBarGitActionState) => TitleBarGitActionState) => {
     setGitActionByRepo((current) => ({ ...current, [repoPath]: update(current[repoPath] ?? IDLE_TITLE_BAR_GIT_ACTION) }));
@@ -826,45 +828,18 @@ export default function App() {
   }, [workspacePath]);
 
   useEffect(() => {
-    let cancelled = false;
     setGitStatus(null);
-    if (!gitRepoPath) return () => {
-      cancelled = true;
+    if (!gitRepoPath) return;
+    const reader = createGitStatusReader(
+      () => window.electronAPI.invoke('git:status', gitRepoPath),
+      setGitStatus,
+    );
+    const { refreshGitStatus, applySnapshot } = reader;
+    const onFocus = () => { void refreshGitStatus(); };
+    refreshTitleBar.current = path => {
+      if (path === gitRepoPath) void refreshGitStatus();
     };
-
-    // Two orderings can regress the displayed counts: a `git:status` response
-    // landing after a newer one, and a revisioned snapshot arriving out of
-    // order. `generation` settles the first, `appliedRevision` the second.
-    let generation = 0;
-    let appliedGeneration = 0;
-    let appliedRevision = -1;
-
-    const applySnapshot = (status: unknown, revision?: number) => {
-      if (cancelled) return;
-      if (revision !== undefined) {
-        if (revision <= appliedRevision) return;
-        appliedRevision = revision;
-      }
-      appliedGeneration = ++generation;
-      setGitStatus(normalizeGitStatus(status));
-    };
-
-    const refreshGitStatus = async () => {
-      const requested = ++generation;
-      try {
-        const result = await window.electronAPI?.invoke('git:status', gitRepoPath);
-        if (cancelled || requested < appliedGeneration) return;
-        appliedGeneration = requested;
-        setGitStatus(normalizeGitStatus(result));
-      } catch (error) {
-        if (!cancelled && requested >= appliedGeneration) {
-          appliedGeneration = requested;
-          setGitStatus(null);
-          console.error('[App] Failed to refresh title-bar git status:', error);
-        }
-      }
-    };
-
+    window.addEventListener('focus', onFocus);
     void refreshGitStatus();
     const unsubscribe = window.electronAPI?.git?.onStatusChanged?.((data) => {
       // Multi-root: a move in a repo the indicator is not showing must not
@@ -882,7 +857,9 @@ export default function App() {
     });
 
     return () => {
-      cancelled = true;
+      reader.dispose();
+      window.removeEventListener('focus', onFocus);
+      refreshTitleBar.current = null;
       unsubscribe?.();
     };
   }, [setGitStatus, gitRepoPath]);
@@ -1475,22 +1452,25 @@ export default function App() {
    * keeps this bar and the Git panel on the same counts. Re-reading here raced
    * that broadcast and could put the older answer on screen.
    */
-  const runTitleBarGitAction = useCallback(async (action: 'pull' | 'push') => {
+  const runTitleBarGitAction = useCallback(async (action: 'fetch' | 'pull' | 'push') => {
     // The repository is fixed at the click: the result lands on it even when
     // the user has moved the indicator to another repository meanwhile.
     const repoPath = gitRepoPath;
     if (!repoPath || gitActionByRepo[repoPath]?.busyAction) return;
     setGitActionForRepo(repoPath, () => ({ busyAction: action, feedback: null }));
     try {
-      const result = await window.electronAPI.invoke(`git:${action}`, repoPath);
+      const result = action === 'fetch'
+        ? await window.electronAPI.invoke('git:fetch', repoPath, { useBranchRemote: true })
+        : await window.electronAPI.invoke(`git:${action}`, repoPath);
       if (!result?.success) {
         throw new Error(result?.error || `Git ${action} failed`);
       }
+      if (action !== 'push') lastFetch.current.set(repoPath, Date.now());
       setGitActionForRepo(repoPath, () => ({
         busyAction: null,
         feedback: {
           kind: 'success',
-          message: action === 'pull' ? 'Pull completed' : 'Push completed',
+          message: action === 'fetch' ? 'Fetch completed' : action === 'pull' ? 'Pull completed' : 'Push completed',
         },
       }));
     } catch (error) {
@@ -1501,6 +1481,8 @@ export default function App() {
           message: error instanceof Error ? error.message : String(error),
         },
       }));
+    } finally {
+      refreshTitleBar.current?.(repoPath);
     }
   }, [gitActionByRepo, gitRepoPath, setGitActionForRepo]);
 
@@ -2951,7 +2933,16 @@ export default function App() {
             repos: gitReposForTopBar,
             activeRepoPath: gitRepoPath,
             onSelectRepo: setPinnedGitRepoPath,
-            onMenuOpen: loadGitRepoBranches,
+            onFetch: () => { void runTitleBarGitAction('fetch'); },
+            onMenuOpen: () => {
+              loadGitRepoBranches();
+              if (!gitRepoPath) return;
+              refreshTitleBar.current?.(gitRepoPath);
+              if (gitStatus?.hasUpstream && gitActionState.feedback?.kind !== 'error'
+                && Date.now() - (lastFetch.current.get(gitRepoPath) ?? 0) >= 60_000) {
+                void runTitleBarGitAction('fetch');
+              }
+            },
             gitLogAvailable:
               getPanelById('com.nimbalyst.git.git-log')?.placement === 'bottom',
             busyAction: gitActionState.busyAction,
