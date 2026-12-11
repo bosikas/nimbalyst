@@ -1,4 +1,4 @@
-import { isHookAsk } from '../../permissions/permissionPromptPolicy';
+import { isHookAsk, isRoutineCoreTool } from '../../permissions/permissionPromptPolicy';
 
 export type ToolDecision = { behavior: 'allow' | 'deny'; updatedInput?: any; message?: string };
 
@@ -8,6 +8,7 @@ interface TrustStatus {
 }
 
 interface ResolveImmediateToolDecisionDeps {
+  builtinCore?: boolean;
   internalMcpTools: readonly string[];
   teamTools: readonly string[];
   trustChecker?: (path: string) => TrustStatus;
@@ -118,6 +119,9 @@ export async function resolveImmediateToolDecision(
       deps.logSecurity('[canUseTool] Auto mode: classifier escalated tool, skipping bypass-all shortcut:', { toolName });
     }
 
+    if (trustStatus.mode === 'allow-all' && !hookAsked && deps.builtinCore && isRoutineCoreTool(toolName)) {
+      return { behavior: 'allow', updatedInput: input };
+    }
     if (trustStatus.mode === 'allow-all' && !hookAsked && ALLOW_ALL_FILE_EDIT_TOOLS.includes(toolName)) {
       deps.logSecurity('[canUseTool] Allow-all mode, auto-approving file tool:', { toolName });
       return { behavior: 'allow', updatedInput: input };

@@ -1,4 +1,9 @@
 export function extractResultChunkErrorMessage(chunk: any): string {
+  if (!chunk.is_error) {
+    if (chunk.stop_reason === 'max_tokens') return 'Claude stopped at the token limit.';
+    if (chunk.stop_reason === 'model_context_window_exceeded') return 'Claude reached the context limit.';
+    if (chunk.stop_reason === 'refusal') return 'Claude declined to continue.';
+  }
   let errorMessage = chunk.result || chunk.error || chunk.message || chunk.error_message;
 
   if (typeof errorMessage === 'string') {
@@ -18,7 +23,17 @@ export function extractResultChunkErrorMessage(chunk: any): string {
     return errorMessage;
   }
 
-  return JSON.stringify(chunk, null, 2);
+  const errors = Array.isArray(chunk.errors)
+    ? chunk.errors.filter((value: unknown) => typeof value === 'string' && value.trim())
+    : [];
+  if (errors.length) return errors.join('\n');
+  switch (chunk.subtype) {
+    case 'error_max_turns': return 'Claude reached the turn limit.';
+    case 'error_max_budget_usd': return 'Claude reached the spending limit.';
+    case 'error_max_structured_output_retries': return 'Claude could not produce the requested format.';
+    default: return typeof chunk.startup_failure_reason === 'string'
+      ? chunk.startup_failure_reason : 'Claude could not complete this turn.';
+  }
 }
 
 export function detectResultChunkErrorFlags(errorMessage: string): {
@@ -32,7 +47,7 @@ export function detectResultChunkErrorFlags(errorMessage: string): {
     lowerError.includes('invalid api key') ||
     lowerError.includes('authentication') ||
     lowerError.includes('unauthorized') ||
-    lowerError.includes('401')
+    /\b401\b/.test(lowerError)
   );
 
   const isExpiredSessionError = (
@@ -43,7 +58,7 @@ export function detectResultChunkErrorFlags(errorMessage: string): {
 
   const isServerError = (
     lowerError.includes('internal server error') ||
-    lowerError.includes('500') ||
+    /\b500\b/.test(lowerError) ||
     errorMessage.includes('"type":"api_error"')
   );
 

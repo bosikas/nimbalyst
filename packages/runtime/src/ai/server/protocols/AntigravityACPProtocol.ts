@@ -289,6 +289,16 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
     return super.buildPromptBlocks(message, systemPrompt);
   }
 
+  async steerTurn(sessionId: string, message: ProtocolMessage): Promise<'accepted' | 'unavailable'> {
+    const turn = this.activeTurnForSession(sessionId);
+    if (!turn || message.content.trimStart().startsWith('/')) return 'unavailable';
+    const prompt = await this.buildPromptBlocks(message);
+    // Preparing attachments may outlive the original turn.
+    if (!this.connection || turn !== this.activeTurnForSession(sessionId)) return 'unavailable';
+    const response = await this.connection.prompt({ sessionId: turn.sessionId, prompt });
+    return response.stopReason === 'end_turn' ? 'accepted' : 'unavailable';
+  }
+
   private configureLaunch(options: SessionOptions): void {
     // Google requires the isolated worker for client-provided HTTP MCP servers.
     const needsWorker = Object.values(options.mcpServers ?? {}).some((server) => 'url' in server && server.type !== 'sse');

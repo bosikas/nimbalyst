@@ -90,6 +90,15 @@ describe('resolveImmediateToolDecision', () => {
       assertZodCompliantAllow(result);
     });
 
+    it('avoids a second approval before the built-in question widget and respects hook asks', async () => {
+      const deps = createDeps({ builtinCore: true, trustChecker: vi.fn().mockReturnValue({ trusted: true, mode: 'allow-all' }) });
+      const params = createParams({ toolName: 'mcp__nimbalyst__PromptForUserInput' });
+      assertZodCompliantAllow(await resolveImmediateToolDecision(deps, params));
+      expect(await resolveImmediateToolDecision(deps, {
+        ...params, options: { ...params.options, decisionReasonType: 'hook' },
+      })).toBeNull();
+    });
+
     it('allow-all mode with file tool returns updatedInput', async () => {
       const deps = createDeps({ trustChecker: vi.fn().mockReturnValue({ trusted: true, mode: 'allow-all' }) });
       const params = createParams({ toolName: 'Edit', input: { file_path: '/test/file.ts' } });

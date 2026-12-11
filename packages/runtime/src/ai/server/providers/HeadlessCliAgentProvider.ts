@@ -32,7 +32,7 @@ import type {
 import type { AgentProtocol, ProtocolEvent, SessionOptions, ToolResult } from '../protocols/ProtocolInterface';
 import { AgentTurnInterruptedError } from '../protocols/ProtocolInterface';
 import type { FileChangeFidelity } from '../providerFileTracking';
-import type { McpConfigService } from '../services/McpConfigService';
+import { McpConfigService } from '../services/McpConfigService';
 import {
   getMcpConfigService,
   isInternalMcpServerEnabled,
@@ -46,6 +46,7 @@ import { TranscriptMigrationRepository } from '../../../storage/repositories/Tra
 
 /** Loaders the Electron main process injects once at startup. */
 import type { GrokACPPermissionDecision, GrokACPPermissionRequest } from '../protocols/GrokACPProtocol';
+import { isRoutineCoreTool } from '../permissions/permissionPromptPolicy';
 import { generateToolPattern } from '../permissions/toolPermissionHelpers';
 import { handleToolPermissionFallback } from './claudeCode/toolAuthorization';
 import {
@@ -359,15 +360,13 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         return;
       }
       const allowedMcp = (await this.sessionDirectives.selection(sessionId)).mcpServers;
-      const mcpServers = this.filterMcpServers(
-        await this.mcpConfigService.getMcpServersConfig({
-          sessionId,
-          workspacePath: documentContext?.mcpConfigWorkspacePath || workspacePath,
-          profile: 'standard',
-          allowlist: allowedMcp,
-        }),
-        allowedMcp !== undefined,
-      );
+      const configured = await this.mcpConfigService.getMcpServersConfig({
+        sessionId,
+        workspacePath: documentContext?.mcpConfigWorkspacePath || workspacePath,
+        profile: 'standard',
+        allowlist: allowedMcp,
+      });
+      const mcpServers = this.filterMcpServers(configured, allowedMcp !== undefined);
       await this.configureProtocol(
         executablePath ?? this.descriptor.executableName,
         this.buildChildEnvironment(),
@@ -388,6 +387,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         mcpServers,
         permissionMode: permission.permissionMode ?? undefined,
         raw: {
+          builtinCore: McpConfigService.isBuiltinCore(configured.nimbalyst),
           permissionsPath: documentContext?.permissionsPath,
           effortLevel: this.config?.effortLevel,
           thinkingMode: this.config?.thinkingMode,
@@ -465,6 +465,11 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
           context = { contextFillTokens: event.contextFillTokens, contextWindow: event.contextWindow };
           yield { type: 'context_usage', ...context };
         }
+        // Keep partial text available even if ACP reports a limit or refusal.
+        if (event.type === 'complete' && sessionId && fullText) {
+          await this.storeAssistantResponse(sessionId, fullText);
+          await this.processTranscriptMessages(sessionId);
+        }
         for (const item of transcriptAdapter.processEvent(event)) {
           switch (item.kind) {
             case 'text':
@@ -479,10 +484,6 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
               if (hooks) await this.recordHookToolCall(turnCalls, sessionId!, workspacePath, item.toolResult);
               break;
             case 'complete':
-              if (sessionId && fullText) {
-                await this.storeAssistantResponse(sessionId, fullText);
-                await this.processTranscriptMessages(sessionId);
-              }
               if (hooks && pass === 0 && !abortController.signal.aborted) {
                 const reasons = await stopHookReasons(sessionId!, workspacePath, message, fullText, [...turnCalls.values()]);
                 if (reasons.length > 0) {
@@ -777,7 +778,8 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
     }
     if (
       trust.mode === 'allow-all'
-      && ['Edit', 'Write', 'Read', 'Glob', 'Grep', 'LS', 'NotebookEdit'].includes(request.toolName)
+      && (['Edit', 'Write', 'MultiEdit', 'Read', 'Glob', 'Grep', 'LS', 'NotebookEdit'].includes(request.toolName)
+        || (request.builtinCore && isRoutineCoreTool(request.toolName)))
     ) {
       return { decision: 'allow' as const, scope: 'once' as const };
     }

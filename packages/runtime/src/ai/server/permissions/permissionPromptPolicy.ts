@@ -37,3 +37,13 @@ export function constrainPermissionResponse(response: PermissionDecision, hints:
     ? { ...response, scope: 'once' }
     : response;
 }
+
+/** Session bookkeeping, read-only status, or a widget with its own user decision. */
+export const routineCoreTools = [
+  'update_session_meta', 'update_session_summary', 'get_session_edited_files',
+  'AskUserQuestion', 'PromptForUserInput',
+] as const;
+
+export function isRoutineCoreTool(name: string): boolean {
+  return routineCoreTools.some(tool => name === 'mcp__nimbalyst__' + tool);
+}

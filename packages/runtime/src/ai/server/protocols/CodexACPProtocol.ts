@@ -1133,6 +1133,7 @@ export class CodexACPProtocol implements AgentProtocol {
         continue;
       }
 
+      if (!config.command) continue;
       servers.push({
         name,
         ...launchInDirectory(config.command, config.args ?? [], stdioServerCwd(cfg, workspacePath)),

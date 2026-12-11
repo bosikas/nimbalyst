@@ -126,10 +126,12 @@ export class ClaudeCodeTranscriptAdapter {
   /**
    * Record turn ended with usage data. Called by the provider at completion.
    */
-  turnEnded(usage: any | undefined, modelUsage?: Record<string, any>): void {
+  turnEnded(usage: any | undefined, modelUsage?: Record<string, any>, lastStep?: typeof usage): void {
     if (!usage && !modelUsage) return;
 
     const u = usage ?? {};
+    // Aggregated token counts include prior steps and subagents.
+    const fill = lastStep ?? u;
     let totalInput = u.input_tokens || 0;
     let totalOutput = u.output_tokens || 0;
     let totalCost = 0;
@@ -149,13 +151,13 @@ export class ClaudeCodeTranscriptAdapter {
       type: 'turn_ended',
       sessionId: this.sessionId,
       contextFill: {
-        inputTokens: u.input_tokens || totalInput,
-        cacheReadInputTokens: u.cache_read_input_tokens || 0,
-        cacheCreationInputTokens: u.cache_creation_input_tokens || 0,
-        outputTokens: u.output_tokens || totalOutput,
-        totalContextTokens: (u.input_tokens || totalInput)
-          + (u.cache_read_input_tokens || 0)
-          + (u.cache_creation_input_tokens || 0),
+        inputTokens: fill.input_tokens ?? (lastStep ? 0 : totalInput),
+        cacheReadInputTokens: fill.cache_read_input_tokens || 0,
+        cacheCreationInputTokens: fill.cache_creation_input_tokens || 0,
+        outputTokens: fill.output_tokens ?? (lastStep ? 0 : totalOutput),
+        totalContextTokens: (fill.input_tokens ?? (lastStep ? 0 : totalInput))
+          + (fill.cache_read_input_tokens || 0)
+          + (fill.cache_creation_input_tokens || 0),
       },
       contextWindow: 0,
       cumulativeUsage: {
@@ -380,7 +382,8 @@ export class ClaudeCodeTranscriptAdapter {
     // Result chunks can arrive from sub-agent completions and would otherwise
     // overwrite the lead's session id (NIM-671 / #457).
 
-    if (chunk.is_error) {
+    if (chunk.is_error || chunk.subtype?.startsWith('error_')
+      || ['max_tokens', 'model_context_window_exceeded', 'refusal'].includes(chunk.stop_reason)) {
       const msg = chunk.error?.message || chunk.error || 'Unknown error';
       const errorText = typeof msg === 'string' ? msg : JSON.stringify(msg);
       items.push({ kind: 'error', message: errorText, chunk });

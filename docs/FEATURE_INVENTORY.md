@@ -70,6 +70,8 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 - Grok Build (ACP)
 - Mistral Vibe (ACP, with CLI subscription sign-in, workspace model discovery, per-model thinking and effort controls, live context and session tokens, a context inspector with the selected model, prepared-request measurements, saved startup instructions, and retained conversation including tool calls and results, context compaction, workspace MCP tools, and permission prompts). Compatible Python installations load Nimbalyst guidance into Vibe's native system instructions on session start and resume. The context inspector identifies the delivery method. Other installations receive the guidance as an ACP prompt resource.
 - Cursor Agent
+- Send now steers a running Antigravity turn. If Vibe lacks steering support the message stays queued and the current turn continues.
+- Codex native questions and supported MCP forms use inline prompts. Trusted edit sessions skip duplicate approval for built-in question widgets.
 - Antigravity CLI browses project and user skill directories, including CLI-specific skills, in the desktop composer's slash picker and applies the chosen skill to the turn.
 - The desktop Gemini Usage popover starts Google sign-in for the Antigravity CLI and refreshes the account's quotas after sign-in.
 - Legacy Connect-RPC Gemini sessions remain readable in history. New turns use a supported provider. Workflows that pin the retired provider require an updated model selection and approval.
@@ -195,7 +197,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 - Create isolated worktrees for AI coding sessions (Cmd+Alt+W)
 - New independent coding tasks can automatically start in isolated Git worktrees. Child sessions share their parent’s checkout and resumed sessions keep their assigned folder. Project Settings → Worktrees controls automatic isolation, shared checkout writer locking, and parallel read-only workers. The session view shows the checkout and whether it is read-only or waiting for access. When Vibe already trusts the primary checkout, it can load `AGENTS.md`, project skills and hooks natively in its registered worktree.
 - Prepare Node dependencies from the repository lockfile before standard build and test commands in linked worktrees, using the managed agent PATH on Linux and macOS.
-- In desktop and browser Vibe sessions, Send Now can deliver a queued message to the active turn on compatible Python-based Vibe installs. Other Vibe installs use interrupt-and-send.
+- In desktop and browser Vibe sessions, Send Now can deliver a queued message to the active turn on compatible Python-based Vibe installs. Other Vibe installs keep the message queued until the current turn finishes.
 - Vibe sessions automatically stop a turn when streamed reasoning repeats heavily without new output or tool activity. The session shows a recovery message and retains the work already written.
 - Per-project default base branch for new worktrees (Project Settings > Worktrees): the remote default branch, the main checkout's current branch, or a specific branch; used by the new-worktree dialog and by agent, mobile and loop worktrees
 - Multiple sessions per worktree

@@ -35,6 +35,18 @@ function createAsyncEventStream(events: any[]): AsyncIterable<any> {
 registerSessionStoreFixture();
 
 describe('OpenAICodexProvider', () => {
+  it('only preapproves routine tools on the actual built-in endpoint in trusted edit mode', async () => {
+    configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null });
+    const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
+    const servers = await provider.mcpConfigService.getMcpServersConfig({ workspacePath: process.cwd() });
+    const tools = (server: unknown, mode: string) =>
+      provider.buildCodexConfigOverrides({ nimbalyst: server }, [], process.cwd(), mode).mcp_servers.nimbalyst.tools;
+    expect(tools(servers.nimbalyst, 'allow-all').AskUserQuestion).toEqual({ approval_mode: 'approve' });
+    expect(tools(servers.nimbalyst, 'allow-all').capture_editor_screenshot).toBeUndefined();
+    expect(tools(servers.nimbalyst, 'ask')).toBeUndefined();
+    expect(tools({ ...servers.nimbalyst }, 'allow-all')).toBeUndefined();
+  });
+
   it('preserves native tool exposure for discovery without hiding required core tools', () => {
     const provider = new OpenAICodexProvider({}, { transport: 'app-server' });
     const config = (provider as any).buildCodexConfigOverrides({

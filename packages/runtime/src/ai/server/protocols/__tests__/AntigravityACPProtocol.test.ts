@@ -278,6 +278,9 @@ describe('Google Antigravity CLI ACP', () => {
     expect(events).toContainEqual({ type: 'text', content: 'pro extra: 3 changes' });
     expect(launch).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/agy/), ['acp'],
       expect.objectContaining({ cwd: await realpath(cwd) }));
+    await protocol.createSession(options);
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(launch.mock.calls[1][2].cwd).toBe(await realpath(options.workspacePath));
   });
 
   it('forks the persisted native history without loading the source into the new process', async () => {
@@ -375,6 +378,38 @@ describe('Google Antigravity CLI ACP', () => {
       type: 'text',
       content: expect.stringContaining('Session instruction file: /project/reviewer.md\nApply the frozen reviewer profile.'),
     }));
+  });
+
+  it('steers only the active conversation without replacing its response stream', async () => {
+    const { protocol } = createProtocol('fixture-key');
+    const session = await protocol.createSession(options);
+    const texts: string[] = [];
+    const steer = (id: string) => protocol.steerTurn(id, { content: 'Change direction' });
+    for await (const event of protocol.sendMessage(session, { sessionId: 'host', content: 'cancel fixture turn' })) {
+      if (event.type !== 'text') continue;
+      texts.push(event.content!);
+      if (event.content === 'waiting') {
+        expect(await steer('other')).toBe('unavailable');
+        expect(await protocol.steerTurn('host', { content: '/compact' })).toBe('unavailable');
+        expect(await steer('host')).toBe('accepted');
+      }
+    }
+    expect(texts).toEqual(['waiting', 'redirected']);
+    expect(await steer('host')).toBe('unavailable');
+  });
+
+  it('does not send a follow-up when the original turn ends during prompt preparation', async () => {
+    const { protocol } = createProtocol('fixture-key');
+    const session = await protocol.createSession(options);
+    const cancellation = new AbortController();
+    for await (const event of protocol.sendMessage(session, {
+      sessionId: 'host', content: 'cancel fixture turn', abortSignal: cancellation.signal,
+    })) {
+      if (event.type !== 'text') continue;
+      const followUp = protocol.steerTurn('host', { content: 'Change direction' });
+      cancellation.abort();
+      expect(await followUp).toBe('unavailable');
+    }
   });
 
   it('cancels an active turn through ACP', async () => {

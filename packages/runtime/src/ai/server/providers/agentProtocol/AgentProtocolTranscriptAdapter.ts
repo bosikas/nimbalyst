@@ -205,6 +205,16 @@ export class AgentProtocolTranscriptAdapter {
       },
       contextCompacted: false,
     });
+    // ACP also resolves prompt() for a partial or refused response.
+    const reason = event.metadata?.stopReason;
+    if (reason && reason !== 'end_turn') {
+      const error = reason === 'max_tokens' ? 'Response stopped at the token limit.'
+        : reason === 'max_turn_requests' ? 'The agent reached the request limit for this turn.'
+        : reason === 'refusal' ? 'The agent declined to continue.'
+        : reason === 'cancelled' ? 'Turn cancelled.'
+        : 'The agent stopped before finishing.';
+      return this.handleError({ ...event, type: 'error', error });
+    }
     return [{ kind: 'complete', event }];
   }
 

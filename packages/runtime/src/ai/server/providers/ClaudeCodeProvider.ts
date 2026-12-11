@@ -360,6 +360,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
   // conversation. DO NOT replace this with a per-turn config read. Parsing a
   // fresh object from the frozen bytes also prevents SDK mutation from changing
   // later turns. See NIM-1988 and ClaudeCodeProvider.mcpSnapshot.test.ts.
+  private builtinCore = false;
   private mcpServersSnapshotJsonPromise: Promise<string> | undefined;
 
   // Server NAMES from the snapshot above, recorded as a side effect when that
@@ -455,6 +456,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
         .then((mcpServers) => {
           // Record names for the absent-server diff. Piggybacking on the
           // existing resolution keeps the accessor free of any await.
+          this.builtinCore = McpConfigService.isBuiltinCore(mcpServers.nimbalyst);
           this.mcpSnapshotServerNames = Object.keys(mcpServers ?? {});
           // Read in the same continuation as the loader that produced them, so
           // the two always describe one pass (GH #1057).
@@ -1565,7 +1567,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
                 + (state.lastAssistantUsage.cache_creation_input_tokens || 0)
               : undefined;
 
-            transcriptAdapter?.turnEnded(state.usageData, state.modelUsageData);
+            transcriptAdapter?.turnEnded(state.usageData, state.modelUsageData, state.lastAssistantUsage);
 
             // Decide BEFORE yielding `complete` whether background sub-agents will
             // keep this turn draining. The consumer runs willResumeAfterCompletion()
@@ -3535,6 +3537,7 @@ export class ClaudeCodeProvider extends BaseAgentProvider {
     return resolveImmediateToolDecisionHelper(
       {
         internalMcpTools: INTERNAL_MCP_TOOLS,
+        builtinCore: this.builtinCore,
         teamTools: TEAM_TOOLS,
         trustChecker: BaseAgentProvider.trustChecker ?? undefined,
         resolveTeamContext: (resolvedSessionId) => this.teammateManager.resolveTeamContext(resolvedSessionId),

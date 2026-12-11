@@ -160,6 +160,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       continue;
     }
+    if (pending?.sessionId === sessionId && text === 'Change direction') {
+      finish(id, 'end_turn');
+      update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: 'redirected' } });
+      finish(pending.id, 'end_turn');
+      pending = undefined;
+      continue;
+    }
     if (prompt.some((block) => block.type === 'text' && block.text.includes('cancel fixture turn'))) {
       pending = { id, sessionId };
       update(sessionId, 'agent_message_chunk', { content: { type: 'text', text: 'waiting' } });

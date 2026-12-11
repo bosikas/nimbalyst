@@ -192,7 +192,10 @@ export class MistralVibeACPProtocol extends AcpStdioAgentProtocol {
 
   async steerTurn(sessionId: string, messageId: string, message: ProtocolMessage, waitingOnly = false): Promise<'accepted' | 'unavailable' | 'unsupported'> {
     if (waitingOnly && !this.hasNativeWait(sessionId)) return 'unavailable';
+    const turn = this.activeTurnForSession(sessionId);
+    if (!turn) return 'unavailable';
     const prompt = await this.buildPromptBlocks(message);
+    if (turn !== this.activeTurnForSession(sessionId)) return 'unavailable';
     try {
       const method = waitingOnly ? '_nimbalyst/steer_wait' : '_nimbalyst/steer';
       const result = await this.requestActiveTurnExtension(sessionId, method, { messageId, prompt });

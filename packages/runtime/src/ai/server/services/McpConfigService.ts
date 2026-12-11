@@ -139,6 +139,14 @@ export interface McpConfigServiceDeps {
  * Service for loading and processing MCP server configurations
  */
 export class McpConfigService {
+  // A workspace can replace a server by name. Only the original endpoint
+  // created by this host qualifies for built-in approval shortcuts.
+  private static readonly coreEndpoints = new WeakSet<object>();
+
+  static isBuiltinCore(config: unknown): boolean {
+    return typeof config === 'object' && config !== null && this.coreEndpoints.has(config);
+  }
+
   private deps: McpConfigServiceDeps;
 
   constructor(deps: McpConfigServiceDeps) {
@@ -208,6 +216,7 @@ export class McpConfigService {
         timeout: INTERACTIVE_TOOL_TIMEOUT_SEC * 1000,
         ...(authHeaders ? { headers: { ...authHeaders } } : {}),
       };
+      McpConfigService.coreEndpoints.add(config[MCP_CORE]);
 
       // nimbalyst-trackers (deferred) — tracker CRUD on `/mcp/trackers`. Per-
       // project opt-out: when the workspace's `trackers.enabled` is off the

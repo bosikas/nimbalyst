@@ -14,7 +14,7 @@ type FormResponse = Awaited<ReturnType<AcpFormElicitationHandler>>;
 type Property = NonNullable<FormRequest['requestedSchema']['properties']>[string];
 type Value = string | number | boolean | string[];
 type PromptResult = { cancelled?: boolean; answers?: Record<string, unknown> };
-const PROVIDER = 'antigravity-acp';
+type PromptContext = Parameters<AcpFormElicitationHandler>[1];
 const TOOL_NAME = 'PromptForUserInput';
 
 function fieldFor(id: string, property: Property, required: boolean): RequestUserInputField | undefined {
@@ -115,22 +115,75 @@ export function prepareAntigravityElicitation(request: FormRequest) {
 export const presentAntigravityElicitation: AcpFormElicitationHandler = async (request, context) => {
   const form = prepareAntigravityElicitation(request);
   if (!form) return { action: 'decline' };
+  return presentForm(form, context, 'antigravity-acp');
+};
+
+async function presentForm(
+  form: NonNullable<ReturnType<typeof prepareAntigravityElicitation>>,
+  context: PromptContext,
+  source: string,
+): Promise<FormResponse> {
   const { sessionId, workspacePath, signal } = context;
+  if (signal.aborted) return { action: 'cancel' };
   const promptId = `acp-elicitation-${randomUUID()}`;
   const input = { fields: form.fields };
   await persistInteractivePromptToolUse({
-    sessionId, toolUseId: promptId, toolName: TOOL_NAME, input, source: PROVIDER,
+    sessionId, toolUseId: promptId, toolName: TOOL_NAME, input, source,
   });
   const result = await handleRequestUserInput(input, sessionId, workspacePath, { id: promptId }, { signal });
   if (signal.aborted && result.isError) {
     await persistInteractivePromptToolResult({
-      sessionId, toolUseId: promptId, result: { cancelled: true, answers: {} }, isError: true, source: PROVIDER,
+      sessionId, toolUseId: promptId, result: { cancelled: true, answers: {} }, isError: true, source,
     });
     return { action: 'cancel' };
   }
   const text = result.content.find((item) => item.type === 'text');
   const response = text?.type === 'text' && text.text.startsWith('{') ? JSON.parse(text.text) as PromptResult : {};
-  if (response.cancelled) return { action: 'cancel' };
+  if (signal.aborted || response.cancelled) return { action: 'cancel' };
   if (result.isError) return { action: 'decline' };
   return form.respond(response.answers ?? {});
-};
+}
+
+export async function presentCodexElicitation(raw: unknown, context: PromptContext) {
+  const request = raw as FormRequest & { serverName?: string };
+  if (request?.mode !== 'form' || request.requestedSchema?.type !== 'object'
+    || typeof request.message !== 'string') return { action: 'decline' as const };
+  const form = prepareAntigravityElicitation({
+    ...request, message: [request.serverName, request.message].filter(Boolean).join(' — '),
+  });
+  return form ? presentForm(form, context, 'openai-codex') : { action: 'decline' as const };
+}
+
+interface CodexQuestion {
+  id: string;
+  question: string;
+  isSecret?: boolean;
+  isOther?: boolean;
+  options?: { label: string; description?: string }[] | null;
+}
+
+export async function presentCodexQuestion(raw: unknown, context: PromptContext) {
+  const questions = (raw as { questions?: CodexQuestion[] })?.questions;
+  const answers: Record<string, { answers: string[] }> = Object.create(null);
+  // Durable prompts are visible in history. Never collect secrets here.
+  if (!Array.isArray(questions) || !questions.length
+    || questions.some(q => !q?.id || !q.question || q.isSecret)) return { answers };
+  const fields = questions.map((q, i): RequestUserInputField => {
+    const base = { id: 'q' + i, label: q.question };
+    return q.options?.length ? {
+      ...base, type: 'singleSelect', allowOther: q.isOther === true,
+      options: q.options.map((o, index) => ({ id: String(index), label: o.label, description: o.description })),
+    } : { ...base, type: 'editText', format: 'plain', initialText: '' };
+  });
+  await presentForm({ fields, respond: values => {
+    questions.forEach((q, i) => {
+      const value = values['q' + i] as { text?: string; selectedId?: string; otherText?: string } | undefined;
+      const answer = !q.options?.length ? value?.text
+        : q.isOther && value?.selectedId === '__other__' ? value.otherText
+        : q.options[Number(value?.selectedId)]?.label;
+      if (typeof answer === 'string') answers[q.id] = { answers: [answer] };
+    });
+    return { action: 'accept', content: {} };
+  } }, context, 'openai-codex');
+  return { answers };
+}

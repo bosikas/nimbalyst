@@ -37,6 +37,7 @@ import { resolvePackagedCodexBinaryPath } from './codex/codexBinaryPath';
 import { buildCodexContextDelivery } from './codex/codexContextDelivery';
 import { codexServersOutsideAllowlist, readCodexConfigMcpServerNames } from './codex/codexMcpAllowlist';
 import { measureCodexContext, recordCodexContext } from './codex/codexContextInspection';
+import { routineCoreTools } from '../permissions/permissionPromptPolicy';
 import { codexToolExposure } from './codex/codexToolExposure';
 import { isolatedCodexHome, nativeCodexDelegation } from './codex/codexSessionHome';
 import { isolatedHookTrust } from './codex/isolatedHookTrust';
@@ -423,7 +424,11 @@ export class OpenAICodexProvider extends BaseAgentProvider {
       this.protocol = new CodexAppServerProtocol({
         apiKey,
         resolveCodexPathOverride: resolvePackagedCodexBinaryPath,
-        host: { ...this.codexApprovals.bindings, ...OpenAICodexProvider.appServerHostBindings },
+        host: {
+          ...this.codexApprovals.bindings,
+          ...OpenAICodexProvider.appServerHostBindings,
+          promptSignal: sessionId => this.codexApprovalTurns.get(sessionId)?.signal,
+        },
         clientInfo: { name: 'nimbalyst', version: process.env.NIMBALYST_VERSION ?? '0.0.0' },
       });
     } else if (deps?.loadSdkModule || deps?.resolveCodexPathOverride) {
@@ -1291,7 +1296,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
           codexConfigOverrides: {
             ...this.buildCodexConfigOverrides(mcpServers, codexServersOutsideAllowlist(
               selection.mcpServers ? readCodexConfigMcpServerNames(selection.codexSourceHome) : [], selection.mcpServers,
-            ), workspacePath),
+            ), workspacePath, permissionDecision.permissionMode),
             // Skipping default instructions skips AGENTS.md and Codex memories.
             ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0, 'features.memories': false } : {}),
             ...(nativeMultiAgent !== undefined ? {
@@ -2251,6 +2256,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     mcpServers: Record<string, unknown>,
     disabledConfigServers: readonly string[] = [],
     workspacePath?: string,
+    mode?: PermissionMode,
   ): Record<string, unknown> | undefined {
     const codexMcpServers: Record<string, Record<string, unknown>> = {};
     const usedServerNames = new Set<string>();
@@ -2259,7 +2265,13 @@ export class OpenAICodexProvider extends BaseAgentProvider {
       const converted = this.convertServerConfigToCodex(serverConfig as Record<string, unknown>, workspacePath);
       if (converted) {
         const codexServerName = this.toCodexServerName(serverName, usedServerNames);
-        codexMcpServers[codexServerName] = { ...converted, ...codexToolExposure(serverName, serverConfig as Record<string, unknown>) };
+        const routine = this.transport === 'app-server' && (mode === 'allow-all' || mode === 'bypass-all')
+          && serverName === 'nimbalyst' && McpConfigService.isBuiltinCore(serverConfig);
+        codexMcpServers[codexServerName] = {
+          ...converted,
+          ...codexToolExposure(serverName, serverConfig as Record<string, unknown>),
+          ...(routine ? { tools: Object.fromEntries(routineCoreTools.map(name => [name, { approval_mode: 'approve' }])) } : {}),
+        };
       }
     }
     // An MCP allowlist also switches off the servers Codex loads from its own config.toml.

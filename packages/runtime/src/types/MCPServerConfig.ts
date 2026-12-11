@@ -90,7 +90,7 @@ export interface MCPServerOAuthConfig {
  * Configuration for a single MCP server.
  * Supports stdio (local executable), SSE (legacy remote), and HTTP (modern remote) transports.
  */
-export interface MCPServerConfig {
+export type MCPServerConfig = {
   /**
    * Transport type:
    * - stdio: local executables communicating via stdin/stdout
@@ -144,7 +144,7 @@ export interface MCPServerConfig {
    * Ignored for the built-in `nimbalyst` server. `code_mode` and both values together are rejected.
    */
   omit_tools_from?: Array<'direct' | 'deferred'>;
-}
+};
 
 /** Provider IDs for enabledForProviders field */
 export const MCP_PROVIDER_IDS = {

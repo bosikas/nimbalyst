@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AcpFormElicitationHandler } from '@nimbalyst/runtime/ai/server/protocols/GrokACPProtocol';
-import { prepareAntigravityElicitation, presentAntigravityElicitation } from '../antigravityElicitationHandler';
+import { prepareAntigravityElicitation, presentAntigravityElicitation, presentCodexQuestion, presentCodexElicitation } from '../antigravityElicitationHandler';
 
 const { runForm, logQuestion, logResult } = vi.hoisted(() => ({
   runForm: vi.fn(),
@@ -79,4 +79,34 @@ describe('Antigravity elicitation presentation', () => {
     })).resolves.toEqual({ action: 'cancel' });
     expect(logResult).not.toHaveBeenCalled();
   });
+});
+
+it('returns Codex choices and free text keyed by question ID', async () => {
+  runForm.mockResolvedValueOnce({ content: [{ type: 'text', text: JSON.stringify({ answers: {
+    q0: { type: 'singleSelect', selectedId: '0' }, q1: { type: 'editText', text: 'Notes' },
+  } }) }] });
+  const result = await presentCodexQuestion({ questions: [
+    { id: 'release', question: 'Which?', options: [{ label: 'Stable', description: 'Latest stable' }] },
+    { id: 'notes', question: 'Anything else?' },
+  ] }, { sessionId: 'local', workspacePath: '/work', signal: new AbortController().signal });
+  expect(result).toEqual({ answers: { release: { answers: ['Stable'] }, notes: { answers: ['Notes'] } } });
+});
+
+it('requires a decision for external Codex forms and declines unsupported URL requests', async () => {
+  const context = { sessionId: 'local', workspacePath: '/work', signal: new AbortController().signal };
+  runForm.mockResolvedValueOnce({ content: [{ type: 'text', text: JSON.stringify({ answers }) }] });
+  expect(await presentCodexElicitation({ ...request, serverName: 'external' }, context))
+    .toMatchObject({ action: 'accept', content: { release: 'stable' } });
+  expect(await presentCodexElicitation({ mode: 'url' }, context)).toEqual({ action: 'decline' });
+  expect(runForm).toHaveBeenCalledTimes(1);
+});
+
+it('does not persist secret or cancelled questions', async () => {
+  const controller = new AbortController();
+  const context = { sessionId: 'local', workspacePath: '/work', signal: controller.signal };
+  const question = { id: 'q', question: 'Value?' };
+  expect(await presentCodexQuestion({ questions: [{ ...question, isSecret: true }] }, context)).toEqual({ answers: {} });
+  controller.abort();
+  expect(await presentCodexQuestion({ questions: [question] }, context)).toEqual({ answers: {} });
+  expect(logQuestion).not.toHaveBeenCalled();
 });

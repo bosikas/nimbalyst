@@ -148,12 +148,13 @@ for await (const line of input) {
         break;
       }
       runningPrompt = id;
+      update({ sessionUpdate: 'tool_call', toolCallId: 'edit', kind: 'edit', title: 'Edit a.txt', rawInput: { file_path: 'a.txt' } });
       write({
         id: permissionsId,
         method: 'session/request_permission',
         params: {
           sessionId,
-          toolCall: { toolCallId: 'edit', kind: 'edit', title: 'Edit a.txt', rawInput: { file_path: 'a.txt' } },
+          toolCall: { toolCallId: 'edit' },
           options: [{ optionId: 'allow', kind: 'allow_once', name: 'Allow once' }],
         },
       });
@@ -202,7 +203,6 @@ for await (const line of input) {
         write({ id: runningPrompt, error: { code: -32602, message: 'Permission was not delegated to the host' } });
         break;
       }
-      update({ sessionUpdate: 'tool_call', toolCallId: 'edit', kind: 'edit', title: 'Edit a.txt', rawInput: { file_path: 'a.txt' } });
       update({ sessionUpdate: 'tool_call_update', toolCallId: 'edit', status: 'completed', content: [
         { type: 'diff', path: 'a.txt', oldText: 'one', newText: 'two' },
       ] });

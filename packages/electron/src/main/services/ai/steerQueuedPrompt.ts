@@ -13,7 +13,7 @@ export async function steerQueuedPrompt(
   try {
     outcome = await steer(prompt);
   } catch (cause) {
-    const message = 'Vibe steering could not be confirmed. The message was saved in queue history.';
+    const message = 'Steering could not be confirmed. The message was saved in queue history.';
     await store.settleSteering(prompt, 'failed', message);
     throw new Error(message, { cause });
   }

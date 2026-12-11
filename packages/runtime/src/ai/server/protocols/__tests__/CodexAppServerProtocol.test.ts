@@ -774,6 +774,13 @@ describe('CodexAppServerProtocol', () => {
     expect(terminal).toMatchObject({ type: 'complete' });
     expect(terminal).not.toHaveProperty('metadata.executionCompleted');
 
+    child.writtenLines.length = 0;
+    const interrupted = Array.fromAsync(protocol.sendMessage(session, { content: 'interrupted' }));
+    const last = await nextWrittenMatching(child, 'turn/start');
+    child.emitLine({ id: last.id, result: { turn: { id: 'turn-last' } } });
+    child.emitLine({ method: 'turn/completed', params: { threadId: 'thread-root', turn: { id: 'turn-last', status: 'interrupted' } } });
+    expect((await interrupted).at(-1)).toMatchObject({ type: 'error', error: expect.stringContaining('interrupted') });
+
     protocol.cleanupSession(session);
   });
 
@@ -924,7 +931,7 @@ describe('CodexAppServerProtocol', () => {
     protocol.cleanupSession(session);
   });
 
-  it('answers mcpServer/elicitation/request with an accept struct, not null (#797)', async () => {
+  it('declines unhandled elicitation and returns a valid empty answer map', async () => {
     // Regression: codex forwards MCP tool-approval as an elicitation request.
     // Replying `null` fails codex's deserializer and it reports every nimbalyst
     // MCP tool call as "user rejected MCP tool call" with no visible prompt.
@@ -946,7 +953,9 @@ describe('CodexAppServerProtocol', () => {
     const response = await nextResponseFor(child, 'elicit-1');
     expect(response.error).toBeUndefined();
     expect(response.result).not.toBeNull();
-    expect(response.result).toMatchObject({ action: 'accept' });
+    expect(response.result).toMatchObject({ action: 'decline' });
+    child.emitLine({ id: 'question-1', method: 'item/tool/requestUserInput', params: { questions: [] } });
+    expect((await nextResponseFor(child, 'question-1')).result).toEqual({ answers: {} });
 
     protocol.cleanupSession(session);
   });

@@ -116,6 +116,7 @@ import { publishQueuedPromptClaim } from './queuedPromptClaimEvents';
 import { checkoutTurnGate } from './checkoutTurnGate';
 import { steerQueuedPrompt } from './steerQueuedPrompt';
 import { isChildCompletionPrompt, steerQueueWhileVibeWaits } from './vibeWaitQueueWake';
+import { AntigravityACPProvider } from '@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider';
 import { MistralVibeProvider } from '@nimbalyst/runtime/ai/server/providers/MistralVibeProvider';
 import { getQueuedPromptsStore } from '../RepositoryManager';
 import { canDispatchIntoDrain, isLeadTurnPending } from './drainFollowUp';
@@ -747,15 +748,17 @@ export class AIService {
 
   public async sendQueuedVibePromptNow(sessionId: string, promptId: string, waitingOnly = false): Promise<{ steered: boolean }> {
     const session = await AISessionsRepository.get(sessionId);
-    if (session?.provider !== 'mistral-vibe' || !session.workspacePath) throw new Error('Vibe session not found');
+    if ((session?.provider !== 'mistral-vibe' && session?.provider !== 'antigravity-acp') || !session.workspacePath) {
+      throw new Error('No steerable session found');
+    }
     const queue = getQueuedPromptsStore();
     const pending = await queue.get(promptId);
     if (pending?.sessionId !== sessionId || pending.status !== 'pending') return { steered: false };
     const workspacePath = session.worktreePath || session.workspacePath;
-    const provider = ProviderFactory.getProvider('mistral-vibe', sessionId);
+    const provider = ProviderFactory.getProvider(session.provider, sessionId);
     if (waitingOnly && (!(provider instanceof MistralVibeProvider) || !provider.hasNativeWait(sessionId))) return { steered: false };
 
-    const outcome = provider instanceof MistralVibeProvider
+    const outcome = provider instanceof MistralVibeProvider || provider instanceof AntigravityACPProvider
       ? await steerQueuedPrompt(queue, sessionId, promptId, (prompt) =>
         provider.steerTurn(sessionId, prompt.id, prompt.prompt, prompt.documentContext, prompt.attachments, waitingOnly))
       : 'unavailable';
@@ -767,7 +770,6 @@ export class AIService {
       return { steered: true };
     }
     if (!waitingOnly) {
-      if (outcome === 'unsupported') await this.interruptCurrentTurn(sessionId, { userSendNow: true });
       if (outcome !== 'already-claimed') this.requestQueueDrive(sessionId, workspacePath, 'send-now');
     }
     return { steered: false };

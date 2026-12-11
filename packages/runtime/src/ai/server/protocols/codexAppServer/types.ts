@@ -181,7 +181,7 @@ export interface TurnCompletedNotification {
   threadId: string;
   turn: {
     id: string;
-    status: 'completed' | 'failed';
+    status: 'completed' | 'failed' | 'interrupted';
     error?: { message?: string } | null;
     completedAtMs?: number;
     durationMs?: number;

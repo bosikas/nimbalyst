@@ -1644,9 +1644,10 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   const handleSendNowQueuedPrompt = useCallback(async (promptId: string) => {
     setSendNowError(null);
     try {
-      if (provider === 'mistral-vibe') {
+      if (provider === 'mistral-vibe' || provider === 'antigravity-acp') {
         const result = await window.electronAPI.invoke('ai:sendQueuedVibePromptNow', sessionId, promptId);
         if (result?.steered) setQueuedPrompts(current => current.filter(prompt => prompt.id !== promptId));
+        else setSendNowError({ sessionId, message: 'Could not steer this turn. The queue will continue normally.' });
         return;
       }
       if (browserSession) {
@@ -2876,7 +2877,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         onCancel={handleCancelQueuedPrompt}
         onEdit={handleEditQueuedPrompt}
         onSendNow={isLoading && !isClaudeCliTerminalSession(provider) ? handleSendNowQueuedPrompt : undefined}
-        sendNowLabel={provider === 'mistral-vibe' ? 'Send now' : undefined}
+        sendNowLabel={provider === 'mistral-vibe' || provider === 'antigravity-acp' ? 'Send now' : undefined}
       />
 
       {/* Note: All interactive prompts (ToolPermission, ExitPlanMode, AskUserQuestion) use inline widgets in transcript */}

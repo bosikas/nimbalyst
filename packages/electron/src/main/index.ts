@@ -354,7 +354,7 @@ import { installWindowOpenGuard } from './window/windowOpenGuard';
 import { openConsoleDeepLink } from './services/consoleLinks/consoleLinkHandlers';
 import { resolveClaudeConfigDir } from '@nimbalyst/runtime/ai/server/providers/claudeCode/claudeConfigDir';
 import { AntigravityACPProvider } from '@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider';
-import { presentAntigravityElicitation } from './services/ai/antigravityElicitationHandler';
+import { presentAntigravityElicitation, presentCodexElicitation, presentCodexQuestion } from './services/ai/antigravityElicitationHandler';
 import { parseConversationDeepLink } from '../shared/conversationDeepLinks';
 import {
     FEEDBACK_REQUEST_DEEP_LINK_HOST,
@@ -2223,6 +2223,10 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
         shellEnvironmentLoader: () => getShellEnvironment(),
         enhancedPathLoader: () => getEnhancedPath(),
         executablePathLoader: null,
+    });
+    OpenAICodexProvider.setAppServerHostBindings({
+      handleMcpElicitation: presentCodexElicitation,
+      handleToolUserInput: presentCodexQuestion,
     });
     AntigravityACPProvider.setFormElicitationHandler(presentAntigravityElicitation);
     GrokBuildProvider.setEnhancedPathLoader(() => getEnhancedPath());

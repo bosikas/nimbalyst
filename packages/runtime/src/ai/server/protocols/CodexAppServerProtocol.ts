@@ -108,7 +108,14 @@ export interface CodexApprovalContext {
   fileChanges?: FileChangeChange[];
 }
 
+export interface CodexPromptContext {
+  sessionId: string;
+  workspacePath: string;
+  signal: AbortSignal;
+}
+
 export interface CodexAppServerHostBindings {
+  promptSignal?: (sessionId: string) => AbortSignal | undefined;
   /** Decide whether codex should be allowed to apply a file-change patch. */
   approveFileChange?: (params: ItemFileChangeRequestApprovalParams, context: CodexApprovalContext) => Promise<FileChangeApprovalResponse>;
   /** Decide whether codex should be allowed to run a shell command. */
@@ -116,9 +123,9 @@ export interface CodexAppServerHostBindings {
   /** Decide a request for extra sandbox permissions (network, file system). */
   approvePermissions?: (params: ItemPermissionsRequestApprovalParams, context: CodexApprovalContext) => Promise<PermissionsApprovalResponse>;
   /** Handle an MCP elicitation prompt (MCP tool approval / form prompt). */
-  handleMcpElicitation?: (params: unknown) => Promise<McpElicitationResponse> | McpElicitationResponse;
+  handleMcpElicitation?: (params: unknown, context: CodexPromptContext) => Promise<McpElicitationResponse> | McpElicitationResponse;
   /** Handle a tool-driven user-input prompt. */
-  handleToolUserInput?: (params: unknown) => Promise<unknown> | unknown;
+  handleToolUserInput?: (params: unknown, context: CodexPromptContext) => Promise<{ answers: Record<string, { answers: string[] }> }>;
   /** Execute a host-registered dynamic tool. Phase 2 plumbing; no callers yet. */
   callDynamicTool?: (params: DynamicToolCallParams) => Promise<DynamicToolCallResponse> | DynamicToolCallResponse;
 }
@@ -853,19 +860,23 @@ export class CodexAppServerProtocol implements AgentProtocol {
     client.setServerRequestHandler('applyPatchApproval', async () => legacyDecline('applyPatchApproval'));
     client.setServerRequestHandler('execCommandApproval', async () => legacyDecline('execCommandApproval'));
 
-    client.setServerRequestHandler('mcpServer/elicitation/request', async (raw) => {
-      if (this.host.handleMcpElicitation) return this.host.handleMcpElicitation(raw);
-      // Nimbalyst MCP tools own their durable prompt flows. Returning `null` fails
-      // codex's deserializer ("invalid type: null, expected struct
-      // McpServerElicitationRequestResponse") and codex then reports every
-      // nimbalyst MCP tool call as "user rejected MCP tool call" (#797).
-      const autoAccept: McpElicitationResponse = { action: 'accept', content: null, _meta: null };
-      return autoAccept;
+    // A client survives multiple turns. Resolve the current signal for each prompt.
+    const promptContext = () => {
+      const sessionId = session.nimbalystSessionId;
+      const signal = sessionId && this.host.promptSignal?.(sessionId);
+      return sessionId && signal && !signal.aborted
+        ? { sessionId, workspacePath: session.workspacePath, signal } : undefined;
+    };
+    client.setServerRequestHandler('mcpServer/elicitation/request', async raw => {
+      const context = promptContext();
+      if (context && this.host.handleMcpElicitation) return this.host.handleMcpElicitation(raw, context);
+      return { action: 'decline' };
     });
 
-    client.setServerRequestHandler('item/tool/requestUserInput', async (raw) => {
-      if (this.host.handleToolUserInput) return this.host.handleToolUserInput(raw);
-      return null;
+    client.setServerRequestHandler('item/tool/requestUserInput', async raw => {
+      const context = promptContext();
+      if (context && this.host.handleToolUserInput) return this.host.handleToolUserInput(raw, context);
+      return { answers: {} };
     });
 
     client.setServerRequestHandler('item/tool/call', async (raw) => {
@@ -1032,7 +1043,9 @@ export class CodexAppServerProtocol implements AgentProtocol {
         const usage = normalizeUsage(n.usage);
         if (usage) setUsage(usage);
         this.sweepOrphanedMcpCalls(push, n.threadId, n.turn?.id);
-        if (n.turn?.status === 'failed') {
+        if (n.turn?.status === 'interrupted') {
+          push({ kind: 'fail', error: new Error('Codex was interrupted before finishing this turn.') });
+        } else if (n.turn?.status === 'failed') {
           const msg = n.turn?.error?.message ?? 'turn failed';
           push({ kind: 'fail', error: new Error(msg) });
         } else {

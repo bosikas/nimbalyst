@@ -67,6 +67,7 @@ export interface GrokACPPermissionDecision {
 }
 
 export interface GrokACPPermissionRequest {
+  builtinCore?: boolean;
   requestId: string;
   /** Provider-side ACP session id. */
   sessionId: string;
@@ -186,6 +187,8 @@ interface GrokSessionState {
 }
 
 interface ActiveTurnState {
+  pendingTools?: Map<string, ToolCallUpdate>;
+  builtinCore: boolean;
   cancelDeadline?: ReturnType<typeof setTimeout>;
   sessionId: string;
   nimbalystSessionId?: string;
@@ -248,7 +251,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   private readonly onFormElicitation?: AcpFormElicitationHandler;
 
   private childProcess: ChildProcessWithoutNullStreams | null = null;
-  private connection: ACPClientConnection | null = null;
+  protected connection: ACPClientConnection | null = null;
+  private launchWorkspace?: string;
   private initializationPromise: Promise<void> | null = null;
   private initializeMeta: Record<string, unknown> | null = null;
   private processExitError: Error | null = null;
@@ -424,6 +428,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
       sessionId: session.id,
       nimbalystSessionId: message.sessionId,
       workspacePath,
+      builtinCore: raw.options.raw?.builtinCore === true,
       mcpNames: Object.keys(raw.options.mcpServers ?? {}),
       permissionsPath: typeof raw.options.raw?.permissionsPath === 'string'
         ? raw.options.raw.permissionsPath
@@ -485,7 +490,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
         clearTimeout(turn.cancelDeadline);
         turn.finished.abort();
         signal.removeEventListener('abort', abortHandler);
-        this.activeTurns.delete(session.id);
+        if (this.activeTurns.get(session.id) === turn) this.activeTurns.delete(session.id);
         queue.finish();
       }
     })();
@@ -550,6 +555,15 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   }
 
   protected async getConnection(workspacePath?: string): Promise<ACPClientConnection> {
+    if (this.agent.launchFromWorkspace && workspacePath && this.launchWorkspace !== workspacePath) {
+      if (this.launchWorkspace && (this.connection || this.initializationPromise)) {
+        if (this.activeTurns.size || (this.initializationPromise && !this.connection)) {
+          throw new Error('Cannot change workspace while the agent is busy.');
+        }
+        this.destroy();
+      }
+      this.launchWorkspace = workspacePath;
+    }
     if (!this.initializationPromise) {
       if (this.connection) return this.connection;
       this.initializationPromise = this.initializeConnection(workspacePath);
@@ -704,6 +718,23 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     const turn = this.activeTurns.get(params.sessionId);
     if (!turn) return;
 
+    // Vibe 3 sends only toolCallId in permission requests. Keep pending
+    // descriptions scoped to this turn, dropping them on terminal updates.
+    const delta = params.update;
+    if (this.agent.platform === 'mistral-vibe-acp'
+      && (delta.sessionUpdate === 'tool_call' || delta.sessionUpdate === 'tool_call_update')) {
+      const tools = turn.pendingTools ??= new Map();
+      if (delta.status === 'completed' || delta.status === 'failed') tools.delete(delta.toolCallId);
+      else {
+        const previous = tools.get(delta.toolCallId);
+        tools.set(delta.toolCallId, {
+          toolCallId: delta.toolCallId, title: delta.title ?? previous?.title,
+          kind: delta.kind ?? previous?.kind, rawInput: delta.rawInput ?? previous?.rawInput,
+          _meta: delta._meta ?? previous?._meta,
+        });
+      }
+    }
+
     const rawEvent = {
       jsonrpc: '2.0',
       method: 'session/update',
@@ -735,6 +766,17 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     params: RequestPermissionRequest,
   ): Promise<RequestPermissionResponse> {
     const turn = this.activeTurns.get(params.sessionId);
+    const pending = turn?.pendingTools?.get(params.toolCall.toolCallId);
+    if (pending && !params.toolCall.kind && !params.toolCall.title && params.toolCall.rawInput == null) {
+      // A path grant can extend beyond the workspace. It must not inherit
+      // the ordinary file-edit shortcut or a remembered generic Edit rule.
+      const pathGrant = params.options.some(option => option.optionId === 'allow_session_exact');
+      const name = pending._meta?.tool_name;
+      const title = typeof name === 'string' && name.startsWith('mcp__') ? name : pending.title;
+      params = { ...params, toolCall: pathGrant
+        ? { toolCallId: pending.toolCallId, title: 'Vibe path access ' + pending.toolCallId, rawInput: pending.rawInput }
+        : { ...pending, title } };
+    }
     const providerToolName = deriveGrokProviderToolName(params.toolCall);
     const hostToolName = deriveHostToolName(providerToolName, params.toolCall.kind);
     const nativeName = 'name' in params.toolCall ? params.toolCall.name : undefined;
@@ -775,6 +817,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     }
 
     const decision = await this.onPermissionRequest({
+      builtinCore: turn.builtinCore,
       requestId: params.toolCall.toolCallId,
       sessionId: params.sessionId,
       nimbalystSessionId: turn.nimbalystSessionId,
@@ -894,7 +937,13 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     if (turn && child && !turn.cancelDeadline) {
       turn.cancelDeadline = setTimeout(() => {
         if (this.activeTurns.get(sessionId) === turn && this.childProcess === child) {
-          child.kill('SIGKILL');
+          // The stream can close before Node delivers the exit event. A
+          // follow-up must never reuse the connection during that gap.
+          if (child.kill('SIGKILL')) {
+            this.connection = null;
+            this.initializationPromise = null;
+            this.sessionStates.clear();
+          }
         }
       }, 10_000);
       turn.cancelDeadline.unref?.();

@@ -25,7 +25,9 @@
  * MCP server configuration
  */
 export interface MCPServerConfig {
-  command: string;
+  /** Local stdio servers use command, remote HTTP/SSE servers use url. */
+  command?: string;
+  url?: string;
   args?: string[];
   env?: Record<string, string>;
   [key: string]: unknown;

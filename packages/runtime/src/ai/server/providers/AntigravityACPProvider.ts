@@ -13,7 +13,8 @@ import {
   ANTIGRAVITY_PROVIDER,
   AntigravityACPProtocol,
 } from '../protocols/AntigravityACPProtocol';
-import type { AIModel } from '../types';
+import { buildUserMessageAddition } from './documentContextUtils';
+import type { AIModel, ChatAttachment, DocumentContext } from '../types';
 import type { AcpFormElicitationHandler } from '../protocols/GrokACPProtocol';
 import {
   HeadlessCliAgentProvider,
@@ -147,6 +148,18 @@ export class AntigravityACPProvider extends HeadlessCliAgentProvider {
 
   constructor() {
     super(AntigravityACPProvider.loaders, 'http');
+  }
+
+  async steerTurn(sessionId: string, messageId: string, message: string, documentContext?: DocumentContext, attachments?: ChatAttachment[]) {
+    const { messageWithContext } = buildUserMessageAddition(message, documentContext);
+    const result = await this.protocol.steerTurn(sessionId, { content: messageWithContext, attachments });
+    if (result === 'accepted') {
+      await this.logAgentMessage(sessionId, this.getProviderName(), 'input', messageWithContext, {
+        ...this.withPromptProvenanceMetadata(documentContext),
+        mode: documentContext?.mode,
+      }, undefined, messageId);
+    }
+    return result;
   }
 
   protected getLoaders(): HeadlessCliEnvironmentLoaders {
