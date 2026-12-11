@@ -1,5 +1,5 @@
 import { sessionListMetadata } from '../atoms/sessionListMetadata';
-import { sessionTreeRootId, sessionSelectionRootId as selectionRootId } from '../../components/AgenticCoding/sessionTreeModel';
+import { isAwmSession, sessionTreeRootId, sessionSelectionRootId as selectionRootId } from '../../components/AgenticCoding/sessionTreeModel';
 import { sessionArchiveSubtreeIds } from '../../components/AgenticCoding/sessionArchiveSelection';
 import {selectedMachineAtom, machineSessionSelectionsAtom} from '../atoms/remoteMachines';
 /**
@@ -124,8 +124,8 @@ export interface CreateNewSessionOptions {
   launchSource?: SessionLaunchSource;
   /**
    * Create the session inside the selected workstream when the selection is in
-   * one. Only the user's own "new session" commands set this; launches from
-   * trackers, PRs or canvases stay at top level.
+   * one that accepts manual sessions. Only the user's own "new session" commands
+   * set this; launches from trackers, PRs or canvases stay at top level.
    */
   intoSelectedWorkstream?: boolean;
 }
@@ -141,7 +141,7 @@ export function selectedWorkstreamContainerId(get: Getter, workspacePath: string
   const registry = get(sessionRegistryAtom);
   const rootId = sessionTreeRootId(selection.id, registry);
   const root = registry.get(rootId);
-  if (!root || root.sessionType !== 'workstream' || root.isArchived) return null;
+  if (!root || root.sessionType !== 'workstream' || root.isArchived || isAwmSession(root)) return null;
   let children = 0;
   for (const row of registry.values()) if (row.parentSessionId === rootId) children++;
   return root.userWorkstream || children !== 1 ? rootId : null;

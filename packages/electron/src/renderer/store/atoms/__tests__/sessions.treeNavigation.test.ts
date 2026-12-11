@@ -20,6 +20,7 @@ import {
 } from '../sessions';
 import { initWorkstreamState, workstreamStateAtom } from '../workstreamState';
 import { createNewSessionActionAtom, selectChildSessionActionAtom, selectSessionActionAtom } from '../../actions/sessionHistoryActions';
+import { sessionListScope } from '../../../components/AgenticCoding/sessionTreeModel';
 import { createWorkstreamAtom, selectedActiveSessionIdAtom, setActiveSessionInWorkstreamAtom } from '../sessions';
 const row = (
   id: string,
@@ -311,6 +312,32 @@ describe('tree navigation atoms', () => {
     await store.set(selectSessionActionAtom, 'made');
     await store.set(createNewSessionActionAtom, { launchSource: 'tray' });
     expect(invoke.mock.calls.find(([channel]) => channel === 'sessions:create')![1].session.parentSessionId).toBeUndefined();
+  });
+
+  it.each([
+    { ownerExtensionId: 'com.marius.awm' },
+    { title: 'AWM AIF-1037' },
+  ])('starts a top-level session while an AWM workstream is selected (%j)', async (metadata) => {
+    const awm = row('automation', null, { sessionType: 'workstream', ...metadata });
+    const run = row('run', awm.id);
+    const previousRun = row('previous-run', awm.id);
+    store.set(sessionRegistryAtom, new Map([awm, run, previousRun].map((r) => [r.id, r])));
+    const invoke = vi.mocked(window.electronAPI.invoke);
+    invoke.mockImplementation(async (channel: string, payload?: any) =>
+      channel === 'sessions:create' ? { success: true, id: payload.session.id }
+        : channel === 'sessions:list-children' ? { success: true, children: [] } : { success: true });
+
+    await store.set(selectSessionActionAtom, run.id);
+    expect(store.get(selectedWorkstreamAtom('/project'))?.id).toBe(awm.id);
+    const created = await store.set(createNewSessionActionAtom, { intoSelectedWorkstream: true });
+
+    const session = invoke.mock.calls.find(([channel]) => channel === 'sessions:create')![1].session;
+    expect(session).toMatchObject({ id: created });
+    expect(session.parentSessionId).toBeUndefined();
+    const registry = store.get(sessionRegistryAtom);
+    expect(sessionListScope(registry.get(created!)!, registry)).toBe('sessions');
+    expect(sessionListScope(run, registry)).toBe('awm');
+    expect(store.get(activeSessionIdAtom)).toBe(created);
   });
 
   it('creates a marked workstream row and moves the given sessions into it without a manager', async () => {
