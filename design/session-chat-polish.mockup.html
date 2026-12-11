@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Session chat — polished</title>
+<style>
+  :root {
+    --bg: #13171d;
+    --card: #1a1f27;
+    --card-border: #262c36;
+    --text: #e6e8eb;
+    --text-muted: #8b929c;
+    --text-faint: #6b727c;
+    --amber: #c9a253;
+    --accent: #7aa2f7;
+    --turn-gap: 28px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  body {
+    font-family: "Noto Sans", "Open Sans", system-ui, sans-serif;
+    color: var(--text);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 1. Capped width: ~75 characters per line */
+  .thread {
+    max-width: 744px;
+    margin: 0 0 0 150px;
+    padding: 64px 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--turn-gap);            /* 5. one gap between every turn */
+  }
+
+  .meta {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 20px;
+    margin-bottom: 6px;
+  }
+  .meta .who { font-weight: 600; color: var(--text); }
+  .meta .sep, .meta .time { color: var(--text-faint); }
+
+  p { margin: 0; }
+  p + p { margin-top: 12px; }
+  strong { font-weight: 600; color: #fff; }
+
+  /* 2 + 3. User card: visible, and outdented so text lines up with Codex text */
+  .turn.user {
+    --pad-x: 16px;
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 12px var(--pad-x) 14px;
+    margin-left: calc(-1 * var(--pad-x) - 1px);
+    margin-right: calc(-1 * var(--pad-x) - 1px);
+  }
+
+  /* 4. Run summary: neutral wording and colour */
+  .run {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+    cursor: pointer;
+  }
+  .run .chev { color: var(--text-muted); font-size: 15px; width: 10px; line-height: 1; }
+  .run b { color: var(--text); font-weight: 600; }
+  .run .dot-sep { color: var(--text-faint); }
+  .run .warn {
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .run .warn i {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--amber); display: inline-block;
+  }
+
+  /* 6. Working indicator: one signal plus live elapsed time */
+  .working {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-muted);
+  }
+  .working .pulse {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 0 rgba(122,162,247,.5);
+    animation: pulse 1.6s ease-out infinite;
+  }
+  .working .elapsed { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  @keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 rgba(122,162,247,.45); }
+    70%  { box-shadow: 0 0 0 7px rgba(122,162,247,0); }
+    100% { box-shadow: 0 0 0 0 rgba(122,162,247,0); }
+  }
+
+  /* annotation guide line (mock only) */
+  .guide {
+    position: fixed; top: 0; bottom: 0; left: 150px; width: 0;
+    border-left: 1px dashed rgba(122,162,247,.35);
+    pointer-events: none;
+  }
+  body:not(.show-guide) .guide { display: none; }
+</style>
+</head>
+<body>
+<div class="guide"></div>
+<main class="thread">
+
+  <section class="turn user">
+    <div class="meta"><span class="who">You</span><span class="sep">·</span><span class="time">11:57 PM</span></div>
+    <p>The Go test check stopped before running any package. The shared Postgres test container exited during startup.</p>
+    <p>again, why cant i have button in ticket to resolve this?</p>
+  </section>
+
+  <section class="turn agent">
+    <div class="meta"><span class="who">Codex</span><span class="sep">·</span><span class="time">11:59 PM</span></div>
+    <div class="run">
+      <span class="chev">›</span>
+      <span>Worked for <b>1m 26s</b></span>
+      <span class="dot-sep">·</span>
+      <span>21 steps</span>
+      <span class="dot-sep">·</span>
+      <span class="warn"><i></i>2 steps failed</span>
+    </div>
+    <p>You should be able to fix this from the ticket. Today, AWM puts a generic <strong>Retry</strong> in the run view, and its check runner misses the Postgres startup failure.</p>
+    <p>The ticket should offer <strong>Reset test database and retry</strong>. One confirmation should recreate the test database, rerun the blocked check, and resume the run if it passes.</p>
+  </section>
+
+  <section class="turn user">
+    <div class="meta"><span class="who">You</span><span class="sep">·</span><span class="time">12:00 AM</span></div>
+    <p>ok, can you fix this for now, but this has to have a generic solution after</p>
+  </section>
+
+  <section class="turn agent">
+    <div class="meta"><span class="who">Codex</span></div>
+    <div class="working"><span class="pulse"></span><span>Working</span><span class="elapsed">· 0:42</span></div>
+  </section>
+
+</main>
+<script>
+  if (location.hash === '#guide') document.body.classList.add('show-guide');
+</script>
+</body>
+</html>
