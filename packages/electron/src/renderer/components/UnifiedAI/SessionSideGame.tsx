@@ -1,92 +1,58 @@
 import React, { useId, useState } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
+import { HigherLowerGame } from './sideGames/HigherLowerGame';
+import { PairUpGame } from './sideGames/PairUpGame';
+import { SwitchboardGame } from './sideGames/SwitchboardGame';
 import './sessionSideGame.css';
 
-const symbols = [
-  { icon: 'diamond', label: 'Diamond' },
-  { icon: 'star', label: 'Star' },
-  { icon: 'dark_mode', label: 'Moon' },
-  { icon: 'change_history', label: 'Triangle' },
-  { icon: 'favorite', label: 'Heart' },
-  { icon: 'bolt', label: 'Lightning' },
-];
-
-interface Round {
-  tiles: typeof symbols;
-  revealed: number[];
-  matched: number[];
-}
-
-function deal(): Round {
-  const tiles = symbols.flatMap(symbol => [symbol, symbol]);
-  for (let index = tiles.length - 1; index > 0; index--) {
-    const swap = Math.floor(Math.random() * (index + 1));
-    [tiles[index], tiles[swap]] = [tiles[swap], tiles[index]];
-  }
-  return { tiles, revealed: [], matched: [] };
-}
-
-function revealTile(round: Round, index: number): Round {
-  if (round.matched.includes(index) || round.revealed.includes(index)) return round;
-
-  const [first] = round.revealed;
-  if (round.revealed.length !== 1) return { ...round, revealed: [index] };
-  if (round.tiles[first] === round.tiles[index]) {
-    return { ...round, revealed: [], matched: [...round.matched, first, index] };
-  }
-  return { ...round, revealed: [first, index] };
-}
+const games = {
+  pairUp: { label: 'Pair Up', Component: PairUpGame },
+  switchboard: { label: 'Switchboard', Component: SwitchboardGame },
+  higherLower: { label: 'Higher or Lower', Component: HigherLowerGame },
+};
+type GameId = keyof typeof games;
+const gameIds = Object.keys(games) as GameId[];
 
 export function SessionSideGame() {
   const panelId = useId();
   const [open, setOpen] = useState(false);
-  const [round, setRound] = useState<Round | null>(null);
-
-  function toggle() {
-    if (!round) setRound(deal());
-    setOpen(!open);
-  }
+  const [selected, setSelected] = useState<GameId | null>(null);
+  const [rounds, setRounds] = useState({ pairUp: 0, switchboard: 0, higherLower: 0 });
 
   return (
     <aside className="session-side-game" aria-label="Side game">
       <div className="session-side-game-content">
-        <button type="button" className="session-side-game-toggle" onClick={toggle}
+        <button type="button" className="session-side-game-toggle"
+          onClick={() => {
+            setSelected(current => current ?? 'pairUp');
+            setOpen(current => !current);
+          }}
           aria-expanded={open} aria-controls={panelId}>
           <span aria-hidden="true"><MaterialSymbol icon="sports_esports" size={16} /></span>
           {open ? 'Hide game' : 'Play'}
         </button>
-        <section id={panelId} className="session-side-game-panel" aria-label="Pair Up" hidden={!open}>
-          {round && <>
+        <div id={panelId} className="session-side-game-panel" hidden={!open}>
+          {selected && <>
             <header className="session-side-game-header">
-              <h2>Pair Up</h2>
+              <select aria-label="Choose a game" value={selected}
+                onChange={event => setSelected(event.target.value as GameId)}>
+                {gameIds.map(id => <option key={id} value={id}>{games[id].label}</option>)}
+              </select>
               <button type="button" className="session-side-game-reset" aria-label="New round"
-                onClick={() => setRound(deal())}>
+                onClick={() => setRounds(current => ({ ...current, [selected]: current[selected] + 1 }))}>
                 <MaterialSymbol icon="refresh" size={16} />
               </button>
             </header>
-            <p>Flip two tiles to find a pair.</p>
-            <div className="session-side-game-board">
-              {round.tiles.map((symbol, index) => {
-                const matched = round.matched.includes(index);
-                const showing = matched || round.revealed.includes(index);
-                const tileLabel = `Tile ${index + 1}`;
-                return (
-                  <button key={index} type="button" className="session-side-game-tile"
-                    aria-label={showing ? `${tileLabel}, ${symbol.label}${matched ? ', matched' : ''}` : tileLabel}
-                    aria-disabled={showing} data-showing={showing} data-matched={matched}
-                    onClick={() => setRound(current => current && revealTile(current, index))}>
-                    {showing ? <MaterialSymbol icon={symbol.icon} size={19} fill /> : <span aria-hidden="true" />}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="session-side-game-status" role="status">
-              {round.matched.length === round.tiles.length
-                ? 'All pairs found!'
-                : `${round.matched.length / 2} of ${symbols.length} pairs${round.revealed.length === 2 ? ' · No match' : ''}`}
-            </p>
+            {gameIds.map(id => {
+              const { label, Component } = games[id];
+              return (
+                <section key={id} aria-label={label} hidden={id !== selected}>
+                  <Component key={rounds[id]} />
+                </section>
+              );
+            })}
           </>}
-        </section>
+        </div>
       </div>
     </aside>
   );
