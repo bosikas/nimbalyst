@@ -85,8 +85,7 @@ describe('buildClaudeCodeSystemPrompt', () => {
       hasSessionNaming: true,
     });
 
-    expect(prompt).toContain('stays "planning" even when that deliverable is complete');
-    expect(prompt).toContain('"validating" once implementation is being tested or reviewed');
+    expect(prompt).toContain('A session that only produced a plan stays in `planning`');
   });
 
   it('includes name guidelines only when naming is in-band', () => {
@@ -95,17 +94,16 @@ describe('buildClaudeCodeSystemPrompt', () => {
       hasOutOfBandNaming: false,
     });
     expect(inBand).toContain('### Name guidelines');
-    expect(inBand).toContain('CRITICAL: You MUST call this tool');
+    expect(inBand).toContain('Call this tool in your first turn');
 
     const outOfBand = buildClaudeCodeSystemPrompt({
       hasSessionNaming: true,
       hasOutOfBandNaming: true,
     });
     expect(outOfBand).not.toContain('### Name guidelines');
-    expect(outOfBand).toContain('do NOT set `name`');
-    expect(outOfBand).toContain('Tags and phase are NOT auto-assigned');
-    expect(outOfBand).toContain('call this tool early in your first turn');
-    expect(outOfBand).toContain('### Commit tracking');
+    expect(outOfBand).toContain('leave `name` out');
+    expect(outOfBand).toContain('Call this tool early in your first turn');
+    expect(outOfBand).toContain('flip to `committed`');
   });
 
   it('includes the worktree section only when a worktree path is set', () => {

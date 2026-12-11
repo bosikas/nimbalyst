@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extension monitors can queue a revocable one-time callback to the session that requested a watch without gaining access to its conversation
 
 ### Changed
+- The standing instructions every agent session receives about questions, worktrees and session naming are about half as long, so each session starts with less to read.
 - Claude Agent SDK updated to 0.3.336 and Codex SDK to 0.173.0.
 - Session rows use smaller, left-aligned titles and show descriptions by default. Ordinary sessions have more vertical space, and AWM rows stay compact.
 - Google Antigravity CLI uses your Google AI subscription through your existing CLI sign-in and streams native tool activity and live context usage.
