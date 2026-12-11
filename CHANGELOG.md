@@ -58,7 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The standing instructions every agent session receives about questions, worktrees and session naming are about half as long, so each session starts with less to read.
-- Claude Agent SDK updated to 0.3.336 and Codex SDK to 0.173.0.
+- Claude Agent SDK updated to 0.3.336.
+- GPT-6.3-Astra is available in the Codex model picker for accounts with access.
 - Session rows use smaller, left-aligned titles and show descriptions by default. Ordinary sessions have more vertical space, and AWM rows stay compact.
 - Google Antigravity CLI uses your Google AI subscription through your existing CLI sign-in and streams native tool activity and live context usage.
 <!-- Changes to existing functionality go here -->
