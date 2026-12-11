@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { FileSnapshotCache } from '../FileSnapshotCache';
 import type { WorkspaceEventListener } from '../WorkspaceEventBus';
@@ -273,6 +274,30 @@ describe('SessionFileWatcher', () => {
       );
 
       await watcher.stop();
+    });
+
+    it('uses the bounded editor-save history for attribution', async () => {
+      const callback = vi.fn();
+      const cache = createMockCache();
+      cache.getBeforeState = vi.fn().mockResolvedValue(null);
+      const watcher = new SessionFileWatcher();
+      await watcher.start(workspacePath, sessionId, cache, callback);
+      const oldest = '/test/workspace/oldest.ts';
+      const latest = '/test/workspace/editor-save-999.ts';
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+      try {
+        SessionFileWatcher.markEditorSave(oldest, 'old');
+        for (let index = 0; index < 1000; index++) {
+          SessionFileWatcher.markEditorSave(`/test/workspace/editor-save-${index}.ts`, 'new');
+        }
+        fireChange(oldest);
+        fireChange(latest);
+        await flush();
+        expect(callback.mock.calls.map(([event]) => event.filePath)).toEqual([oldest]);
+      } finally {
+        clock.mockRestore();
+        await watcher.stop();
+      }
     });
 
     it('skips binary files', async () => {

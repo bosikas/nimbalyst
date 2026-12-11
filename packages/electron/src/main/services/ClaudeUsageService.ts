@@ -148,13 +148,13 @@ class ClaudeUsageServiceImpl {
             `No Claude Code credentials found for config dir ${resolveClaudeConfigDir(env)}. ` +
             'Please log in to Claude Code.',
         };
-        this.cachedUsage = this.withWeeklyHistory(errorData);
+        this.cachedUsage = await this.withWeeklyHistory(errorData);
         this.broadcastUpdate();
         return this.cachedUsage;
       }
 
       const usageData = await this.fetchUsageData(token);
-      this.cachedUsage = this.withWeeklyHistory(usageData);
+      this.cachedUsage = await this.withWeeklyHistory(usageData);
       this.broadcastUpdate();
       return this.cachedUsage;
     } catch (error) {
@@ -165,7 +165,7 @@ class ClaudeUsageServiceImpl {
         lastUpdated: Date.now(),
         error: error instanceof Error ? error.message : 'Unknown error fetching usage',
       };
-      this.cachedUsage = this.withWeeklyHistory(errorData);
+      this.cachedUsage = await this.withWeeklyHistory(errorData);
       this.broadcastUpdate();
       return this.cachedUsage;
     }
@@ -425,9 +425,9 @@ class ClaudeUsageServiceImpl {
     }
   }
 
-  private withWeeklyHistory(data: ClaudeUsageData): ClaudeUsageData {
+  private async withWeeklyHistory(data: ClaudeUsageData): Promise<ClaudeUsageData> {
     try {
-      return { ...data, weeklyHistory: usageHistoryStore.record('claude', claudeUsageWeekSamples(data)) };
+      return { ...data, weeklyHistory: await usageHistoryStore.record('claude', claudeUsageWeekSamples(data)) };
     } catch (error) {
       logger.main.error('[ClaudeUsageService] Failed to record weekly usage history:', error);
       return data;

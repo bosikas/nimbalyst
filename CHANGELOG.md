@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 <!-- Bug fixes go here -->
+- The desktop stays responsive while saving Claude and Codex weekly usage history, even when disk writes are slow.
 - Session Archive can close finished AWM workstreams while keeping workstreams with open sessions active.
 - Session sidebar rows stay in creation order as activity changes, and the sidebar header switches between Sessions and AWM.
 - Folders excluded through `.git/info/exclude`, a global git excludes file, or a nested checkout's own ignore rules are no longer watched, and a burst of file changes no longer makes the watcher re-scan the whole project.

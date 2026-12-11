@@ -163,7 +163,7 @@ class CodexUsageServiceImpl {
         const accountRateLimits = await codexAuthService.getRateLimits();
         if (hasAccountRateLimits(accountRateLimits)) {
           const usageData = convertAccountRateLimitsResponse(accountRateLimits);
-          this.cachedUsage = this.withWeeklyHistory(usageData);
+          this.cachedUsage = await this.withWeeklyHistory(usageData);
           this.broadcastUpdate();
           return this.cachedUsage;
         }
@@ -185,7 +185,7 @@ class CodexUsageServiceImpl {
           lastUpdated: Date.now(),
           error: 'No Codex usage data found. Use Codex CLI with a ChatGPT subscription to see usage.',
         };
-        this.cachedUsage = this.withWeeklyHistory(noData);
+        this.cachedUsage = await this.withWeeklyHistory(noData);
         this.broadcastUpdate();
         return this.cachedUsage;
       }
@@ -198,7 +198,7 @@ class CodexUsageServiceImpl {
           source: 'session',
           lastUpdated: Date.now(),
         };
-        this.cachedUsage = this.withWeeklyHistory(usageData);
+        this.cachedUsage = await this.withWeeklyHistory(usageData);
         this.broadcastUpdate();
         return this.cachedUsage;
       }
@@ -209,7 +209,7 @@ class CodexUsageServiceImpl {
       if (snapshot.tokenUsage) {
         usageData.tokenUsage = snapshot.tokenUsage;
       }
-      this.cachedUsage = this.withWeeklyHistory(usageData);
+      this.cachedUsage = await this.withWeeklyHistory(usageData);
       this.broadcastUpdate();
       return this.cachedUsage;
     } catch (error) {
@@ -219,7 +219,7 @@ class CodexUsageServiceImpl {
         lastUpdated: Date.now(),
         error: error instanceof Error ? error.message : 'Unknown error reading Codex session files',
       };
-      this.cachedUsage = this.withWeeklyHistory(errorData);
+      this.cachedUsage = await this.withWeeklyHistory(errorData);
       this.broadcastUpdate();
       return this.cachedUsage;
     }
@@ -473,9 +473,9 @@ class CodexUsageServiceImpl {
     return data;
   }
 
-  private withWeeklyHistory(data: CodexUsageData): CodexUsageData {
+  private async withWeeklyHistory(data: CodexUsageData): Promise<CodexUsageData> {
     try {
-      return { ...data, weeklyHistory: usageHistoryStore.record('codex', codexUsageWeekSamples(data)) };
+      return { ...data, weeklyHistory: await usageHistoryStore.record('codex', codexUsageWeekSamples(data)) };
     } catch (error) {
       logger.main.error('[CodexUsageService] Failed to record weekly usage history:', error);
       return data;
