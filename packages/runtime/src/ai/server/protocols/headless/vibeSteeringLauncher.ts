@@ -26,6 +26,7 @@ try:
     from vibe.app_server._unified_harness_backend_adapter import UnifiedHarnessBackendAdapter
     build_system_instructions = _runtime._build_unified_system_instructions
     restore_session_state = UnifiedHarnessBackendAdapter.restore_session_state
+    start_turn = UnifiedHarnessBackendAdapter.start_turn
     native_guidance = (
         "extra" in inspect.signature(build_system_instructions).parameters
         and callable(restore_session_state)
@@ -40,17 +41,30 @@ if native_guidance:
             extra = "\\n\\n".join(part for part in (extra, startup_instructions) if part)
         return build_system_instructions(*args, extra=extra, **kwargs)
 
-    async def restore_with_startup_instructions(self):
-        # Resume restores the old native checkpoint. Refresh its system prompt
-        # from the newly derived runtime before restoring work that can run.
-        if startup_instructions is not None and not self._session.ephemeral:
+    async def refresh_startup_instructions(self):
+        if self._session.active_turn_id is None:
             await self._session.reconfigure_system_instructions(
                 self._running.core_config.system_instructions
             )
+            self._nimbalyst_startup_instructions_pending = False
+
+    async def restore_with_startup_instructions(self):
+        # Vibe can already be recovering an interrupted turn. Keep that
+        # turn's checkpoint prompt and refresh at the next idle boundary.
+        if startup_instructions is not None and not self._session.ephemeral:
+            self._nimbalyst_startup_instructions_pending = True
+            await refresh_startup_instructions(self)
         await restore_session_state(self)
+
+    async def start_turn_with_startup_instructions(self, *args, **kwargs):
+        if getattr(self, "_nimbalyst_startup_instructions_pending", False):
+            await self._await_turn_settled()
+            await refresh_startup_instructions(self)
+        return await start_turn(self, *args, **kwargs)
 
     _runtime._build_unified_system_instructions = with_startup_instructions
     UnifiedHarnessBackendAdapter.restore_session_state = restore_with_startup_instructions
+    UnifiedHarnessBackendAdapter.start_turn = start_turn_with_startup_instructions
 
 try:
     from pydantic import TypeAdapter

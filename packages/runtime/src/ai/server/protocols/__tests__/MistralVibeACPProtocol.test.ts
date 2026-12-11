@@ -94,6 +94,22 @@ describe('Mistral Vibe ACP', () => {
     }
   });
 
+  it('resumes an interrupted Vibe turn and refreshes guidance for the following turn', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'vibe-resume-guidance-'));
+    const entrypoint = path.join(dir, 'vibe-acp');
+    const bridgeFixture = fileURLToPath(new URL('./fixtures/vibeResumeGuidance.py', import.meta.url));
+    try {
+      await writeFile(entrypoint, `#!${path.join(dir, 'python')}\nfrom vibe.acp.entrypoint import main\n`);
+      const { args } = resolveVibeSteeringLaunch(entrypoint, []);
+      execFileSync(process.platform === 'win32' ? 'python' : 'python3', [bridgeFixture], {
+        input: args[1],
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('cancels sustained reasoning repetition and leaves the ACP session reusable', async () => {
     const protocol = new MistralVibeACPProtocol({ command: process.execPath, args: [fixture] });
     try {
