@@ -5,7 +5,7 @@ export { normalizeAIProviderOverrides } from './normalizeAIProviderOverrides';
 import { getProviderCredentials, subscribeProviderCredentialChanges } from '../services/credentials/providerCredentials';
 import { SAVED_CREDENTIAL } from '../../shared/providerCredentials';
 import Store from './privateSettingsStore';
-import { workspaceSettingsWrites } from './deferredSettingsWrites';
+import { extensionSettingsWrites, workspaceSettingsWrites } from './deferredSettingsWrites';
 import { execSync } from 'child_process';
 import { existsSync } from 'fs';
 import * as path from 'path';
@@ -2363,6 +2363,10 @@ let _extensionSettingsCacheStore: Store<AppStoreSchema> | undefined;
 
 export function getExtensionSettings(): Record<string, ExtensionSettings> {
   const appStore = getAppStore();
+  const pending = extensionSettingsWrites.pendingEntries(appStore.path);
+  if ('extensionSettings' in pending) {
+    return structuredClone(pending.extensionSettings as Record<string, ExtensionSettings>);
+  }
   if (!appStore.events) return appStore.get('extensionSettings', {});
   if (_extensionSettingsCacheStore !== appStore) {
     _extensionSettingsCacheStore = appStore;
@@ -2375,7 +2379,8 @@ export function getExtensionSettings(): Record<string, ExtensionSettings> {
 }
 
 export function setExtensionSettings(settings: Record<string, ExtensionSettings>): void {
-  getAppStore().set('extensionSettings', settings);
+  _extensionSettingsCache = undefined;
+  extensionSettingsWrites.set(getAppStore().path, 'extensionSettings', structuredClone(settings));
 }
 
 /**
@@ -2964,6 +2969,10 @@ export function markEditorOpened(editorType: 'excalidraw' | 'mockup' | 'spreadsh
  * Used by extension storage to persist global data.
  */
 export function getAppSetting<T>(key: string): T | undefined {
+  if (key === 'extensionSettings') {
+    const pending = extensionSettingsWrites.pendingEntries(getAppStore().path);
+    if (key in pending) return structuredClone(pending[key] as T);
+  }
   return getAppStore().get(key as keyof AppStoreSchema) as T | undefined;
 }
 
@@ -2972,6 +2981,10 @@ export function getAppSetting<T>(key: string): T | undefined {
  * Used by extension storage to persist global data.
  */
 export function setAppSetting<T>(key: string, value: T): void {
+  if (key === 'extensionSettings') {
+    setExtensionSettings(value as Record<string, ExtensionSettings>);
+    return;
+  }
   getAppStore().set(key as keyof AppStoreSchema, value as any);
 }
 

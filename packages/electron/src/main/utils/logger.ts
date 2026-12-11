@@ -277,6 +277,7 @@ function configureLogger() {
 
   // Set file size limit (10MB)
   log.transports.file.maxSize = 10 * 1024 * 1024;
+  log.transports.file.sync = false;
 
   // Enable/disable transports based on config
   log.transports.file.level = !IS_TEST && config.fileLogging ? config.globalLevel : false;

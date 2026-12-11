@@ -15,9 +15,14 @@ function writeInWorker(batch: SettingsWrites): Promise<void> {
 
 export const workspaceSettingsWrites = new SettingsWriteQueue(writeInWorker);
 export const featureUsageWrites = new SettingsWriteQueue(writeInWorker);
+export const extensionSettingsWrites = new SettingsWriteQueue(writeInWorker);
 
 export async function flushDeferredSettingsWrites(): Promise<void> {
-  const results = await Promise.allSettled([workspaceSettingsWrites.flush(), featureUsageWrites.flush()]);
+  const results = await Promise.allSettled([
+    workspaceSettingsWrites.flush(),
+    featureUsageWrites.flush(),
+    extensionSettingsWrites.flush(),
+  ]);
   for (const result of results) {
     if (result.status === 'rejected') {
       console.error('[Settings] Unable to flush pending settings', result.reason);

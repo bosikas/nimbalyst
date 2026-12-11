@@ -14,6 +14,16 @@ import { EventEmitter } from 'events';
 let storeReads = 0;
 let backing: Record<string, unknown> = {};
 
+vi.mock('../deferredSettingsWrites', async () => {
+  const { SettingsWriteQueue } = await import('../settingsWriteQueue');
+  return {
+    workspaceSettingsWrites: new SettingsWriteQueue(async () => {}),
+    extensionSettingsWrites: new SettingsWriteQueue(async batch => {
+      for (const entries of batch.values()) Object.assign(backing, structuredClone(entries));
+    }),
+  };
+});
+
 vi.mock('electron-store', () => {
   class FakeStore {
     path = '/mock/path/workspace-settings.json';
@@ -107,17 +117,21 @@ describe('workspace state field reads', () => {
 });
 
 describe('app store extension settings cache', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    const { extensionSettingsWrites } = await import('../deferredSettingsWrites');
+    await extensionSettingsWrites.flush();
     backing = {};
     storeReads = 0;
   });
 
   it('parses the settings file once per change, not once per extension check', async () => {
     const { getExtensionEnabled, setExtensionEnabled, getExtensionSettings, setAppSetting } = await import('../store');
+    for (let i = 0; i < 25; i++) getExtensionEnabled('a');
+    expect(storeReads).toBe(1);
     setExtensionEnabled('a', false);
     storeReads = 0;
     for (let i = 0; i < 25; i++) getExtensionEnabled('a');
-    expect(storeReads).toBe(1);
+    expect(storeReads).toBe(0);
     expect(getExtensionEnabled('a')).toBe(false);
 
     // A caller mutating the returned object must not change what the next read sees.
@@ -127,6 +141,17 @@ describe('app store extension settings cache', () => {
     // Any writer invalidates, including the generic settings path.
     setAppSetting('extensionSettings', { a: { enabled: true } });
     expect(getExtensionEnabled('a')).toBe(true);
+  });
+
+  it('makes extension toggles visible before the background settings write', async () => {
+    const { getAppSetting, getExtensionEnabled, setExtensionEnabled } = await import('../store');
+    const { extensionSettingsWrites } = await import('../deferredSettingsWrites');
+    setExtensionEnabled('deferred-extension', false);
+    expect(backing.extensionSettings).toBeUndefined();
+    expect(getExtensionEnabled('deferred-extension')).toBe(false);
+    expect(getAppSetting('extensionSettings')).toMatchObject({ 'deferred-extension': { enabled: false } });
+    await extensionSettingsWrites.flush();
+    expect(backing.extensionSettings).toMatchObject({ 'deferred-extension': { enabled: false } });
   });
 });
 

@@ -752,10 +752,17 @@ export function removeGitignoreBypass(workspacePath: string, absolutePath: strin
 
   const normalized = normalizeToForwardSlash(absolutePath);
   const owners = entry.bypassOwners.get(normalized);
-  owners?.delete(owner);
-  if (!owners?.size) {
-    entry.bypassOwners.delete(normalized);
-    entry.gitignoreBypassPaths.delete(normalized);
+  if (!owners?.delete(owner) || owners.size) return;
+  entry.bypassOwners.delete(normalized);
+  entry.gitignoreBypassPaths.delete(normalized);
+
+  const handle = entry.lifecycle.handle;
+  if (handle && 'unwatch' in handle && !entry.expandedPaths.has(absolutePath) &&
+      prunedByIgnoreRules(absolutePath, path.relative(key, absolutePath), entry)) {
+    handle.unwatch(absolutePath);
+    // Drop chokidar's persistent unwatch rule. Its normal ignore callback
+    // immediately rejects the add and remembers the path for .gitignore edits.
+    handle.add(absolutePath);
   }
 }
 

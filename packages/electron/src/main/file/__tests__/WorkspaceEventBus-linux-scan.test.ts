@@ -35,7 +35,7 @@ vi.mock('../../utils/workspaceDetection', () => ({
     !!filePath && !!workspacePath && (filePath === workspacePath || filePath.startsWith(workspacePath + '/')),
 }));
 
-import { subscribe, addGitignoreBypass, addWatchedPath, resetBus } from '../WorkspaceEventBus';
+import { subscribe, addGitignoreBypass, removeGitignoreBypass, addWatchedPath, resetBus } from '../WorkspaceEventBus';
 import { logger } from '../../utils/logger';
 import type { FileWatchHealth } from '../../../shared/fileWatchHealth';
 
@@ -66,6 +66,51 @@ describe.skipIf(process.platform !== 'linux')('WorkspaceEventBus on Linux: watch
     vi.useRealTimers();
     recorded.handles.length = 0;
     await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  it('releases the native watch after the last owner closes an ignored file', async () => {
+    const workspace = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/var/tmp', 'bus-bypass-release-'));
+    const generated = path.join(workspace, 'generated');
+    const file = path.join(generated, 'artifact.txt');
+    fs.mkdirSync(generated);
+    fs.writeFileSync(file, 'fixture');
+    fs.writeFileSync(path.join(workspace, '.gitignore'), 'generated/\n');
+    const inode = fs.statSync(file, { bigint: true }).ino.toString(16);
+    const inodeEntry = new RegExp(`^inotify wd:.* ino:${inode} `, 'm');
+    const hasNativeWatch = () => fs.readdirSync('/proc/self/fdinfo').some(fd => {
+      try {
+        return inodeEntry.test(fs.readFileSync(path.join('/proc/self/fdinfo', fd), 'utf8'));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw error;
+      }
+    });
+    let ready = false;
+    try {
+      await subscribe(workspace, 'probe', {
+        ...noEvents,
+        onHealthChanged: health => { ready ||= health.state === 'watching'; },
+      });
+      await vi.waitFor(() => expect(ready).toBe(true));
+      const handle = recorded.handles.at(-1);
+      const watched = () => handle.getWatched()[generated]?.includes('artifact.txt') ?? false;
+      expect(watched()).toBe(false);
+      addGitignoreBypass(workspace, file, 'open:one');
+      addGitignoreBypass(workspace, file, 'open:two');
+      await vi.waitFor(() => expect(watched()).toBe(true));
+      expect(hasNativeWatch()).toBe(true);
+      removeGitignoreBypass(workspace, file, 'open:one');
+      expect(watched()).toBe(true);
+      removeGitignoreBypass(workspace, file, 'open:two');
+      expect(watched()).toBe(false);
+      expect(hasNativeWatch()).toBe(false);
+
+      fs.writeFileSync(path.join(workspace, '.gitignore'), '');
+      await vi.waitFor(() => expect(watched()).toBe(true));
+    } finally {
+      resetBus();
+      fs.rmSync(workspace, { recursive: true, force: true });
+    }
   });
 
   it.each([

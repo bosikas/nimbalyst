@@ -38,6 +38,12 @@ describe('main-process log routing', () => {
     vi.unstubAllEnvs();
   });
 
+  it('uses asynchronous writes for the file transport', async () => {
+    await import('../logger');
+    const { default: log } = await import('electron-log/main');
+    expect(log.transports.file.sync).toBe(false);
+  });
+
   it('writes once per sink without broadcasting main logs into every renderer', async () => {
     const { overrideConsole, updateLoggerConfig, LogLevel } = await import('../logger');
     const { default: log } = await import('electron-log/main');
