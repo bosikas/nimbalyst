@@ -982,6 +982,113 @@ describe('CodexAppServerProtocol', () => {
     expect(child.writtenLines.some((l) => (l as { method?: string }).method === 'thread/start')).toBe(false);
   });
 
+  describe('thread writer handoff', () => {
+    // Codex lets one process write a thread and holds that lock until the
+    // process exits. Stopping a child only starts its shutdown, so a resume
+    // that spawns the replacement straight away can be refused with
+    // "already has an active writer".
+    const activeWriterError = (threadId: string) => ({ code: -32600, message: `thread ${threadId} already has an active writer` });
+
+    async function startThread(protocol: CodexAppServerProtocol, threadId: string) {
+      const pending = protocol.createSession({ workspacePath: '/tmp/ws' });
+      const init = await nextWrittenMatching(child, 'initialize');
+      child.emitLine({ id: init.id, result: {} });
+      const start = await nextWrittenMatching(child, 'thread/start');
+      child.emitLine({ id: start.id, result: { thread: { id: threadId } } });
+      return pending;
+    }
+
+    function nthWrittenMatching(target: FakeChildProcess, method: string, n: number): Promise<Record<string, unknown>> {
+      return vi.waitFor(() => {
+        const matches = target.writtenLines.filter((line) => (line as { method?: string }).method === method);
+        if (matches.length < n) throw new Error(`saw ${matches.length} ${method} requests`);
+        return matches[n - 1] as Record<string, unknown>;
+      }, { timeout: 1000, interval: 5 });
+    }
+
+    it('waits for the previous app-server to exit before resuming its thread', async () => {
+      const protocol = new CodexAppServerProtocol({ terminateProcessTreeOverride: vi.fn() } as never);
+      const first = await startThread(protocol, 'thread-handoff');
+      const oldChild = child;
+      protocol.cleanupSession(first);
+
+      const replacement = new FakeChildProcess();
+      spawnMock.mockReturnValue(replacement);
+      const resumed = protocol.resumeSession('thread-handoff', { workspacePath: '/tmp/ws' });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+
+      oldChild.kill();
+      const init = await nextWrittenMatching(replacement, 'initialize');
+      replacement.emitLine({ id: init.id, result: {} });
+      const resume = await nextWrittenMatching(replacement, 'thread/resume');
+      replacement.emitLine({ id: resume.id, result: { thread: { id: 'thread-handoff' } } });
+      await expect(resumed).resolves.toMatchObject({ id: 'thread-handoff' });
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      replacement.kill();
+    });
+
+    it('resumes anyway once the bounded wait for the old app-server runs out', async () => {
+      const protocol = new CodexAppServerProtocol({ terminateProcessTreeOverride: vi.fn(), resumeWriterWaitMs: 20 } as never);
+      protocol.cleanupSession(await startThread(protocol, 'thread-stuck'));
+
+      const replacement = new FakeChildProcess();
+      spawnMock.mockReturnValue(replacement);
+      const resumed = protocol.resumeSession('thread-stuck', { workspacePath: '/tmp/ws' });
+      const init = await nextWrittenMatching(replacement, 'initialize');
+      replacement.emitLine({ id: init.id, result: {} });
+      const resume = await nextWrittenMatching(replacement, 'thread/resume');
+      replacement.emitLine({ id: resume.id, result: { thread: { id: 'thread-stuck' } } });
+      await expect(resumed).resolves.toMatchObject({ id: 'thread-stuck' });
+      replacement.kill();
+    });
+
+    it('force-kills an app-server that is still running after the exit grace period', async () => {
+      const protocol = new CodexAppServerProtocol({ terminateProcessTreeOverride: vi.fn(), childExitGraceMs: 20 } as never);
+      const session = await startThread(protocol, 'thread-hung');
+      const kill = vi.spyOn(child, 'kill');
+      protocol.cleanupSession(session);
+      expect(kill).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(kill).toHaveBeenCalledWith('SIGKILL'), { timeout: 1000, interval: 5 });
+    });
+
+    it('retries thread/resume while another process still holds the thread', async () => {
+      const protocol = new CodexAppServerProtocol({ resumeWriterRetryDelaysMs: [5, 5] } as never);
+      const resumed = protocol.resumeSession('thread-busy', { workspacePath: '/tmp/ws' });
+      const init = await nextWrittenMatching(child, 'initialize');
+      child.emitLine({ id: init.id, result: {} });
+      const firstTry = await nthWrittenMatching(child, 'thread/resume', 1);
+      child.emitLine({ id: firstTry.id, error: activeWriterError('thread-busy') });
+      const secondTry = await nthWrittenMatching(child, 'thread/resume', 2);
+      child.emitLine({ id: secondTry.id, result: { thread: { id: 'thread-busy' } } });
+      await expect(resumed).resolves.toMatchObject({ id: 'thread-busy' });
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('surfaces the writer conflict once the retries are used up', async () => {
+      const protocol = new CodexAppServerProtocol({ resumeWriterRetryDelaysMs: [5] } as never);
+      const resumed = protocol.resumeSession('thread-held', { workspacePath: '/tmp/ws' });
+      const init = await nextWrittenMatching(child, 'initialize');
+      child.emitLine({ id: init.id, result: {} });
+      const firstTry = await nthWrittenMatching(child, 'thread/resume', 1);
+      child.emitLine({ id: firstTry.id, error: activeWriterError('thread-held') });
+      const secondTry = await nthWrittenMatching(child, 'thread/resume', 2);
+      child.emitLine({ id: secondTry.id, error: activeWriterError('thread-held') });
+      await expect(resumed).rejects.toThrow(/already has an active writer/);
+    });
+
+    it('does not retry other resume failures', async () => {
+      const protocol = new CodexAppServerProtocol({ resumeWriterRetryDelaysMs: [5] } as never);
+      const resumed = protocol.resumeSession('thread-gone', { workspacePath: '/tmp/ws' });
+      const init = await nextWrittenMatching(child, 'initialize');
+      child.emitLine({ id: init.id, result: {} });
+      const firstTry = await nthWrittenMatching(child, 'thread/resume', 1);
+      child.emitLine({ id: firstTry.id, error: { code: -32600, message: 'thread not found' } });
+      await expect(resumed).rejects.toThrow(/thread not found/);
+      expect(child.writtenLines.filter((line) => (line as { method?: string }).method === 'thread/resume')).toHaveLength(1);
+    });
+  });
+
   it('forwards mcp_servers and other thread config on thread/resume so the resumed agent has tools', async () => {
     // Each resume spawns a fresh codex app-server child; without re-attaching
     // mcp_servers (and the rest of the config we pass on first start), the

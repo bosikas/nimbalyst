@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
-import { OpenAICodexProvider } from '../OpenAICodexProvider';
+import { OpenAICodexProvider, changedConfigurationParts } from '../OpenAICodexProvider';
 import { configureMcpServers } from '../../services/mcpServerConfig';
 
 interface ManualTimerHandle {
@@ -288,5 +288,27 @@ describe('OpenAICodexProvider app-server lifecycle retention', () => {
 
     h.idleScheduler.advanceBy(5_000);
     expect(h.cleanupSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('changedConfigurationParts', () => {
+  // Mirrors the key OpenAICodexProvider builds: a nested sandbox key, then
+  // generateSummary, nativeMultiAgent and hookTrust.
+  const key = (sandbox: unknown[], rest: unknown[] = [true, false, 'trust-a']) =>
+    JSON.stringify([JSON.stringify(sandbox), ...rest]);
+  const sandbox = ['ask', false, '/ws', ['/extra'], 0];
+
+  it('names the sandbox field that changed rather than the whole sandbox key', () => {
+    expect(changedConfigurationParts(key(sandbox), key(['ask', true, '/ws', ['/extra'], 0]))).toBe('agent verified');
+    expect(changedConfigurationParts(key(sandbox), key(['ask', false, '/ws', ['/extra', '/more'], 1]))).toBe('additional directories, sandbox setup');
+  });
+
+  it('names top-level parts that changed', () => {
+    expect(changedConfigurationParts(key(sandbox), key(sandbox, [false, false, 'trust-b']))).toBe('generate summary, hook trust');
+  });
+
+  it('falls back to unknown when nothing differs or the old key is missing', () => {
+    expect(changedConfigurationParts(key(sandbox), key(sandbox))).toBe('unknown');
+    expect(changedConfigurationParts(undefined, key(sandbox))).toBe('no previous configuration');
   });
 });

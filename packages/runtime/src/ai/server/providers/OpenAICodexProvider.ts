@@ -124,6 +124,31 @@ const PERSISTED_APP_SERVER_NOTIFICATION_METHODS = new Set([
   'error',
 ]);
 
+const SANDBOX_KEY_PARTS = ['permission mode', 'agent verified', 'workspace', 'additional directories', 'sandbox setup'];
+const SESSION_KEY_PARTS = ['sandbox', 'generate summary', 'native multi-agent', 'hook trust'];
+
+/**
+ * Names the parts of a live-session configuration key that differ, so the
+ * log says why a session's app-server was replaced mid-conversation.
+ */
+export function changedConfigurationParts(previousKey: string | undefined, nextKey: string): string {
+  if (previousKey === undefined) return 'no previous configuration';
+  const parse = (key: string | undefined): unknown[] => {
+    try { const value = JSON.parse(key ?? '[]'); return Array.isArray(value) ? value : []; }
+    catch { return []; }
+  };
+  const diff = (before: unknown[], after: unknown[], labels: string[]) =>
+    labels.filter((_, index) => JSON.stringify(before[index]) !== JSON.stringify(after[index]));
+  const previous = parse(previousKey);
+  const next = parse(nextKey);
+  const changed = diff(previous, next, SESSION_KEY_PARTS).flatMap((part) => {
+    if (part !== 'sandbox') return [part];
+    const nested = diff(parse(previous[0] as string), parse(next[0] as string), SANDBOX_KEY_PARTS);
+    return nested.length > 0 ? nested : [part];
+  });
+  return changed.join(', ') || 'unknown';
+}
+
 export class OpenAICodexProvider extends BaseAgentProvider {
   static readonly DEFAULT_MODEL = DEFAULT_MODELS['openai-codex'];
   private static readonly APP_SERVER_IDLE_TIMEOUT_MS = 60_000;
@@ -1202,7 +1227,10 @@ export class OpenAICodexProvider extends BaseAgentProvider {
         // attached to an app-server child. Reattach the persisted thread when
         // project permissions change so Agent-verified takes effect on the
         // very next turn rather than after the idle eviction window.
-        this.evictLiveProtocolSession(sessionId);
+        this.evictLiveProtocolSession(
+          sessionId,
+          `session configuration changed (${changedConfigurationParts(this.liveProtocolSessionPermissionKeys.get(sessionId), permissionKey)})`,
+        );
         cachedLiveSession = undefined;
       }
       const existingSessionId = this.sessions.getSessionId(sessionId || '');
@@ -1578,7 +1606,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
         // crash). Drop the cached session so the next turn spawns fresh
         // instead of failing on a stale handle. We leave the persisted
         // threadId in place so the fresh spawn can still resumeSession.
-        this.evictLiveProtocolSession(sessionId);
+        this.evictLiveProtocolSession(sessionId, 'turn failed');
       }
     } finally {
       if (this.abortController === abortController) {
@@ -1606,13 +1634,14 @@ export class OpenAICodexProvider extends BaseAgentProvider {
    * Drop and kill the cached `ProtocolSession` for a Nimbalyst session, if any.
    * Used on stream errors (likely-dead child) and from `cleanupSession`.
    */
-  private evictLiveProtocolSession(sessionId: string | undefined): void {
+  private evictLiveProtocolSession(sessionId: string | undefined, reason: string): void {
     if (!sessionId) return;
     this.cancelProtocolSessionIdleTimer(sessionId);
     const cached = this.liveProtocolSessions.get(sessionId);
     this.liveProtocolSessionPermissionKeys.delete(sessionId);
     if (!cached) return;
     this.liveProtocolSessions.delete(sessionId);
+    console.log(`[CODEX] Stopping app-server for session ${sessionId}: ${reason}`);
     try { this.protocol.cleanupSession(cached); }
     catch (err) { console.warn('[CODEX] protocol.cleanupSession threw during eviction:', err); }
   }
@@ -1636,7 +1665,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
       if ((this.activeProtocolSessionCounts.get(sessionId) ?? 0) > 0) return;
       // evictLiveProtocolSession intentionally preserves ProviderSessionManager's
       // persisted thread id so a later turn resumes instead of starting over.
-      this.evictLiveProtocolSession(sessionId);
+      this.evictLiveProtocolSession(sessionId, `idle for ${this.idleProtocolSessionTimeoutMs}ms`);
     }, this.idleProtocolSessionTimeoutMs);
     this.protocolSessionIdleTimers.set(sessionId, timer);
     (timer as { unref?: () => void }).unref?.();
@@ -2010,7 +2039,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
    */
   cleanupSession(sessionId: string): void {
     this.activeProtocolSessionCounts.delete(sessionId);
-    this.evictLiveProtocolSession(sessionId);
+    this.evictLiveProtocolSession(sessionId, 'session cleanup');
     this.sessions.deleteSession(sessionId);
     this.appServerNotificationDeduper.delete(sessionId);
   }
@@ -2023,6 +2052,9 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     this.activeProtocolSessionCounts.clear();
     // Tear down every live ProtocolSession so we don't orphan codex child
     // processes when the provider is replaced (e.g., on API key rotation).
+    if (this.liveProtocolSessions.size > 0) {
+      console.log(`[CODEX] Stopping ${this.liveProtocolSessions.size} app-server(s): provider destroyed`);
+    }
     for (const session of this.liveProtocolSessions.values()) {
       try { this.protocol.cleanupSession(session); }
       catch (err) { console.warn('[CODEX] protocol.cleanupSession threw during destroy():', err); }

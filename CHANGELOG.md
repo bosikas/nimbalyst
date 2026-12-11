@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 <!-- Bug fixes go here -->
+- Codex sessions no longer fail to continue with "already has an active writer" when the previous Codex process is slow to shut down.
 - Closing the last editor for an ignored file now releases its Linux file watch.
 - Saving extension settings and app logs no longer waits for those writes on the desktop's main thread.
 - The desktop stays responsive while saving Claude and Codex weekly usage history, even when disk writes are slow.

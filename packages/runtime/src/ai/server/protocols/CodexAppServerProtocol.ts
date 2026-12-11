@@ -133,6 +133,45 @@ export interface CodexAppServerProtocolOptions {
   clientInfo?: { name: string; version: string };
   /** Injectable exact-tree terminator for deterministic lifecycle tests. */
   terminateProcessTreeOverride?: (child: ChildProcessWithoutNullStreams) => void;
+  /** How long a stopped child may keep running before it is force-killed. */
+  childExitGraceMs?: number;
+  /** Longest a resume waits for the previous child on the same thread to exit. */
+  resumeWriterWaitMs?: number;
+  /** Delays between thread/resume retries while Codex reports an active writer. */
+  resumeWriterRetryDelaysMs?: readonly number[];
+}
+
+const DEFAULT_CHILD_EXIT_GRACE_MS = 5_000;
+const DEFAULT_RESUME_WRITER_WAIT_MS = 10_000;
+const DEFAULT_RESUME_WRITER_RETRY_DELAYS_MS: readonly number[] = [500, 1_000, 2_000, 4_000];
+
+/**
+ * Children told to stop that have not exited yet, keyed by the thread they
+ * held. Codex keeps a per-thread writer lock for the life of the process, so
+ * a resume that spawns the replacement before the old child exits is refused
+ * with "already has an active writer". Module-level because a replaced
+ * provider builds a new protocol instance for the same thread.
+ */
+const exitingThreadWriters = new Map<string, Promise<void>>();
+
+function trackExitingThreadWriter(threadId: string, exited: Promise<void>): void {
+  const previous = exitingThreadWriters.get(threadId);
+  const pending = previous ? Promise.all([previous, exited]).then(() => undefined) : exited;
+  exitingThreadWriters.set(threadId, pending);
+  void pending.then(() => {
+    if (exitingThreadWriters.get(threadId) === pending) exitingThreadWriters.delete(threadId);
+  });
+}
+
+/** Resolves true when `promise` settles first, false when `ms` elapses first. */
+function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms); });
+  return Promise.race([promise.then(() => true), timeout]).finally(() => clearTimeout(timer));
+}
+
+function isActiveWriterConflict(error: unknown): boolean {
+  return /already has an active writer/i.test(error instanceof Error ? error.message : String(error));
 }
 
 interface AppServerSessionRaw {
@@ -149,6 +188,8 @@ interface AppServerSessionRaw {
   stderrTail: string[];
   /** Prevent duplicate cleanup from re-targeting a PID after it exits. */
   cleanupStarted: boolean;
+  /** Settles when the child process exits; `done` flips at the same moment. */
+  exit: { done: boolean; promise: Promise<void> };
   shellTracking?: CodexShellTrackingRegistration;
 }
 
@@ -167,6 +208,9 @@ export class CodexAppServerProtocol implements AgentProtocol {
   private readonly host: CodexAppServerHostBindings;
   private readonly clientInfo: { name: string; version: string };
   private readonly terminateProcessTree: (child: ChildProcessWithoutNullStreams) => void;
+  private readonly childExitGraceMs: number;
+  private readonly resumeWriterWaitMs: number;
+  private readonly resumeWriterRetryDelaysMs: readonly number[];
 
   constructor(options: CodexAppServerProtocolOptions = {}) {
     this.apiKey = options.apiKey ?? '';
@@ -175,6 +219,9 @@ export class CodexAppServerProtocol implements AgentProtocol {
     this.clientInfo = options.clientInfo ?? { name: 'nimbalyst', version: '0.0.0' };
     this.terminateProcessTree = options.terminateProcessTreeOverride
       ?? ((child) => terminateOwnedProcessTree(child));
+    this.childExitGraceMs = options.childExitGraceMs ?? DEFAULT_CHILD_EXIT_GRACE_MS;
+    this.resumeWriterWaitMs = options.resumeWriterWaitMs ?? DEFAULT_RESUME_WRITER_WAIT_MS;
+    this.resumeWriterRetryDelaysMs = options.resumeWriterRetryDelaysMs ?? DEFAULT_RESUME_WRITER_RETRY_DELAYS_MS;
   }
 
   setApiKey(apiKey: string): void {
@@ -223,6 +270,7 @@ export class CodexAppServerProtocol implements AgentProtocol {
    * Nimbalyst-internal tool that ships through the nimbalyst MCP servers.
    */
   async resumeSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
+    await this.waitForPreviousThreadWriter(sessionId);
     const raw = await this.spawnAndInit(options);
     const startParams = buildCodexThreadStartParams(raw.options);
     // ThreadResumeParams accepts the same surface as ThreadStartParams minus
@@ -239,7 +287,7 @@ export class CodexAppServerProtocol implements AgentProtocol {
       resumeParams.model = model;
     }
     try {
-      const resumeResponse = await raw.client.request<ThreadResumeResponse>('thread/resume', resumeParams);
+      const resumeResponse = await this.requestThreadResume(raw, sessionId, resumeParams);
       await validateCodexSandbox(resumeResponse.sandbox, startParams.sandbox, raw.client);
       raw.threadId = resumeResponse?.thread?.id ?? sessionId;
       // console.log('[CODEX][APPSERVER] thread resumed:', raw.threadId);
@@ -256,6 +304,44 @@ export class CodexAppServerProtocol implements AgentProtocol {
         `[CodexAppServer] thread/resume failed for thread ${sessionId}: ${detail}. `
         + 'The saved conversation is unchanged; resolve the error and retry this session.',
       );
+    }
+  }
+
+  /**
+   * A child we stopped keeps the thread's writer lock until it actually exits.
+   * Wait for that, bounded so a child that never reports exit cannot block the
+   * session; the resume retry below covers whatever is left.
+   */
+  private async waitForPreviousThreadWriter(threadId: string): Promise<void> {
+    const pending = exitingThreadWriters.get(threadId);
+    if (!pending) return;
+    const startedAt = Date.now();
+    const exited = await settlesWithin(pending, this.resumeWriterWaitMs);
+    console.log(
+      `[CODEX][APPSERVER] previous app-server for thread ${threadId} `
+      + (exited ? `exited after ${Date.now() - startedAt}ms` : `still running after ${this.resumeWriterWaitMs}ms; resuming anyway`),
+    );
+  }
+
+  /**
+   * Retry only Codex's writer conflict: another process (ours or an outside
+   * Codex client) still holds the thread and may let go shortly. Every other
+   * resume failure surfaces immediately (#1254).
+   */
+  private async requestThreadResume(
+    raw: AppServerSessionRaw,
+    threadId: string,
+    params: Record<string, unknown>,
+  ): Promise<ThreadResumeResponse> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await raw.client.request<ThreadResumeResponse>('thread/resume', params);
+      } catch (error) {
+        const delay = this.resumeWriterRetryDelaysMs[attempt];
+        if (delay === undefined || !isActiveWriterConflict(error)) throw error;
+        console.warn(`[CODEX][APPSERVER] thread ${threadId} still has an active writer; retrying resume in ${delay}ms (retry ${attempt + 1} of ${this.resumeWriterRetryDelaysMs.length})`);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
   }
 
@@ -518,9 +604,26 @@ export class CodexAppServerProtocol implements AgentProtocol {
   private killChild(raw: AppServerSessionRaw): void {
     if (raw.cleanupStarted) return;
     raw.cleanupStarted = true;
+    if (raw.threadId && !raw.exit.done) trackExitingThreadWriter(raw.threadId, raw.exit.promise);
     raw.shellTracking?.dispose();
     try { raw.client.close('cleanup'); } catch { /* noop */ }
     this.terminateProcessTree(raw.child);
+    this.forceKillIfStillRunning(raw);
+  }
+
+  /**
+   * The polite stop can stall while Codex shuts down MCP servers and tools,
+   * and the thread stays locked until it exits. Escalate after a grace period.
+   */
+  private forceKillIfStillRunning(raw: AppServerSessionRaw): void {
+    if (raw.exit.done) return;
+    const timer = setTimeout(() => {
+      if (raw.exit.done) return;
+      console.warn(`[CODEX][APPSERVER] app-server pid ${raw.child.pid} still running ${this.childExitGraceMs}ms after cleanup; sending SIGKILL`);
+      try { raw.child.kill('SIGKILL'); } catch { /* already gone */ }
+    }, this.childExitGraceMs);
+    (timer as { unref?: () => void }).unref?.();
+    void raw.exit.promise.then(() => clearTimeout(timer));
   }
 
   private async spawnAndInit(options: SessionOptions): Promise<AppServerSessionRaw> {
@@ -540,6 +643,8 @@ export class CodexAppServerProtocol implements AgentProtocol {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    const exit: AppServerSessionRaw['exit'] = { done: false, promise: Promise.resolve() };
+    exit.promise = new Promise<void>((resolve) => child.once('exit', () => { exit.done = true; resolve(); }));
     const stderrTail = captureCodexStderr(child.stderr);
     const client = new JsonRpcClient(child, {
       logger: {
@@ -603,6 +708,7 @@ export class CodexAppServerProtocol implements AgentProtocol {
       activeTurnId: null,
       stderrTail,
       cleanupStarted: false,
+      exit,
       shellTracking: tracking?.registration,
     };
     observeCodexShellTracking(client, raw.shellTracking, () => raw.threadId, () => raw.activeTurnId);
