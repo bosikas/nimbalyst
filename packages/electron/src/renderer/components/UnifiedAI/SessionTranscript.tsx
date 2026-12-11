@@ -34,6 +34,7 @@ import type { TodoItem } from '@nimbalyst/runtime/ui/AgentTranscript/types';
 import { isToolLikeMessage } from '@nimbalyst/runtime/ui/AgentTranscript/utils/messageTypeHelpers';
 import type { AIInputRef } from './AIInput';
 import { SessionAIInput } from './SessionAIInput';
+import { SessionSideGame } from './SessionSideGame';
 import { PromptQueueList } from './PromptQueueList';
 import { TranscriptEmbeddedFileCard } from './TranscriptEmbeddedFileCard';
 import { getDiffPeekSizeForInteractiveWidgetHost } from './interactiveWidgetHostProxy';
@@ -2653,6 +2654,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
           below. */}
       {!collapseTranscript && (
         <div
+          className="session-transcript-body relative"
           style={{
             flex: 1,
             overflow: 'hidden',
@@ -2717,6 +2719,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
             phaseColumns={SESSION_PHASE_COLUMNS}
             onSetPhase={handleSetPhase}
           />
+          {mode === 'agent' && hideSidebar && <SessionSideGame />}
         </div>
       )}
 

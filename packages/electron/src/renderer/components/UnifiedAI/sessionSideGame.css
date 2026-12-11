@@ -1,0 +1,104 @@
+.session-side-game {
+  /* Start beyond the centered reading column and its right gutter.
+     The slot can shrink to zero without participating in chat layout. */
+  position: absolute;
+  /* The search bar and floating transcript actions share the top-right area. */
+  inset-block: 100px 20px;
+  inset-inline: calc(50% + var(--chat-reading-width) / 2 + var(--chat-gutter) + 12px) 20px;
+  container: session-side-game / size;
+  pointer-events: none;
+}
+
+.session-side-game-content {
+  display: none;
+  width: 176px;
+  pointer-events: auto;
+  color: var(--nim-text-muted);
+  font-size: 12px;
+}
+
+@container session-side-game (min-width: 176px) and (min-height: 232px) {
+  .session-side-game-content { display: block; }
+}
+
+.session-side-game-toggle,
+.session-side-game-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 26px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.session-side-game-toggle:hover,
+.session-side-game-reset:hover,
+.session-side-game-tile:not([aria-disabled="true"]):hover {
+  background: var(--nim-bg-hover);
+  color: var(--nim-text);
+}
+
+.session-side-game button:focus-visible {
+  outline: 2px solid var(--nim-border-focus);
+  outline-offset: 2px;
+}
+
+.session-side-game-panel {
+  margin-block-start: 6px;
+  padding: 10px;
+  border: 1px solid var(--nim-border);
+  border-radius: 10px;
+  background: var(--nim-bg);
+}
+
+.session-side-game-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.session-side-game-header h2 {
+  color: var(--nim-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.session-side-game-reset { padding-inline: 4px; }
+
+.session-side-game-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-block: 9px;
+}
+
+.session-side-game-tile {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid var(--nim-border);
+  border-radius: 6px;
+  background: var(--nim-bg-secondary);
+  cursor: pointer;
+}
+
+.session-side-game-tile > span:empty {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--nim-text-faint);
+}
+
+.session-side-game-tile[data-showing="true"] {
+  color: var(--nim-primary);
+  cursor: default;
+}
+
+.session-side-game-tile[data-matched="true"] {
+  color: var(--nim-success);
+  background: color-mix(in srgb, var(--nim-success) 9%, var(--nim-bg));
+}
+
+.session-side-game-status { font-variant-numeric: tabular-nums; }
