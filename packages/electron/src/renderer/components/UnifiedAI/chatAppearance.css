@@ -111,12 +111,13 @@
 .transcript-turn-fold-error { display: inline-flex; align-items: center; gap: 6px; }
 .transcript-turn-fold-error-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--nim-warning); }
 
-/* Folded-turn reading layout: a prompt is the heading of its turn, with no box,
-   under a small "who · when" line, and a rule between turns; answers as plain
-   text, and an opened turn as a timeline of steps. Automation notes keep their
-   own quiet style below (.from-system). */
-.session-transcript .fold-turns .rich-transcript-message.user { width: auto; max-width: none; margin-left: 0; padding: 0; border: 0; border-radius: 0; background: transparent !important; }
-.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system, .continuation, [data-message-index="0"]) { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--nim-border); }
+/* Folded-turn reading layout: a prompt is the heading of its turn, on a lightly
+   tinted card under a small "who · when" line, so your words never read like the
+   agent's; answers as plain text, and an opened turn as a timeline of steps. The
+   card reaches into the gutter, so its text starts on the answer's left edge.
+   Automation notes keep their own quiet style below (.from-system). */
+.session-transcript .fold-turns .rich-transcript-message.user { width: auto; max-width: none; margin-inline: calc(-1 * min(17px, var(--chat-gutter))); padding: 12px 16px 14px; border: 1px solid color-mix(in srgb, var(--nim-primary) 22%, var(--nim-border)); border-radius: 10px; background: color-mix(in srgb, var(--nim-primary) 7%, var(--nim-bg-secondary)) !important; }
+.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system, .continuation, [data-message-index="0"]) { margin-top: 26px; }
 .session-transcript .fold-turns .rich-transcript-message.user.from-system .rich-transcript-message-header { display: none; }
 .session-transcript .fold-turns .rich-transcript-message.user:not(.from-system) .rich-transcript-message-header { margin-bottom: 3px; }
 .session-transcript .fold-turns .rich-transcript-message.user:not(.from-system) .rich-transcript-message-meta { gap: 5px; }
@@ -166,7 +167,7 @@
 .session-transcript .rich-transcript-scroll-container { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px); mask-image: linear-gradient(to bottom, transparent 0, #000 16px); }
 /* Prompts an automation sent (CI watch results, scheduler nudges) are not your
    words: a quiet note in the reading column instead of a bubble. */
-.session-transcript .fold-turns .rich-transcript-message.user.from-system { width: auto; max-width: none; margin-left: 0; padding: 2px 0 2px 12px; border: 0; border-left: 2px solid var(--nim-border); border-radius: 0; background: transparent !important; }
+.session-transcript .fold-turns .rich-transcript-message.user.from-system { width: auto; max-width: none; margin-inline: 0; padding: 2px 0 2px 12px; border: 0; border-left: 2px solid var(--nim-border); border-radius: 0; background: transparent !important; }
 .session-transcript .rich-transcript-message.user.from-system .markdown-content { font-size: 12.5px; line-height: 1.6; color: var(--nim-text-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 /* Opens on click, not hover: growing under the pointer made the list shift and flicker. */
 .session-transcript .rich-transcript-message.user.from-system { cursor: pointer; }
