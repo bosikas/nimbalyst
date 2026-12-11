@@ -1,5 +1,5 @@
 /**
- * The live elapsed counter beside "Thinking...".
+ * The live elapsed counter beside "Working".
  *
  * Why it exists: the Gemini/Antigravity transport returns a whole turn in one
  * buffered call, so the transcript shows nothing at all for minutes at a time

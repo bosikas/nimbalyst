@@ -176,8 +176,9 @@ export function isToday(date: Date, reference: Date = new Date()): boolean {
 
 /**
  * Format a timestamp for message display:
- * - If today: shows time only (e.g., "3:45:30 PM")
+ * - If today: shows time only, to the minute (e.g., "3:45 PM")
  * - If not today: shows short date + time (e.g., "Dec 4, 3:45 PM")
+ * Seconds were noise beside every message; the header's hover title keeps the exact time.
  * Returns empty string for invalid timestamps
  */
 export function formatMessageTime(timestamp: number | string | Date | undefined | null): string {
@@ -186,7 +187,7 @@ export function formatMessageTime(timestamp: number | string | Date | undefined 
 
   try {
     if (isToday(date)) {
-      return date.toLocaleTimeString();
+      return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     }
     return date.toLocaleString(undefined, {
       month: 'short',

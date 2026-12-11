@@ -1,6 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { formatTurnFinishedAt } from '../dateUtils';
+import { formatMessageTime, formatTurnFinishedAt } from '../dateUtils';
+
+describe('formatMessageTime', () => {
+  it('shows a message from today to the minute, without seconds', () => {
+    const now = new Date();
+    now.setSeconds(42);
+    // Hours and minutes only: one separator, where the seconds form had two.
+    expect(formatMessageTime(now).split(':')).toHaveLength(2);
+  });
+
+  it('returns nothing for a missing timestamp', () => {
+    expect(formatMessageTime(null)).toBe('');
+  });
+});
 
 describe('formatTurnFinishedAt', () => {
   it('shows only the time for turns that ended earlier today', () => {

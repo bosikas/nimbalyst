@@ -105,7 +105,11 @@
 .transcript-turn-fold-part::before { content: "·"; margin-right: 8px; color: var(--nim-text-faint); }
 .session-transcript .rich-transcript-turn-fold-row { margin-left: 0; }
 .transcript-turn-fold-added { color: var(--nim-success); }
-.transcript-turn-fold-removed, .transcript-turn-fold-error { color: var(--nim-error); }
+.transcript-turn-fold-removed { color: var(--nim-error); }
+/* A failed step is worth noticing, not an alarm: the turn usually recovered.
+   Neutral words with a small warm dot; the opened timeline marks the step itself. */
+.transcript-turn-fold-error { display: inline-flex; align-items: center; gap: 6px; }
+.transcript-turn-fold-error-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--nim-warning); }
 
 /* Folded-turn reading layout: a prompt is the heading of its turn, with no box,
    under a small "who · when" line, and a rule between turns; answers as plain

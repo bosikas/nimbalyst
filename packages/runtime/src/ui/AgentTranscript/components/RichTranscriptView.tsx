@@ -171,23 +171,6 @@ const injectRichTranscriptStyles = () => {
 
     
     /* Animations */
-    @keyframes thinking-pulse {
-      0%, 100% {
-        opacity: 0.4;
-        transform: scale(0.9);
-      }
-      50% {
-        opacity: 1;
-        transform: scale(1.1);
-      }
-    }
-    .rich-transcript-waiting-dot {
-      animation: thinking-pulse 1.4s ease-in-out infinite;
-    }
-    .rich-transcript-waiting-dot:nth-child(1) { animation-delay: 0s; }
-    .rich-transcript-waiting-dot:nth-child(2) { animation-delay: 0.2s; }
-    .rich-transcript-waiting-dot:nth-child(3) { animation-delay: 0.4s; }
-
     @keyframes highlight {
       0%, 100% { background-color: inherit; }
       50% { background-color: var(--nim-bg-hover); }
@@ -919,7 +902,7 @@ export const RichTranscriptView = React.forwardRef<
       const label = runningTeammates.length === 1 ? singular : plural;
       return `Waiting for ${runningTeammates.length} ${label} to complete...`;
     }
-    return 'Thinking...';
+    return 'Working';
   }, [isProcessing, isWaitingForResponse, runningTeammates, sessionStatus, waitingForNoun, backgroundTasks]);
 
   // Compute effective target index for prompt additions display
@@ -1489,17 +1472,14 @@ export const RichTranscriptView = React.forwardRef<
                       </div>
                     )}
                     {isWaitingForResponse && !(liveTurn && (liveTurn.label || liveTurn.steps > 0)) && (
-                      <div key="waiting" className="rich-transcript-waiting flex items-center gap-2 text-[var(--nim-text-muted)] italic py-2 px-4 mb-2">
-                        <div className="rich-transcript-waiting-dots flex gap-1">
-                          <div className="rich-transcript-waiting-dot w-2 h-2 rounded-full bg-[var(--nim-primary)]" />
-                          <div className="rich-transcript-waiting-dot w-2 h-2 rounded-full bg-[var(--nim-primary)]" />
-                          <div className="rich-transcript-waiting-dot w-2 h-2 rounded-full bg-[var(--nim-primary)]" />
-                        </div>
+                      <div key="waiting" className="rich-transcript-waiting flex items-center gap-2 text-[13px] text-[var(--nim-text-muted)] py-2 mb-2">
+                        {/* One pulsing dot, the same one the live status box uses, before the first step lands. */}
+                        <span className="rich-transcript-live-dot" aria-hidden="true" />
                         <span className="rich-transcript-waiting-text">{waitingText}</span>
                         {turnStartedAt !== undefined && (
                           <span
                             ref={turnElapsedRef}
-                            className="rich-transcript-waiting-elapsed tabular-nums not-italic text-[var(--nim-text-faint)]"
+                            className="rich-transcript-waiting-elapsed tabular-nums text-[var(--nim-text-faint)]"
                             data-testid="turn-elapsed"
                           />
                         )}

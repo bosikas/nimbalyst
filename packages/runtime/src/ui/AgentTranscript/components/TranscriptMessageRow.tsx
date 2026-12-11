@@ -310,7 +310,8 @@ export interface TranscriptTurnFold {
   steps: number;
   duration: string | null;
   activity: string;
-  hasError: boolean;
+  /** Steps that failed. The line names the count, since one failed search is not a failed turn. */
+  failedSteps: number;
   fileStats: TranscriptTurnSummary['fileStats'];
 }
 
@@ -395,7 +396,7 @@ const sameFold = (a: TranscriptTurnFold | null | undefined, b: TranscriptTurnFol
   if (!a || !b) return false;
   const fa = a.fileStats, fb = b.fileStats;
   return a.key === b.key && a.expanded === b.expanded && a.steps === b.steps && a.duration === b.duration &&
-    a.activity === b.activity && a.hasError === b.hasError &&
+    a.activity === b.activity && a.failedSteps === b.failedSteps &&
     (fa === fb || (!!fa && !!fb && fa.filesModified === fb.filesModified && fa.linesAdded === fb.linesAdded && fa.linesRemoved === fb.linesRemoved &&
       fileKey(fa.files) === fileKey(fb.files)));
 };
@@ -599,7 +600,7 @@ export function computeTranscriptRowInfos(
       steps: tools.length,
       duration,
       activity: tools.length > 1 ? describeToolActivity(tools).title : '',
-      hasError: tools.some(entry => isToolActivityError(entry.message)),
+      failedSteps: tools.filter(entry => isToolActivityError(entry.message)).length,
       fileStats: !running && userIdx >= 0 ? computeTurnFileStats(messages, userIdx, e - 1) : null,
     };
     if (expanded) {
@@ -799,7 +800,7 @@ function TurnFoldHeader({ fold, onToggle }: { fold: TranscriptTurnFold; onToggle
       type="button"
       className="transcript-turn-fold"
       aria-expanded={fold.expanded}
-      data-state={fold.hasError ? 'error' : 'ok'}
+      data-state={fold.failedSteps > 0 ? 'error' : 'ok'}
       onClick={() => onToggle?.(fold.key)}
       title={`${fold.expanded ? 'Hide' : 'Show'} the steps of this turn${fold.activity ? `: ${fold.activity}` : ''}`}
     >
@@ -815,7 +816,12 @@ function TurnFoldHeader({ fold, onToggle }: { fold: TranscriptTurnFold; onToggle
           {stats.linesRemoved > 0 && <span className="transcript-turn-fold-removed"> −{stats.linesRemoved}</span>}
         </span>
       )}
-      {fold.hasError && <span className="transcript-turn-fold-part transcript-turn-fold-error">had errors</span>}
+      {fold.failedSteps > 0 && (
+        <span className="transcript-turn-fold-part transcript-turn-fold-error">
+          <span className="transcript-turn-fold-error-dot" aria-hidden="true" />
+          {fold.failedSteps} step{fold.failedSteps === 1 ? '' : 's'} failed
+        </span>
+      )}
     </button>
   );
 }
@@ -1026,7 +1032,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
                 Plan
               </span>
             )}
-            <span className="rich-transcript-message-time text-xs text-[var(--nim-text-faint)]">
+            <span className="rich-transcript-message-time text-xs text-[var(--nim-text-faint)]" title={message.createdAt?.toLocaleString()}>
               {formatMessageTime(message.createdAt?.getTime() ?? 0)}
             </span>
           </div>

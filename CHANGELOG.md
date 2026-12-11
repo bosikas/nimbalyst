@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chat transcripts read the same for Codex, Mistral Vibe and Gemini as for Claude: every step shows a kind icon and the plain command or short path, short thoughts show their first line, a reminder no longer hides the agent's real answer, pasted pictures sit above your message instead of inside a card, and jump to latest is a small corner button.
 - A command step leads with the agent's own one-line description, such as "Run backlog server tests", with the command shown after it, in the live status box and in folded step groups.
 - An automation's note in the chat opens on click instead of on hover, so it no longer flickers when the pointer rests on it.
+- Chat times show to the minute, with the exact time on hover; a folded turn says how many steps failed instead of a red "had errors"; and a turn that has not started a step shows one pulsing dot with "Working" and its timer.
 - Your messages sit in the reading column as a quiet block with an accent bar instead of a right-hand bubble, and in a long turn the message it answers stays pinned at the top; click it to jump back.
 - In folded chats, each prompt heads its turn and shows who sent it, including the sending session when available.
 - Session summary updates no longer show as a card under the answer, and narrow chat windows use slimmer side margins.

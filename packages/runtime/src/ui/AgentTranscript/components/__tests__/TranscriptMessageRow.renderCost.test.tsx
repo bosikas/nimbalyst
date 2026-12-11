@@ -229,6 +229,18 @@ describe('folded turns', () => {
     expect(infos[4].isNewGroup).toBe(true);
     expect(infos[4].fold).toMatchObject({ key: '0', expanded: false, steps: 2, duration: '4.0s' });
     expect(infos[4].foldRole).toBe('answer');
+    expect(infos[4].fold).toMatchObject({ failedSteps: 0 });
+  });
+
+  it('counts the failed steps of a turn, so one failed search does not read as a failed turn', () => {
+    const messages = [
+      msg(0, { type: 'user_message', text: 'find the config' }),
+      tool(1, 'Grep', 'error', { pattern: 'config' }),
+      tool(2, 'Read', 'completed', { file_path: 'config.ts' }),
+      tool(3, 'Bash', 'error', { command: 'pnpm test' }),
+      msg(4, { text: 'Found it in config.ts.' }),
+    ];
+    expect(fold(messages, false)[4].fold).toMatchObject({ steps: 3, failedSteps: 2 });
   });
 
   it('keeps a reply written before a session-summary call visible as the answer', () => {
