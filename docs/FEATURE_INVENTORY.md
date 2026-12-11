@@ -108,7 +108,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 - Live import of external Claude Code and Codex CLI sessions — opt in with **Follow external agent sessions** under **Settings → Agent Features** (OFF by default); follow sessions in open workspaces and their worktrees into the session list and open transcripts, including later title updates while preserving names set in Nimbalyst
 - Manual import of earlier Claude Code and Codex CLI sessions remains available with live following OFF
 - Session draft persistence (unsent input preserved)
-- Optional games in the spare gutter of wide desktop Agent Mode chats — Pair Up, Switchboard, and Higher or Lower. Each round keeps its progress while switching games or hiding the panel.
+- Optional games in the spare gutter of wide desktop Agent Mode chats — Pair Up, Switchboard, Higher or Lower, and Comet Hop. Each round keeps its progress while switching games or hiding the panel.
 - Read/unread indicators, with mark-all-read actions for a workstream and the macOS menu bar sessions panel
 - Auto-continue sessions after app restart
 - AI auto-naming of sessions after first turn

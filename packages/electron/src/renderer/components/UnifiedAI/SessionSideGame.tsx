@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
+import { CometHopGame } from './sideGames/CometHopGame';
 import { HigherLowerGame } from './sideGames/HigherLowerGame';
 import { PairUpGame } from './sideGames/PairUpGame';
 import { SwitchboardGame } from './sideGames/SwitchboardGame';
@@ -9,6 +10,7 @@ const games = {
   pairUp: { label: 'Pair Up', Component: PairUpGame },
   switchboard: { label: 'Switchboard', Component: SwitchboardGame },
   higherLower: { label: 'Higher or Lower', Component: HigherLowerGame },
+  cometHop: { label: 'Comet Hop', Component: CometHopGame },
 };
 type GameId = keyof typeof games;
 const gameIds = Object.keys(games) as GameId[];
@@ -17,7 +19,7 @@ export function SessionSideGame() {
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<GameId | null>(null);
-  const [rounds, setRounds] = useState({ pairUp: 0, switchboard: 0, higherLower: 0 });
+  const [rounds, setRounds] = useState({ pairUp: 0, switchboard: 0, higherLower: 0, cometHop: 0 });
 
   return (
     <aside className="session-side-game" aria-label="Side game">
@@ -47,7 +49,7 @@ export function SessionSideGame() {
               const { label, Component } = games[id];
               return (
                 <section key={id} aria-label={label} hidden={id !== selected}>
-                  <Component key={rounds[id]} />
+                  <Component key={rounds[id]} active={open && id === selected} />
                 </section>
               );
             })}

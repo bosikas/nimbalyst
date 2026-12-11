@@ -147,4 +147,85 @@
   cursor: pointer;
 }
 
+.comet-hop-arena {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 106px;
+  overflow: hidden;
+  margin-block: 6px;
+  border: 1px solid var(--nim-border);
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 5px 8px, var(--nim-border) 1px, transparent 1.5px) 0 0 / 29px 23px,
+    radial-gradient(circle at 11px 5px, var(--nim-border) 1px, transparent 1.5px) 4px 3px / 41px 31px,
+    var(--nim-bg-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.comet-hop-arena::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  border-left: 1px dashed var(--nim-border);
+}
+
+.comet-hop-ship,
+.comet-hop-comet {
+  position: absolute;
+  left: 25%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.comet-hop-ship[data-lane="right"],
+.comet-hop-comet[data-lane="right"] { left: 75%; }
+
+.comet-hop-ship {
+  display: grid;
+  place-items: center;
+  color: var(--nim-primary);
+}
+
+.comet-hop-comet {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--nim-warning);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--nim-warning) 45%, transparent);
+}
+
+.comet-hop-comet::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  bottom: 6px;
+  width: 5px;
+  height: 14px;
+  border-radius: 50% 50% 0 0;
+  background: linear-gradient(transparent, var(--nim-warning));
+}
+
+.comet-hop-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: color-mix(in srgb, var(--nim-bg) 80%, transparent);
+  color: var(--nim-text);
+}
+
+.comet-hop-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.comet-hop-footer button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
 .session-side-game-status { font-variant-numeric: tabular-nums; }

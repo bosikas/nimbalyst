@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionSideGame } from '../SessionSideGame';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function openGame(random = 0.999) {
@@ -106,5 +107,74 @@ describe('Higher or Lower', () => {
     expect(screen.getByRole('status').textContent).toContain('Streak 0 · Best 0');
     chooseGame('pairUp');
     expect(screen.getByRole('button', { name: /^Tile 1, / }).getAttribute('aria-label')).toBe(revealedTile);
+  });
+});
+
+describe('Comet Hop', () => {
+  function startFlight() {
+    let time = 0;
+    let nextFrame = 0;
+    const frames = new Map<number, FrameRequestCallback>();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (frame: number) => frames.delete(frame));
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    openGame(0);
+    chooseGame('cometHop');
+    pick('Start run');
+    return (duration: number) => act(() => {
+      const end = time + duration;
+      while (time < end) {
+        time += 50;
+        const scheduled = [...frames.values()];
+        frames.clear();
+        scheduled.forEach(callback => callback(time));
+      }
+    });
+  }
+
+  it('scores a dodge, ends on a collision, and keeps the best score on retry', () => {
+    const fly = startFlight();
+    pick('Swap lanes');
+    fly(1650);
+    expect(screen.getByRole('status').textContent).toBe('Score 1 · Best 1');
+    pick('Swap lanes');
+    fly(1100);
+    expect(screen.getByRole('status').textContent).toBe('Crash! Score 1 · Best 1');
+    pick('Try again');
+    expect(screen.getByRole('status').textContent).toBe('Score 0 · Best 1');
+  });
+
+  it('stops advancing while paused and continues the same flight on resume', () => {
+    const fly = startFlight();
+    pick('Swap lanes');
+    fly(1100);
+    pick('Pause');
+    fly(3000);
+    expect(screen.getByRole('status').textContent).toBe('Score 0 · Best 0');
+    pick('Resume run');
+    fly(600);
+    expect(screen.getByRole('status').textContent).toBe('Score 1 · Best 1');
+  });
+
+  it('pauses an active flight when switching games or hiding the panel', () => {
+    const fly = startFlight();
+    chooseGame('pairUp');
+    fly(3000);
+    chooseGame('cometHop');
+    pick('Resume run');
+    pick('Hide game');
+    fly(3000);
+    pick('Play');
+    expect(screen.getByRole('status').textContent).toBe('Score 0 · Best 0');
+    pick('Resume run');
+    pick('Swap lanes');
+    fly(1650);
+    expect(screen.getByRole('status').textContent).toBe('Score 1 · Best 1');
   });
 });
