@@ -1,5 +1,6 @@
 import React from 'react';
 import './WindowTopBar.css';
+import { UncommittedFiles, type LoadChanges } from './UncommittedFiles';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { MAIN_WINDOW_TITLE_BAR_HEIGHT } from '../../../shared/windowChrome';
@@ -70,6 +71,7 @@ export interface WindowTopBarGitRepo {
 }
 
 export interface WindowTopBarGitActions {
+  loadChanges?: LoadChanges;
   onFetch?: () => void;
   onPull: () => void;
   onPush: () => void;
@@ -493,6 +495,14 @@ function GitStatusMenu({
             <div className="window-top-bar__git-summary px-2 py-1 text-[11px] text-nim select-text [overflow-wrap:anywhere]">
               {branchTitle}
             </div>
+            {gitStatus?.hasUncommitted && actions.activeRepoPath && actions.loadChanges && (
+              <UncommittedFiles
+                key={actions.activeRepoPath}
+                repoPath={actions.activeRepoPath}
+                loadChanges={actions.loadChanges}
+                snapshot={gitStatus}
+              />
+            )}
             {showRepos && (
               <>
                 <div className="window-top-bar__menu-heading px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-nim-faint">

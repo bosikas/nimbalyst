@@ -322,6 +322,8 @@ import {
   loadTerminalPanelState,
 } from './store/atoms/terminals';
 
+const loadTitleBarChanges = (path: string) => window.electronAPI.invoke('git:working-changes', path);
+
 interface TitleBarGitActionState {
   busyAction: 'fetch' | 'pull' | 'push' | null;
   feedback: { kind: 'success' | 'error'; message: string } | null;
@@ -2933,6 +2935,7 @@ export default function App() {
             repos: gitReposForTopBar,
             activeRepoPath: gitRepoPath,
             onSelectRepo: setPinnedGitRepoPath,
+            loadChanges: loadTitleBarChanges,
             onFetch: () => { void runTitleBarGitAction('fetch'); },
             onMenuOpen: () => {
               loadGitRepoBranches();

@@ -614,3 +614,31 @@ describe('WindowTopBar', () => {
     expect(pullItem.hasAttribute('disabled')).toBe(false);
   });
 });
+
+it('loads uncommitted paths only when opened and combines staged and unstaged edits', async () => {
+  const loadChanges = vi.fn().mockResolvedValue({
+    staged: [{ path: 'src/app.ts', status: 'M' }, { path: 'old.ts', status: 'D' }],
+    unstaged: [{ path: 'src/app.ts', status: 'M' }],
+    untracked: [{ path: 'new file.ts' }],
+    conflicted: [{ path: 'conflict.ts' }],
+  });
+  const actions = { onPull: vi.fn(), onPush: vi.fn(), onOpenLog: vi.fn(), loadChanges };
+  const bar = (path: string, dirty: boolean) => (
+    <WindowTopBar workspaceName="Repo" activeModeLabel="Files"
+      gitStatus={{ branch: 'main', hasUncommitted: dirty, ahead: 1, behind: 0 }}
+      gitActions={{ ...actions, activeRepoPath: path }} />
+  );
+  const { rerender } = render(bar('/repo', true));
+  expect(loadChanges).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('window-top-bar-git-status'));
+  expect(loadChanges).toHaveBeenCalledWith('/repo');
+  const list = await screen.findByRole('list', { name: 'Uncommitted files' });
+  expect(list.children).toHaveLength(4);
+  expect(screen.getByText('src/app.ts').parentElement?.textContent).toContain('Modified · staged + unstaged');
+  expect(screen.getByText('old.ts').parentElement?.textContent).toContain('Deleted');
+  expect(screen.getByText('new file.ts').parentElement?.textContent).toContain('Untracked');
+  expect(screen.getByText('conflict.ts').parentElement?.textContent).toContain('Conflict');
+  rerender(bar('/clean', false));
+  expect(screen.queryByText('src/app.ts')).toBeNull();
+  expect(loadChanges).toHaveBeenCalledTimes(1);
+});
