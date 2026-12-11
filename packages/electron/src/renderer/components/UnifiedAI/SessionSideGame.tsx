@@ -1,16 +1,16 @@
 import React, { useId, useState } from 'react';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { CometHopGame } from './sideGames/CometHopGame';
-import { HigherLowerGame } from './sideGames/HigherLowerGame';
-import { PairUpGame } from './sideGames/PairUpGame';
-import { SwitchboardGame } from './sideGames/SwitchboardGame';
+import { NeedleDiveGame } from './sideGames/NeedleDiveGame';
+import { RippleShotGame } from './sideGames/RippleShotGame';
+import { CargoDropGame } from './sideGames/CargoDropGame';
 import './sessionSideGame.css';
 
 const games = {
-  pairUp: { label: 'Pair Up', Component: PairUpGame },
-  switchboard: { label: 'Switchboard', Component: SwitchboardGame },
-  higherLower: { label: 'Higher or Lower', Component: HigherLowerGame },
   cometHop: { label: 'Comet Hop', Component: CometHopGame },
+  needleDive: { label: 'Needle Dive', Component: NeedleDiveGame },
+  rippleShot: { label: 'Ripple Shot', Component: RippleShotGame },
+  cargoDrop: { label: 'Cargo Drop', Component: CargoDropGame },
 };
 type GameId = keyof typeof games;
 const gameIds = Object.keys(games) as GameId[];
@@ -19,14 +19,14 @@ export function SessionSideGame() {
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<GameId | null>(null);
-  const [rounds, setRounds] = useState({ pairUp: 0, switchboard: 0, higherLower: 0, cometHop: 0 });
+  const [rounds, setRounds] = useState({ cometHop: 0, needleDive: 0, rippleShot: 0, cargoDrop: 0 });
 
   return (
     <aside className="session-side-game" aria-label="Side game">
       <div className="session-side-game-content">
         <button type="button" className="session-side-game-toggle"
           onClick={() => {
-            setSelected(current => current ?? 'pairUp');
+            setSelected(current => current ?? 'cometHop');
             setOpen(current => !current);
           }}
           aria-expanded={open} aria-controls={panelId}>

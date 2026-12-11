@@ -11,7 +11,6 @@ afterEach(() => {
 });
 
 function openGame(random = 0.999) {
-  // The default keeps Pair Up's deal in its original order.
   vi.spyOn(Math, 'random').mockReturnValue(random);
   render(<SessionSideGame />);
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
@@ -25,117 +24,120 @@ function chooseGame(value: string) {
   fireEvent.change(screen.getByRole('combobox', { name: 'Choose a game' }), { target: { value } });
 }
 
-describe('Pair Up', () => {
-  it('keeps a mismatch visible until the next pick, then allows those tiles to be matched', () => {
-    openGame();
-    pick('Tile 1');
-    pick('Tile 1, Diamond');
-    pick('Tile 3');
-    expect(screen.getByRole('status').textContent).toBe('0 of 6 pairs · No match');
-
-    pick('Tile 2');
-    pick('Tile 1');
-    expect(screen.getByRole('status').textContent).toBe('1 of 6 pairs');
-    expect(screen.getByRole('button', { name: 'Tile 1, Diamond, matched' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Tile 3' }).getAttribute('aria-disabled')).toBe('false');
+function simulateFrames() {
+  let time = 0;
+  let nextFrame = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.set(++nextFrame, callback);
+    return nextFrame;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (frame: number) => frames.delete(frame));
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
   });
 
-  it('resumes a hidden round, detects a win, and deals a new board on reset', () => {
+  return (duration: number, interval = 50) => act(() => {
+    const end = time + duration;
+    while (time < end) {
+      time += interval;
+      const scheduled = [...frames.values()];
+      frames.clear();
+      scheduled.forEach(callback => callback(time));
+    }
+  });
+}
+
+describe('Needle Dive', () => {
+  it('banks points at a checkpoint after three gates', () => {
+    const advance = simulateFrames();
     openGame();
-    pick('Tile 1');
+    chooseGame('needleDive');
+    const board = screen.getByRole('button', { name: 'Start dive' });
+    const hold = () => fireEvent.keyDown(board, { key: ' ' });
+    const release = () => fireEvent.keyUp(board, { key: ' ' });
+
+    hold();
+    advance(810, 10);
+    release();
+    advance(710, 10);
+    hold();
+    advance(420, 10);
+    release();
+    advance(260, 10);
+    hold();
+    advance(360, 10);
+    expect(screen.getByRole('status').textContent).toMatch(/Banked 0 · Unbanked [1-9]/);
+    release();
+    advance(400, 10);
+    hold();
+    advance(500, 10);
+    expect(screen.getByRole('status').textContent).toMatch(/Banked [1-9] · Unbanked 0/);
+  });
+
+  it('pauses on hide and resumes the same flight until a collision', () => {
+    const advance = simulateFrames();
+    openGame();
+    chooseGame('needleDive');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Start dive' }), { key: ' ' });
+    advance(300, 10);
+    fireEvent.keyUp(screen.getByRole('button', { name: 'Steer right' }), { key: ' ' });
     pick('Hide game');
-    expect(screen.queryByRole('region', { name: 'Pair Up' })).toBeNull();
+    advance(3000, 10);
     pick('Play');
-    pick('Tile 2');
-    expect(screen.getByRole('status').textContent).toBe('1 of 6 pairs');
-
-    for (let tile = 3; tile <= 12; tile++) pick(`Tile ${tile}`);
-    expect(screen.getByRole('status').textContent).toBe('All pairs found!');
-
+    pick('Resume dive');
+    advance(2000, 10);
+    expect(screen.getByRole('button', { name: 'Try again' }).textContent).toContain('Clipped the canyon');
     pick('New round');
-    expect(screen.getByRole('status').textContent).toBe('0 of 6 pairs');
-    expect(screen.getAllByRole('button', { name: /^Tile \d+$/ })).toHaveLength(12);
+    expect(screen.getByRole('button', { name: 'Start dive' }).textContent).toBe('Start dive');
   });
 });
 
-describe('Switchboard', () => {
-  it('flips only nearby switches in the selected direction and stops at a solved board', () => {
-    openGame(0);
-    chooseGame('switchboard');
-    expect(screen.getByRole('status').textContent).toBe('2 lights on');
+describe('Ripple Shot', () => {
+  it('consumes a marble, scores a target and preserves the shot across games', () => {
+    const advance = simulateFrames();
+    openGame();
+    chooseGame('rippleShot');
+    pick('Fire marble');
+    advance(280, 10);
+    expect(screen.getByRole('status').textContent).toContain('3 left · Score 1');
 
-    pick('Switch 2, vertical');
-    expect(screen.getByRole('button', { name: 'Switch 2, vertical' }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByRole('button', { name: 'Switch 6, horizontal' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Switch 10, vertical' }).getAttribute('aria-pressed')).toBe('false');
-
-    pick('Switch 2, vertical');
-    pick('Switch 1, horizontal');
-    expect(screen.getByRole('status').textContent).toBe('All lights off!');
-    pick('Switch 1, horizontal');
-    expect(screen.getByRole('status').textContent).toBe('All lights off!');
-
-    pick('New round');
-    expect(screen.getByRole('status').textContent).toBe('2 lights on');
+    chooseGame('cargoDrop');
+    advance(5000, 10);
+    chooseGame('rippleShot');
+    pick('Resume shot');
+    advance(5000, 10);
+    expect(screen.getByRole('status').textContent).toContain('3 left · Score 1');
+    pick('Fire marble');
+    expect(screen.getByRole('status').textContent).toContain('2 left');
   });
 });
 
-describe('Higher or Lower', () => {
-  it('draws a distinct number and tracks correct guesses, misses, and best streak', () => {
-    openGame(0.5);
-    chooseGame('higherLower');
-    expect(screen.getByRole('status').textContent).toContain('Number 5.');
+describe('Cargo Drop', () => {
+  it('lands a crate and preserves its score on retry after a missed drop', () => {
+    const advance = simulateFrames();
+    openGame();
+    chooseGame('cargoDrop');
+    pick('Start shift');
+    pick('Drop cargo');
+    advance(760, 10);
+    expect(screen.getByRole('status').textContent).toBe('Cargo 1 · Score 1 · Best 1');
 
-    pick('Higher');
-    expect(screen.getByRole('status').textContent).toBe('Number 6. Correct · Streak 1 · Best 1');
-    pick('Higher');
-    expect(screen.getByRole('status').textContent).toBe('Number 5. Miss · Streak 0 · Best 1');
-  });
-
-  it('keeps individual games in progress while switching and only resets the selected game', () => {
-    openGame(0.5);
-    pick('Tile 1');
-    const revealedTile = screen.getByRole('button', { name: /^Tile 1, / }).getAttribute('aria-label');
-    chooseGame('higherLower');
-    pick('Higher');
-    chooseGame('pairUp');
-    expect(screen.getByRole('button', { name: /^Tile 1, / }).getAttribute('aria-label')).toBe(revealedTile);
-
-    chooseGame('higherLower');
-    expect(screen.getByRole('status').textContent).toContain('Streak 1 · Best 1');
-    pick('New round');
-    expect(screen.getByRole('status').textContent).toContain('Streak 0 · Best 0');
-    chooseGame('pairUp');
-    expect(screen.getByRole('button', { name: /^Tile 1, / }).getAttribute('aria-label')).toBe(revealedTile);
+    advance(1800, 10);
+    pick('Drop cargo');
+    advance(1500, 10);
+    pick('Try again');
+    expect(screen.getByRole('status').textContent).toBe('Cargo 0 · Score 0 · Best 1');
   });
 });
 
 describe('Comet Hop', () => {
   function startFlight() {
-    let time = 0;
-    let nextFrame = 0;
-    const frames = new Map<number, FrameRequestCallback>();
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++nextFrame, callback);
-      return nextFrame;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (frame: number) => frames.delete(frame));
-    vi.stubGlobal('ResizeObserver', class {
-      observe() {}
-      disconnect() {}
-    });
+    const advance = simulateFrames();
     openGame(0);
-    chooseGame('cometHop');
     pick('Start run');
-    return (duration: number) => act(() => {
-      const end = time + duration;
-      while (time < end) {
-        time += 50;
-        const scheduled = [...frames.values()];
-        frames.clear();
-        scheduled.forEach(callback => callback(time));
-      }
-    });
+    return advance;
   }
 
   it('scores a dodge, ends on a collision, and keeps the best score on retry', () => {
@@ -164,7 +166,7 @@ describe('Comet Hop', () => {
 
   it('pauses an active flight when switching games or hiding the panel', () => {
     const fly = startFlight();
-    chooseGame('pairUp');
+    chooseGame('needleDive');
     fly(3000);
     chooseGame('cometHop');
     pick('Resume run');

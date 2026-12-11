@@ -110,7 +110,7 @@ export function CometHopGame({ active }: { active: boolean }) {
       <p>Click or press Space to swap lanes.</p>
       <button ref={arena} type="button" className="comet-hop-arena" onClick={act} aria-label={action}>
         <span className="comet-hop-ship" data-lane={flight.lane} style={{ top: `${shipPosition}%` }} aria-hidden="true">
-          <MaterialSymbol icon="navigation" size={18} fill />
+          <MaterialSymbol icon="navigation" size={25} fill />
         </span>
         {phase !== 'ready' && (
           <span className="comet-hop-comet" data-lane={flight.cometLane}
