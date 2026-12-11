@@ -582,6 +582,19 @@ describe('projectRawMessagesToViewMessages', () => {
     ]);
   });
 
+  it('names the session that sent an agent prompt, and only for agent prompts', async () => {
+    const input = (id: number, promptProvenance: Record<string, unknown>) => raw({
+      id, direction: 'input', content: JSON.stringify({ prompt: `p${id}` }), metadata: { promptProvenance },
+    });
+    const vms = await projectRawMessagesToViewMessages([
+      input(1, { actor: 'agent', origin: 'session-orchestration', originSessionId: 'coord-1' }),
+      input(2, { actor: 'agent', origin: 'session-orchestration' }),
+      input(3, { actor: 'human', origin: 'composer', originSessionId: 'coord-1' }),
+      input(4, { actor: 'system', origin: 'automation', originSessionId: 'coord-1' }),
+    ], 'claude-code');
+    expect(vms.map(vm => vm.promptSenderSessionId)).toEqual(['coord-1', undefined, undefined, undefined]);
+  });
+
   it('rawMessagesToCanonicalEvents assigns sequential ids and sequences', async () => {
     const messages: RawMessage[] = [
       raw({ id: 1, direction: 'input', content: JSON.stringify({ prompt: 'first' }) }),

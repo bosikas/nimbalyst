@@ -57,6 +57,7 @@ export class TranscriptWriter {
       createdAt?: Date;
       promptActor?: UserMessagePayload['promptActor'];
       promptOrigin?: string;
+      promptSenderSessionId?: string;
     },
   ): Promise<TranscriptEvent> {
     const payload: UserMessagePayload = {
@@ -65,6 +66,7 @@ export class TranscriptWriter {
       ...(options?.attachments ? { attachments: options.attachments } : {}),
       ...(options?.promptActor ? { promptActor: options.promptActor } : {}),
       ...(options?.promptOrigin ? { promptOrigin: options.promptOrigin } : {}),
+      ...(options?.promptSenderSessionId ? { promptSenderSessionId: options.promptSenderSessionId } : {}),
     };
 
     return this.insertEvent(sessionId, {

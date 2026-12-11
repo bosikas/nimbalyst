@@ -23,9 +23,14 @@ const PROMPT_ACTORS = new Set(['human', 'agent', 'system']);
  */
 export function stampPromptSource(desc: CanonicalEventDescriptor, msg: Pick<RawMessage, 'metadata'>): CanonicalEventDescriptor {
   if (desc.type !== 'user_message' || !msg.metadata) return desc;
-  const actor = (msg.metadata.promptProvenance as { actor?: unknown } | undefined)?.actor;
+  const provenance = msg.metadata.promptProvenance as { actor?: unknown; originSessionId?: unknown } | undefined;
+  const actor = provenance?.actor;
   if (typeof actor === 'string' && PROMPT_ACTORS.has(actor)) {
     desc.promptActor = actor as 'human' | 'agent' | 'system';
+  }
+  // Only an agent prompt names its sender; the transcript labels it with that session.
+  if (actor === 'agent' && typeof provenance?.originSessionId === 'string' && provenance.originSessionId) {
+    desc.promptSenderSessionId = provenance.originSessionId;
   }
   const origin = msg.metadata.promptOrigin;
   if (typeof origin === 'string' && origin) desc.promptOrigin = origin;
@@ -77,6 +82,7 @@ export async function processDescriptor(
         createdAt: desc.createdAt,
         promptActor: desc.promptActor,
         promptOrigin: desc.promptOrigin,
+        promptSenderSessionId: desc.promptSenderSessionId,
       });
     }
 

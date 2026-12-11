@@ -9,6 +9,7 @@ import { ProviderIcon } from '../../icons/ProviderIcons';
 import { MaterialSymbol } from '../../icons/MaterialSymbol';
 import { formatMessageTime, formatDuration, formatTurnFinishedAt } from '../../../utils/dateUtils';
 import { isToolLikeMessage } from '../utils/messageTypeHelpers';
+import { promptSenderLabel } from '../utils/promptMarkers';
 import { AttachmentStagingDeniedCard } from './AttachmentStagingDeniedCard';
 import { describeToolActivity, isBookkeepingTool, isToolActivityError } from '../utils/toolActivity';
 import {
@@ -869,6 +870,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
   // An automation's note shows three lines until clicked. Expanding on hover
   // grew the row under the pointer, the list moved it away, and it flickered.
   const isSystemNote = isUser && message.promptActor === 'system';
+  const isAgentPrompt = isUser && message.promptActor === 'agent' && !childUpdate;
   const [systemNoteOpen, setSystemNoteOpen] = useState(false);
   const toggleSystemNote = (event: React.MouseEvent | React.KeyboardEvent) => {
     if ((event.target as HTMLElement).closest('a, button, input, textarea')) return;
@@ -983,7 +985,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     <div
       data-message-index={index}
       ref={setRef}
-      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''} ${isSystemNote ? `from-system${systemNoteOpen ? ' is-open' : ''}` : ''}`}
+      className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''} ${isSystemNote ? `from-system${systemNoteOpen ? ' is-open' : ''}` : ''} ${isAgentPrompt ? 'from-agent' : ''}`}
       {...(isSystemNote ? {
         role: 'button',
         tabIndex: 0,
@@ -1014,7 +1016,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
           </div>
           <div className="rich-transcript-message-meta flex-1 flex items-baseline gap-2">
             <span className="rich-transcript-message-sender font-medium text-[var(--nim-text)] text-sm">
-              {childUpdate?.kind === 'single' ? 'Child session update' : isUser ? 'You' : getProviderDisplayName(provider)}
+              {childUpdate?.kind === 'single' ? 'Child session update' : isUser ? promptSenderLabel(message, toolShared.resolveSessionTitle) : getProviderDisplayName(provider)}
             </span>
             {isUser && message.mode === 'planning' && (
               <span

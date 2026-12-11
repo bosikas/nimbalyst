@@ -34,6 +34,8 @@ export interface UserMessagePayload {
    */
   promptActor?: 'human' | 'agent' | 'system';
   promptOrigin?: string;
+  /** Agent prompts only: the session that sent it (`promptProvenance.originSessionId`). */
+  promptSenderSessionId?: string;
   attachments?: Array<{
     id: string;
     filename: string;

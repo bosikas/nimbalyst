@@ -31,6 +31,8 @@ export interface TranscriptToolShared {
   readFile?: (filePath: string) => Promise<{ success: boolean; content?: string; error?: string }>;
   onOpenFile?: (filePath: string, location?: TranscriptFileLocation) => void;
   onOpenSession?: (sessionId: string) => void;
+  /** Names the session that sent an agent prompt. */
+  resolveSessionTitle?: (sessionId: string) => string | undefined;
   renderEmbeddedFile?: (params: { filePath: string; defaultExpanded?: boolean }) => React.ReactNode;
   canEmbedFile?: (filePath: string) => boolean;
   loadToolCallDiffs?: (toolCallItemId: string, toolCallTimestamp?: number) => Promise<ToolCallDiffLoadResult>;

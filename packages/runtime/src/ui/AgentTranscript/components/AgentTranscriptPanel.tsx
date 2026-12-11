@@ -50,6 +50,8 @@ interface AgentTranscriptPanelProps {
   onFileClick?: (filePath: string, location?: TranscriptFileLocation) => void;
   /** Optional: Navigate to a session by ID (for @@session reference links) */
   onOpenSession?: (sessionId: string) => void;
+  /** Optional: Name of a session by ID, for prompts another session sent */
+  resolveSessionTitle?: (sessionId: string) => string | undefined;
   hideSidebar?: boolean;  // Hide the prompts/files sidebar
   /** Show floating actions (prompts menu, archive) even when sidebar is hidden. Defaults to !hideSidebar */
   showFloatingActions?: boolean;
@@ -148,6 +150,7 @@ const AgentTranscriptPanelComponent = React.forwardRef<
   initialSettings,
   onFileClick,
   onOpenSession,
+  resolveSessionTitle,
   hideSidebar = false,
   showFloatingActions,
   workspacePath: workspacePathProp,
@@ -300,6 +303,7 @@ const AgentTranscriptPanelComponent = React.forwardRef<
           readFile={readFile}
           onOpenFile={onFileClick}
           onOpenSession={onOpenSession}
+          resolveSessionTitle={resolveSessionTitle}
           onCompact={onCompact}
           promptAdditions={promptAdditions}
           currentTeammates={currentTeammates ?? sessionData.metadata?.currentTeammates as Array<{ agentId: string; status: 'running' | 'completed' | 'errored' | 'idle' }> | undefined}

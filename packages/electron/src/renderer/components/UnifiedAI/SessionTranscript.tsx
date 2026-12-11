@@ -16,7 +16,7 @@ import { RemoteSessionTranscript } from './RemoteSessionTranscript';
  */
 
 import React, { useCallback, useRef, useImperativeHandle, forwardRef, useEffect, useState, useMemo } from 'react';
-import { atom, useAtom, useSetAtom, useAtomValue } from 'jotai';
+import { atom, useAtom, useSetAtom, useAtomValue, useStore } from 'jotai';
 import { store, registerInteractiveWidgetHost, unregisterInteractiveWidgetHost } from '@nimbalyst/runtime/store';
 import type { SessionData, ChatAttachment, TranscriptViewMessage } from '@nimbalyst/runtime/ai/server/types';
 import type { ExitPlanModeDeferral } from '@nimbalyst/runtime/ai/exitPlanModeDeferral';
@@ -1522,6 +1522,14 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
     setRequestOpenSession(targetSessionId);
   }, [setRequestOpenSession]);
 
+  // Read on render of a prompt row rather than subscribed: the transcript
+  // should not re-render on every registry update to keep one label current.
+  const jotaiStore = useStore();
+  const resolveSessionTitle = useCallback(
+    (targetSessionId: string) => jotaiStore.get(sessionRegistryAtom).get(targetSessionId)?.title,
+    [jotaiStore],
+  );
+
   const handleOpenInExternalEditor = useCallback((filePath: string) => {
     openInExternalEditor(filePath);
   }, [openInExternalEditor]);
@@ -2676,6 +2684,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
             hasPendingInteractivePrompt={hasPendingInteractivePrompt}
             onFileClick={handleFileClick}
             onOpenSession={handleOpenSession}
+            resolveSessionTitle={resolveSessionTitle}
             hideSidebar={hideSidebar || mode === 'chat'}
             showFloatingActions={mode === 'agent'}
             workspacePath={workspacePath}

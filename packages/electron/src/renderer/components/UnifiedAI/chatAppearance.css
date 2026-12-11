@@ -107,15 +107,18 @@
 .transcript-turn-fold-added { color: var(--nim-success); }
 .transcript-turn-fold-removed, .transcript-turn-fold-error { color: var(--nim-error); }
 
-/* Folded-turn reading layout: your messages as a quiet block with an accent
-   bar, in the same column as the answers, so a long prompt reads like a
-   document; answers as plain text, and an opened turn as a timeline of steps. */
-.session-transcript .fold-turns {
-  --chat-prompt-accent: color-mix(in srgb, var(--nim-primary) 70%, transparent);
-  --chat-prompt-fill: color-mix(in srgb, var(--nim-primary) 6%, var(--nim-bg-secondary));
-}
-.session-transcript .fold-turns .rich-transcript-message.user { width: auto; max-width: none; margin-left: 0; padding: 11px 16px 11px 15px; border: 0; border-left: 3px solid var(--chat-prompt-accent); border-radius: 2px 10px 10px 2px; background: var(--chat-prompt-fill) !important; }
-.session-transcript .fold-turns .rich-transcript-message.user .rich-transcript-message-header { display: none; }
+/* Folded-turn reading layout: a prompt is the heading of its turn, with no box,
+   under a small "who · when" line, and a rule between turns; answers as plain
+   text, and an opened turn as a timeline of steps. Automation notes keep their
+   own quiet style below (.from-system). */
+.session-transcript .fold-turns .rich-transcript-message.user { width: auto; max-width: none; margin-left: 0; padding: 0; border: 0; border-radius: 0; background: transparent !important; }
+.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system, .continuation, [data-message-index="0"]) { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--nim-border); }
+.session-transcript .fold-turns .rich-transcript-message.user.from-system .rich-transcript-message-header { display: none; }
+.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system) .rich-transcript-message-header { margin-bottom: 3px; }
+.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system) .rich-transcript-message-meta { gap: 5px; }
+.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system) :is(.rich-transcript-message-sender, .rich-transcript-message-time) { margin-left: 0; font-size: 12px; font-weight: 400; color: var(--nim-text-faint); }
+.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system) .rich-transcript-message-time::before { content: "· "; }
+.session-transcript .fold-turns .rich-transcript-message.user:not(.from-system) .markdown-content { font-size: calc(var(--chat-text-size) + 1.5px); font-weight: 500; line-height: 1.5; color: var(--nim-text); }
 .session-transcript .fold-turns .rich-transcript-message.assistant .rich-transcript-message-header { display: none; }
 .session-transcript .fold-turns .rich-transcript-message.fold-answer { margin-top: 2px; }
 .session-transcript .fold-turns :is(.fold-step, .fold-answer) .rich-transcript-turn-fold-row,
@@ -167,12 +170,10 @@
 .session-transcript .rich-transcript-message.user.from-system:focus-visible { outline: 2px solid var(--nim-primary); outline-offset: 2px; }
 .session-transcript .rich-transcript-message.user.from-system.is-open { cursor: auto; }
 .session-transcript .rich-transcript-message.user.from-system.is-open .markdown-content { -webkit-line-clamp: unset; }
-/* A message with pictures: the pictures sit above the block on their own, and
-   only the words get the accent block, so there is no card inside a card. */
-.session-transcript .fold-turns .rich-transcript-message.user:has(.message-attachments) { padding: 0; border: 0; border-radius: 0; background: transparent !important; overflow: visible; }
+/* A message with pictures: the pictures sit above the words on their own row. */
+.session-transcript .fold-turns .rich-transcript-message.user:has(.message-attachments) { overflow: visible; }
 .session-transcript .fold-turns .rich-transcript-message.user:has(.message-attachments) .rich-transcript-message-content > .flex { align-items: stretch; gap: 8px; }
 .session-transcript .fold-turns .rich-transcript-message.user .message-attachments { justify-content: flex-start; margin: 0; }
-.session-transcript .fold-turns .rich-transcript-message.user .message-attachments + div { padding: 11px 16px 11px 15px; border-left: 3px solid var(--chat-prompt-accent); border-radius: 2px 10px 10px 2px; background: var(--chat-prompt-fill); }
 .session-transcript .fold-turns .rich-transcript-message.user .message-attachments + div:empty { display: none; }
 .session-transcript .rich-transcript-message.user .message-attachment-image { border-radius: 10px; }
 /* A bubble hugs its words: the first and last paragraph add no outer margin. */
@@ -180,7 +181,7 @@
 .session-transcript .fold-turns .rich-transcript-message.user .markdown-content > :last-child { margin-bottom: 0 !important; }
 .session-transcript .rich-transcript-message.user .message-attachment-image:hover { transform: translateY(-1px); }
 /* The prompt a long turn answers stays pinned over the top once it scrolls away. */
-.session-transcript .rich-transcript-pinned-prompt { position: absolute; z-index: 5; top: 6px; left: 0; right: 0; width: var(--chat-column); margin-inline: auto; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 11px; border: 0; border-left: 3px solid var(--chat-prompt-accent, var(--nim-primary)); border-radius: 2px 8px 8px 2px; background: color-mix(in srgb, var(--nim-bg-secondary) 88%, transparent); backdrop-filter: blur(8px); box-shadow: 0 6px 16px -10px rgb(0 0 0 / .55); font-size: 12.5px; color: var(--nim-text-muted); text-align: left; cursor: pointer; animation: chat-pinned-in .14s ease-out; }
+.session-transcript .rich-transcript-pinned-prompt { position: absolute; z-index: 5; top: 6px; left: 0; right: 0; width: var(--chat-column); margin-inline: auto; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--nim-border); border-radius: 8px; background: color-mix(in srgb, var(--nim-bg-secondary) 88%, transparent); backdrop-filter: blur(8px); box-shadow: 0 6px 16px -10px rgb(0 0 0 / .55); font-size: 12.5px; color: var(--nim-text-muted); text-align: left; cursor: pointer; animation: chat-pinned-in .14s ease-out; }
 .session-transcript .rich-transcript-pinned-prompt:hover { color: var(--nim-text); }
 .session-transcript .rich-transcript-pinned-prompt:focus-visible { outline: 2px solid var(--nim-primary); outline-offset: 1px; }
 .session-transcript .rich-transcript-pinned-prompt > .material-symbols-outlined { color: var(--nim-text-faint); flex-shrink: 0; }

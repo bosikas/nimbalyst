@@ -1,7 +1,27 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { TranscriptViewMessage } from '../../../../ai/server/types';
-import { buildPromptMarkers } from '../promptMarkers';
+import { buildPromptMarkers, promptSenderLabel } from '../promptMarkers';
+
+describe('promptSenderLabel', () => {
+  const titles: Record<string, string> = { 'coord-1': 'AIF-1010 coordinator' };
+  const resolve = (id: string) => titles[id];
+
+  it('labels the user\'s own prompt, and an unclassified one, as You', () => {
+    expect(promptSenderLabel({ promptActor: 'human' }, resolve)).toBe('You');
+    expect(promptSenderLabel({}, resolve)).toBe('You');
+  });
+
+  it('names the sending session of an agent prompt', () => {
+    expect(promptSenderLabel({ promptActor: 'agent', promptSenderSessionId: 'coord-1' }, resolve)).toBe('From AIF-1010 coordinator');
+  });
+
+  it('never shows an agent prompt as the user\'s when its sender is unknown', () => {
+    expect(promptSenderLabel({ promptActor: 'agent', promptSenderSessionId: 'gone' }, resolve)).toBe('From another session');
+    expect(promptSenderLabel({ promptActor: 'agent', promptSenderSessionId: 'coord-1' })).toBe('From another session');
+    expect(promptSenderLabel({ promptActor: 'agent' }, resolve)).toBe('From agent');
+  });
+});
 
 let nextId = 1;
 function msg(partial: Partial<TranscriptViewMessage>): TranscriptViewMessage {

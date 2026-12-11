@@ -85,6 +85,21 @@ function enclosingRowIndex(messages: TranscriptViewMessage[], index: number): nu
 }
 
 /**
+ * Who a prompt row says sent it: "You" for the user's own prompts, and the
+ * sending session's name for a prompt another agent session sent, so an agent
+ * prompt is never shown as the user's.
+ */
+export function promptSenderLabel(
+  message: Pick<TranscriptViewMessage, 'promptActor' | 'promptSenderSessionId'>,
+  resolveSessionTitle?: (sessionId: string) => string | undefined,
+): string {
+  if (message.promptActor !== 'agent') return 'You';
+  if (!message.promptSenderSessionId) return 'From agent';
+  const title = resolveSessionTitle?.(message.promptSenderSessionId)?.trim();
+  return `From ${title || 'another session'}`;
+}
+
+/**
  * Build the prompts menu entries, in transcript order: the user's own prompts,
  * prompts sent by other sessions, and the user's answers to question tools.
  * System sends and the auto-resume after an answer are left out; the answer

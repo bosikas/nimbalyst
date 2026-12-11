@@ -69,6 +69,8 @@ export interface TranscriptViewMessage {
   promptActor?: UserMessagePayload['promptActor'];
   /** user_message only: automated origin such as `interactive-question`. */
   promptOrigin?: string;
+  /** user_message only: the session that sent an agent prompt. */
+  promptSenderSessionId?: string;
   /**
    * user_message only: shown before main persisted it. A send that then fails
    * leaves this row behind, so it must not close open questions.
@@ -257,6 +259,7 @@ function projectEvent(
       }
       if (p.promptActor) base.promptActor = p.promptActor;
       if (p.promptOrigin) base.promptOrigin = p.promptOrigin;
+      if (p.promptSenderSessionId) base.promptSenderSessionId = p.promptSenderSessionId;
       break;
     }
     case 'assistant_message': {
