@@ -16,6 +16,7 @@ import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { moveWorkstreamEditorAtom } from '../../store/atoms/agentFileViewer';
 import { ResizablePanel } from '../AgenticCoding/ResizablePanel';
 import { SessionHistory } from '../AgenticCoding/SessionHistory';
+import { SessionExtensionShortcuts } from './SessionExtensionShortcuts';
 import { SessionKanbanBoard } from '../TrackerMode/SessionKanbanBoard';
 import { useSuperLoopInit } from '../../hooks/useSuperLoop';
 import { AgentWorkstreamPanel, type AgentWorkstreamPanelRef } from './AgentWorkstreamPanel';
@@ -633,7 +634,12 @@ export const AgentMode = forwardRef<AgentModeRef, AgentModeProps>(function Agent
   // Content for the left side (session history). SessionHistory now reads
   // workspace path, active session, layout preferences, and all handlers
   // directly from atoms; no props are required.
-  const leftContent = <SessionHistory />;
+  const leftContent = (
+    <>
+      <SessionHistory />
+      <SessionExtensionShortcuts />
+    </>
+  );
 
   const viewMode = useAtomValue(viewModeAtom);
 
