@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extension monitors can queue a revocable one-time callback to the session that requested a watch without gaining access to its conversation
 
 ### Changed
+- In folded chats, the latest reply after a runtime notice or child session update is labeled, and completed child reports open on demand.
 - The standing instructions every agent session receives about questions, worktrees and session naming are about half as long, so each session starts with less to read.
 - Claude Agent SDK updated to 0.3.336.
 - GPT-6.3-Astra is available in the Codex model picker for accounts with access.

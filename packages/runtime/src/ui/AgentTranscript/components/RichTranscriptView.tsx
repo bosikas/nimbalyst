@@ -1263,6 +1263,7 @@ export const RichTranscriptView = React.forwardRef<
       showThinking={settings.showThinking}
       compactMode={settings.compactMode}
       groupToolActivity={settings.groupToolActivity}
+      foldTurns={settings.foldTurns}
       toolActivityReveal={activityReveals[index]}
       isProcessing={!!isProcessing && !!rowInfos[index].toolEntries?.some(entry => entry.index > latestPromptIndex)}
       provider={provider}

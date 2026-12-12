@@ -375,6 +375,30 @@ describe('folded turns', () => {
     expect(note.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('marks only the latest finished reply after automated follow-ups, keeping earlier answers readable', () => {
+    const messages = [
+      ...finished(),
+      msg(5, { type: 'user_message', promptActor: 'system', text: '[Runtime] Ready' }),
+      msg(6, { text: 'Waiting for review.' }),
+      msg(7, { type: 'user_message', promptActor: 'agent',
+        text: '[Child Session Update]\nSession: "PR review" (child)\nStatus: idle\nEvent: session:completed\nLast response: Done.' }),
+      tool(8, 'Read'),
+      msg(9, { text: 'Tracking is fixed.' }),
+      tool(10, 'mcp__nimbalyst__update_session_summary'),
+      msg(11, { text: 'Waiting for CI.' }),
+    ];
+    const marked = (rows: TranscriptRowInfo[]) => rows.flatMap((row, i) => row.latestReply ? [i] : []);
+    expect(marked(fold(messages.slice(0, 7), false))).toEqual([6]);
+    const rows = fold(messages, false);
+    expect(marked(rows)).toEqual([9]);
+    expect([4, 6, 9, 11].map(i => rows[i].kind)).toEqual(Array(4).fill('message'));
+    expect(marked(fold(messages, false, new Set(['7'])))).toEqual([9]);
+    expect(marked(fold(messages, true))).toEqual([]);
+    expect(marked(infosFor(messages, null))).toEqual([]);
+    const next = [...messages, msg(12, { type: 'user_message', promptActor: 'human', text: 'Continue' }), msg(13, { text: 'Done' })];
+    expect(marked(fold(next, false))).toEqual([]);
+  });
+
   it('leaves a plain answer without steps unfolded', () => {
     const infos = fold([msg(0, { type: 'user_message', text: 'hi' }), msg(1, { text: 'Hello.' })], false);
     expect(infos[1].fold).toBeUndefined();

@@ -3,7 +3,8 @@ import type { ChildSessionReport, ChildUpdateDisplay } from '../utils/parseChild
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { MaterialSymbol } from '../../icons/MaterialSymbol';
 
-interface Callbacks {
+interface CardProps {
+  compact?: boolean;
   messageId?: string | number;
   onOpenFile?: (path: string) => void;
   onOpenSession?: (id: string) => void;
@@ -14,8 +15,14 @@ const STATUS_LABELS: Record<string, string> = {
   error: 'Error', interrupted: 'Interrupted', running: 'Running',
 };
 
-function ReportCard({ report, onOpenFile, onOpenSession, messageId }: Callbacks & { report: ChildSessionReport }) {
-  const [expanded, setExpanded] = useState(false);
+function ReportCard({ report, onOpenFile, onOpenSession, messageId, compact }: CardProps & { report: ChildSessionReport }) {
+  const [showReport, setShowReport] = useState(false);
+  // The host can append an error or pending prompt independently of status.
+  const needsAttention = /^(?:ACTION REQUIRED|Error):/m;
+  const foldable = compact && report.event === 'session:completed'
+    && (report.status === 'idle' || report.status === 'completed')
+    && !needsAttention.test(report.before) && !needsAttention.test(report.after)
+    && Boolean(report.before || report.after || report.files.length);
   return (
     <section className="child-session-update-card select-text min-w-0 space-y-2 [&_.markdown-content]:font-normal">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -23,9 +30,33 @@ function ReportCard({ report, onOpenFile, onOpenSession, messageId }: Callbacks 
           <button type="button" className="text-[var(--nim-primary)] text-left break-words hover:underline"
             onClick={() => onOpenSession(report.sessionId)}>{report.title || report.sessionId}</button>
         ) : <span>{report.title || report.sessionId}</span>}
-        <span className="text-xs text-[var(--nim-text-muted)]">{STATUS_LABELS[report.status] ?? report.status}</span>
-        <span className="text-xs text-[var(--nim-text-faint)]" title={report.event}>{report.event.replace('session:', '')}</span>
+        {foldable ? (
+          <>
+            <span className="text-xs text-[var(--nim-text-muted)]">Completed</span>
+            <button type="button" aria-expanded={showReport} onClick={() => setShowReport(value => !value)}
+              className="child-session-report-toggle flex items-center gap-1 text-xs text-[var(--nim-text-muted)] hover:text-[var(--nim-text)]">
+              <MaterialSymbol icon={showReport ? 'expand_more' : 'chevron_right'} size={14} />
+              {showReport ? 'Hide update' : 'Show update'}
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="text-xs text-[var(--nim-text-muted)]">{STATUS_LABELS[report.status] ?? report.status}</span>
+            <span className="text-xs text-[var(--nim-text-faint)]" title={report.event}>{report.event.replace('session:', '')}</span>
+          </>
+        )}
       </div>
+      {(!foldable || showReport) && (
+        <ReportDetails report={report} messageId={messageId} onOpenFile={onOpenFile} onOpenSession={onOpenSession} />
+      )}
+    </section>
+  );
+}
+
+function ReportDetails({ report, onOpenFile, onOpenSession, messageId }: CardProps & { report: ChildSessionReport }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
       {report.before && <MarkdownRenderer content={report.before} messageId={messageId == null ? undefined : messageId + ':before'} isUser onOpenFile={onOpenFile} onOpenSession={onOpenSession} />}
       {report.files.length > 0 && (
         <div className="child-session-update-files">
@@ -44,11 +75,11 @@ function ReportCard({ report, onOpenFile, onOpenSession, messageId }: Callbacks 
         </div>
       )}
       {report.after && <MarkdownRenderer content={report.after} messageId={messageId == null ? undefined : messageId + ':after'} isUser onOpenFile={onOpenFile} onOpenSession={onOpenSession} />}
-    </section>
+    </>
   );
 }
 
-export function ChildSessionUpdateCard({ display, messageId, ...callbacks }: Callbacks & { display: ChildUpdateDisplay }) {
+export function ChildSessionUpdateCard({ display, messageId, ...callbacks }: CardProps & { display: ChildUpdateDisplay }) {
   return <div className="child-session-updates space-y-4">
     {display.segments.map((segment, index) => segment.report
       ? <ReportCard key={index} report={segment.report} messageId={messageId == null ? undefined : messageId + ':' + index} {...callbacks} />

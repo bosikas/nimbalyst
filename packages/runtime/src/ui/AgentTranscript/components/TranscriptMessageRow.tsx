@@ -335,6 +335,7 @@ export interface TranscriptRowInfo {
   fold?: TranscriptTurnFold | null;
   /** Place in a folded turn: a step shown when expanded, or the final answer. */
   foldRole?: 'step' | 'answer';
+  latestReply?: boolean;
   /** Files the folded turn changed, shown as chips under its final answer. */
   answerFiles?: readonly TurnFile[] | null;
   isLastMessage: boolean;
@@ -529,6 +530,7 @@ export function computeTranscriptRowInfos(
     if (sameFold(prev.fold, info.fold)) info.fold = prev.fold;
     if (fileKey(prev.answerFiles ?? undefined) === fileKey(info.answerFiles ?? undefined)) info.answerFiles = prev.answerFiles;
     return prev.kind === info.kind && prev.isNewGroup === info.isNewGroup &&
+      prev.latestReply === info.latestReply &&
       prev.toolEntries === info.toolEntries && prev.priorUserMessage === info.priorUserMessage &&
       prev.turn === info.turn && prev.fold === info.fold && prev.foldRole === info.foldRole && prev.answerFiles === info.answerFiles && prev.isLastMessage === info.isLastMessage &&
       prev.showLoginWidget === info.showLoginWidget && prev.showRestartLine === info.showRestartLine ? prev : info;
@@ -581,6 +583,14 @@ export function computeTranscriptRowInfos(
         firstAnswer = p;
       } else if (infos[p].kind !== 'orphanTool' && infos[p].kind !== 'system') break;
       cur = p;
+    }
+    // A runtime notice or child report starts another turn without a new
+    // human prompt. Mark its reply even when there were no steps to fold.
+    if (!running && e === n && firstAnswer >= 0 && s > 0) {
+      const prompt = messages[s - 1];
+      if (prompt.promptActor === 'system' || isStandaloneChildSessionUpdate(prompt.text ?? '', prompt.promptActor)) {
+        infos[firstAnswer].latestReply = true;
+      }
     }
     const isAnswer = (k: number) => answers.has(k);
     let hidesNarration = false;
@@ -778,6 +788,7 @@ export interface TranscriptMessageRowProps {
   showThinking: boolean;
   compactMode: boolean;
   groupToolActivity?: boolean;
+  foldTurns?: boolean;
   toolActivityReveal?: ToolActivityReveal;
   isProcessing?: boolean;
   provider?: string;
@@ -851,6 +862,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
   showThinking,
   compactMode,
   groupToolActivity = false,
+  foldTurns = false,
   toolActivityReveal,
   isProcessing = false,
   provider,
@@ -873,6 +885,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     ? parseChildSessionUpdate(message.text ?? '', message.promptActor)
     : null, [isUser, message.text, message.promptActor]);
   const { isNewGroup } = info;
+  const compactChild = foldTurns && childUpdate?.kind === 'single';
   // An automation's note shows three lines until clicked. Expanding on hover
   // grew the row under the pointer, the list moved it away, and it flickered.
   const isSystemNote = isUser && message.promptActor === 'system';
@@ -991,6 +1004,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
     <div
       data-message-index={index}
       ref={setRef}
+      data-child-update={compactChild || undefined}
       className={`rich-transcript-message rounded-md relative max-w-full overflow-x-hidden break-words mb-2 ${isUser ? 'user bg-[var(--nim-bg-secondary)]' : 'assistant bg-[var(--nim-bg)]'} ${compactMode ? 'compact p-2' : 'normal p-3'} ${!isNewGroup ? 'continuation -mt-1' : ''} ${info.foldRole ? `fold-${info.foldRole}` : ''} ${isSystemNote ? `from-system${systemNoteOpen ? ' is-open' : ''}` : ''} ${isAgentPrompt ? 'from-agent' : ''}`}
       {...(isSystemNote ? {
         role: 'button',
@@ -1037,7 +1051,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
             </span>
           </div>
           <div className="rich-transcript-message-actions flex items-center gap-1">
-            {(message.text ?? '').length > 200 && (
+            {!compactChild && (message.text ?? '').length > 200 && (
               <button
                 onClick={() => onToggleCollapse(index)}
                 className="rich-transcript-collapse-button p-1 rounded-md bg-transparent border-none text-[var(--nim-text-faint)] cursor-pointer transition-colors hover:bg-[var(--nim-bg-secondary)] hover:text-[var(--nim-text-muted)]"
@@ -1062,6 +1076,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
         </div>
       )}
 
+      {info.latestReply && <div className="transcript-latest-reply" role="heading" aria-level={3}>Latest reply</div>}
       <div className={`rich-transcript-message-content relative ${isNewGroup ? 'ml-6' : 'no-indent ml-0'}`}>
         {/* Copy button - shows on hover */}
         <div className="rich-transcript-message-copy-action absolute -top-1 right-0 z-[1]">
@@ -1080,6 +1095,7 @@ export const TranscriptMessageRow = React.memo(function TranscriptMessageRow({
         <MessageSegment
           message={message}
           childUpdate={childUpdate}
+          compactChild={compactChild}
           isUser={isUser}
           isCollapsed={isCollapsed}
           showToolCalls={false}

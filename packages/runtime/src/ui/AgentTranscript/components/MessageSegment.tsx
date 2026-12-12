@@ -22,6 +22,7 @@ import { attachmentImageKey, attachmentImageSrc } from '../utils/transcriptImage
 
 interface MessageSegmentProps {
   childUpdate?: ChildUpdateDisplay | null;
+  compactChild?: boolean;
   message: TranscriptViewMessage;
   isUser: boolean;
   isCollapsed?: boolean;
@@ -48,6 +49,7 @@ interface MessageSegmentProps {
 export const MessageSegment = React.memo(function MessageSegment({
   message,
   childUpdate,
+  compactChild,
   isUser,
   isCollapsed = false,
   showToolCalls,
@@ -246,8 +248,8 @@ export const MessageSegment = React.memo(function MessageSegment({
 
     if (isUser && childUpdate) {
       return (
-        <div className={isCollapsed ? 'max-h-20 overflow-hidden relative' : ''}>
-          <ChildSessionUpdateCard key={message.id} messageId={message.id} display={childUpdate} onOpenFile={onOpenFile} onOpenSession={onOpenSession} />
+        <div className={isCollapsed && !compactChild ? 'max-h-20 overflow-hidden relative' : ''}>
+          <ChildSessionUpdateCard key={message.id} messageId={message.id} display={childUpdate} compact={compactChild} onOpenFile={onOpenFile} onOpenSession={onOpenSession} />
         </div>
       );
     }
