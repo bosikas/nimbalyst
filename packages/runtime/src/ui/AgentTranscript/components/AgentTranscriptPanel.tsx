@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { SessionData } from '../../../ai/server/types';
 import type { ToolCallDiffLoadResult } from '../../../ai/server/transcript';
-import type { TranscriptSettings, PromptMarker, FileEditSummary } from '../types';
+import type { TranscriptSettings, PromptMarker, FileEditSummary, ReplyWindow } from '../types';
 import { RichTranscriptView } from './RichTranscriptView';
 import type { TranscriptFileLocation } from './MarkdownRenderer';
 import { TranscriptSidebar } from './TranscriptSidebar';
@@ -38,6 +38,7 @@ function logPanelMemoDiff(
 
 interface AgentTranscriptPanelProps {
   sessionId: string;
+  replyWindow?: ReplyWindow | null;
   sessionData: SessionData;
   todos?: Todo[];
   isProcessing?: boolean; // Whether the session is currently processing a request
@@ -148,6 +149,7 @@ const AgentTranscriptPanelComponent = React.forwardRef<
   onSettingsChange,
   showSettings,
   initialSettings,
+  replyWindow,
   onFileClick,
   onOpenSession,
   resolveSessionTitle,
@@ -292,6 +294,7 @@ const AgentTranscriptPanelComponent = React.forwardRef<
           isProcessing={isProcessing}
           hasPendingInteractivePrompt={hasPendingInteractivePrompt}
           messages={sessionData.messages}
+          replyWindow={replyWindow}
           provider={sessionData.provider}
           settings={initialSettings}
           onSettingsChange={onSettingsChange}
@@ -439,6 +442,8 @@ export const AgentTranscriptPanel = React.memo(
       });
       return false;
     }
+
+    if (prevProps.replyWindow !== nextProps.replyWindow) return false;
 
     // Processing state changed - must re-render (affects spinner, etc.)
     if (prevProps.isProcessing !== nextProps.isProcessing) {

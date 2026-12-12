@@ -19,6 +19,7 @@ import {selectedMachineAtom, machineSessionSelectionsAtom} from './remoteMachine
 import { atom, type Getter, type Setter } from 'jotai';
 import { atomFamily } from '../debug/atomFamilyRegistry';
 import { store } from '@nimbalyst/runtime/store';
+import type { ReplyWindow } from '@nimbalyst/runtime/ui/AgentTranscript/types';
 import { ModelIdentifier, type ChatAttachment, type SessionData } from '@nimbalyst/runtime/ai/server/types';
 import { stripMcpPrefix } from '@nimbalyst/runtime/ai/server/interactivePromptTools';
 import type { SessionMeta } from '@nimbalyst/runtime';
@@ -121,7 +122,31 @@ export const sessionListAtom = atom<SessionInfo[]>([]);
  * Used to determine which session panel is shown and
  * whether new messages should mark a session as unread.
  */
-export const activeSessionIdAtom = atom<string | null>(null);
+const currentSessionIdAtom = atom<string | null>(null);
+const sessionLeftAtAtom = atomFamily((_sessionId: string) => atom<number | null>(null));
+export const sessionReplyWindowAtom = atomFamily((_sessionId: string) => atom<ReplyWindow | null>(null));
+
+// Capture unread state before navigation clears it. Keep the interval for this
+// visit so late transcript loads work without labeling later live replies.
+export const activeSessionIdAtom = atom(
+  get => get(currentSessionIdAtom),
+  (get, set, next: string | null) => {
+    const previous = get(currentSessionIdAtom);
+    if (previous === next) return;
+    const now = Date.now();
+    if (previous) {
+      set(sessionReplyWindowAtom(previous), null);
+      set(sessionLeftAtAtom(previous), next ? now : null);
+    }
+    if (next) {
+      const leftAt = get(sessionLeftAtAtom(next));
+      if (previous && leftAt !== null && get(sessionUnreadAtom(next)) && !get(sessionProcessingAtom(next))) {
+        set(sessionReplyWindowAtom(next), { leftAt, returnedAt: now });
+      }
+    }
+    set(currentSessionIdAtom, next);
+  },
+);
 
 /**
  * Per-session processing state.
@@ -1925,6 +1950,8 @@ export const cleanupSessionAtom = atom(null, (get, set, sessionId: string) => {
   sessionProcessingAtom.remove(sessionId);
   sessionProcessingStateAtom.remove(sessionId);
   sessionUnreadAtom.remove(sessionId);
+  sessionLeftAtAtom.remove(sessionId);
+  sessionReplyWindowAtom.remove(sessionId);
   sessionPendingPromptAtom.remove(sessionId);
   sessionHasPendingInteractivePromptAtom.remove(sessionId);
   sessionLastReadAtom.remove(sessionId);
@@ -2459,10 +2486,7 @@ export const setActiveSessionInWorkstreamAtom = atom(
     // A workstream container has no transcript and must never be the active session.
     if (get(sessionRegistryAtom).get(sessionId)?.sessionType === 'workstream') return;
     set(setWorkstreamActiveChildAtom, { workstreamId, childId: sessionId });
-    set(markSessionReadAtom, sessionId);
-    // Also set the global active session so components like VoiceModeButton
-    // (which live outside of the workstream context) can read it.
-    set(activeSessionIdAtom, sessionId);
+    set(setActiveSessionAtom, sessionId);
   }
 );
 

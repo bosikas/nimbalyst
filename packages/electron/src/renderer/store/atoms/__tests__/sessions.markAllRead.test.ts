@@ -1,10 +1,61 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { store } from '@nimbalyst/runtime/store';
-import { markSessionsReadAtom, sessionUnreadAtom } from '../sessions';
+import {
+  markSessionsReadAtom, sessionUnreadAtom, sessionProcessingAtom, sessionReplyWindowAtom,
+  setActiveSessionAtom, setActiveSessionInWorkstreamAtom,
+} from '../sessions';
+import { persistSessionHistoryLayoutAtom } from '../workstreamState';
 
-describe('markSessionsReadAtom', () => {
+describe('session read state', () => {
   afterEach(() => {
+    store.set(setActiveSessionAtom, null);
+    store.set(persistSessionHistoryLayoutAtom, true);
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('captures unread replies on a tab return before the selection marks them read, once', () => {
+    vi.stubGlobal('window', {});
+    store.set(persistSessionHistoryLayoutAtom, false);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+    const id = 'reply-return';
+    store.set(sessionUnreadAtom(id), true);
+    store.set(setActiveSessionAtom, id);
+    expect(store.get(sessionReplyWindowAtom(id))).toBeNull();
+    store.set(setActiveSessionAtom, 'other');
+    store.set(sessionUnreadAtom(id), true);
+    now.mockReturnValue(200);
+    store.set(setActiveSessionInWorkstreamAtom, { workstreamId: 'reply-root', sessionId: id });
+    expect(store.get(sessionUnreadAtom(id))).toBe(false);
+    expect(store.get(sessionReplyWindowAtom(id))).toEqual({ leftAt: 100, returnedAt: 200 });
+    store.set(setActiveSessionAtom, 'other');
+    expect(store.get(sessionReplyWindowAtom(id))).toBeNull();
+    store.set(setActiveSessionAtom, id);
+    expect(store.get(sessionReplyWindowAtom(id))).toBeNull();
+  });
+
+  it('does not treat refocusing the same tab as a return from another session', () => {
+    vi.stubGlobal('window', {});
+    const id = 'reply-focused';
+    store.set(setActiveSessionAtom, id);
+    store.set(sessionUnreadAtom(id), true);
+    store.set(setActiveSessionAtom, id);
+    expect(store.get(sessionReplyWindowAtom(id))).toBeNull();
+  });
+
+  it('skips replies marked read elsewhere or still streaming when the reader returns', () => {
+    vi.stubGlobal('window', {});
+    const id = 'reply-not-new';
+    store.set(setActiveSessionAtom, id);
+    for (const processing of [false, true]) {
+      store.set(setActiveSessionAtom, 'other');
+      store.set(sessionUnreadAtom(id), true);
+      store.set(sessionProcessingAtom(id), processing);
+      if (!processing) store.set(markSessionsReadAtom, [id]);
+      store.set(setActiveSessionAtom, id);
+      store.set(sessionProcessingAtom(id), false);
+      expect(store.get(sessionReplyWindowAtom(id))).toBeNull();
+    }
   });
 
   it('clears unread for every session once, even when an id repeats', () => {

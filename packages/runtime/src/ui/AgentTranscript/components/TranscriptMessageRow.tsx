@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { isStandaloneChildSessionUpdate, parseChildSessionUpdate } from '../utils/parseChildSessionUpdate';
 import type { TranscriptViewMessage } from '../../../ai/server/types';
+import type { ReplyWindow } from '../types';
 import { isInteractiveWidgetTool } from '../../../ai/server/interactivePromptTools';
 import { ToolActivityGroup, type ToolActivityReveal } from './ToolActivityGroup';
 import { MessageSegment } from './MessageSegment';
@@ -344,6 +345,7 @@ export interface TranscriptRowInfo {
 }
 
 export interface TranscriptRowInfoInputs {
+  replyWindow?: ReplyWindow | null;
   showToolCalls: boolean;
   groupToolActivity?: boolean;
   foldTurns?: boolean;
@@ -584,13 +586,12 @@ export function computeTranscriptRowInfos(
       } else if (infos[p].kind !== 'orphanTool' && infos[p].kind !== 'system') break;
       cur = p;
     }
-    // A runtime notice or child report starts another turn without a new
-    // human prompt. Mark its reply even when there were no steps to fold.
-    if (!running && e === n && firstAnswer >= 0 && s > 0) {
-      const prompt = messages[s - 1];
-      if (prompt.promptActor === 'system' || isStandaloneChildSessionUpdate(prompt.text ?? '', prompt.promptActor)) {
-        infos[firstAnswer].latestReply = true;
-      }
+    // Tool activity and session completion can also trip the unread badge.
+    // Only the answer itself counts, even when it spans several text rows.
+    if (inputs.replyWindow && !running && e === n && firstAnswer >= 0) {
+      const started = messages[firstAnswer].createdAt?.getTime();
+      const finished = messages[finalIdx].createdAt?.getTime();
+      if (started > inputs.replyWindow.leftAt && finished <= inputs.replyWindow.returnedAt) infos[firstAnswer].latestReply = true;
     }
     const isAnswer = (k: number) => answers.has(k);
     let hidesNarration = false;

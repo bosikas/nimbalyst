@@ -3,7 +3,7 @@ import { VList, type VListHandle, type CacheSnapshot } from 'virtua';
 import type { TranscriptViewMessage } from '../../../ai/server/types';
 import type { ToolCallDiffLoadResult } from '../../../ai/server/transcript';
 import { isInteractiveWidgetTool, partitionUnansweredQuestions, stripMcpPrefix } from '../../../ai/server/interactivePromptTools';
-import type { TranscriptSettings } from '../types';
+import type { ReplyWindow, TranscriptSettings } from '../types';
 import type { TranscriptFileLocation } from './MarkdownRenderer';
 import { MaterialSymbol } from '../../icons/MaterialSymbol';
 import { formatMessageTime } from '../../../utils/dateUtils';
@@ -358,6 +358,7 @@ const PromptAdditionsInline: React.FC<{
 
 
 interface RichTranscriptViewProps {
+  replyWindow?: ReplyWindow | null;
   sessionId: string;
   sessionStatus?: string;
   isProcessing?: boolean; // Whether the session is currently processing a request
@@ -582,7 +583,7 @@ const getTranscriptMessageKey = (
 export const RichTranscriptView = React.forwardRef<
   { scrollToMessage: (index: number, toolCallId?: string) => void; scrollToTop: () => void },
   RichTranscriptViewProps
->(({ sessionId, sessionStatus, isProcessing, hasPendingInteractivePrompt, messages, provider, settings: propsSettings, onSettingsChange, showSettings, documentContext, workspacePath, renderEmptyExtra, hideEmptyHelp, readFile, onOpenFile, onOpenSession, resolveSessionTitle, onCompact, promptAdditions, currentTeammates, waitingForNoun, backgroundTasks, appStartTime, renderEmbeddedFile, canEmbedFile, loadToolCallDiffs, onSearchBarVisibilityChange, persistScrollState = true }, ref) => {
+>(({ sessionId, sessionStatus, isProcessing, hasPendingInteractivePrompt, messages, replyWindow, provider, settings: propsSettings, onSettingsChange, showSettings, documentContext, workspacePath, renderEmptyExtra, hideEmptyHelp, readFile, onOpenFile, onOpenSession, resolveSessionTitle, onCompact, promptAdditions, currentTeammates, waitingForNoun, backgroundTasks, appStartTime, renderEmbeddedFile, canEmbedFile, loadToolCallDiffs, onSearchBarVisibilityChange, persistScrollState = true }, ref) => {
   const [collapsedMessages, setCollapsedMessages] = useState<Set<number>>(new Set());
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
   const [expandedTurns, setExpandedTurns] = useState<Set<string>>(new Set());
@@ -1177,6 +1178,7 @@ export const RichTranscriptView = React.forwardRef<
         showToolCalls: settings.showToolCalls,
         groupToolActivity: settings.groupToolActivity,
         foldTurns: settings.foldTurns,
+        replyWindow,
         expandedTurns,
         expandedTools,
         supersededToolIndices,
@@ -1189,7 +1191,7 @@ export const RichTranscriptView = React.forwardRef<
     );
     previousRowInfosRef.current = next;
     return next;
-  }, [messages, settings.showToolCalls, settings.groupToolActivity, settings.foldTurns, expandedTurns, expandedTools, supersededToolIndices, skippedQuestionIds, subagentContext, isWaitingForResponse, restartAfterIndex]);
+  }, [messages, replyWindow, settings.showToolCalls, settings.groupToolActivity, settings.foldTurns, expandedTurns, expandedTools, supersededToolIndices, skippedQuestionIds, subagentContext, isWaitingForResponse, restartAfterIndex]);
 
   // Hidden rows stay out of the list. As empty items each was estimated at the
   // full itemSize until measured at zero, so a folded session first claimed

@@ -209,9 +209,9 @@ describe('folded turns', () => {
     type: 'tool_call',
     toolCall: { ...toolMsg.toolCall!, toolName, toolDisplayName: toolName, status, arguments: args, providerToolCallId: `call-${index}` } as TranscriptViewMessage['toolCall'],
   });
-  const fold = (messages: TranscriptViewMessage[], isWaitingForResponse: boolean, expandedTurns: Set<string> = new Set()) =>
+  const fold = (messages: TranscriptViewMessage[], isWaitingForResponse: boolean, expandedTurns: Set<string> = new Set(), replyWindow?: { leftAt: number; returnedAt: number }) =>
     computeTranscriptRowInfos(messages, {
-      showToolCalls: true, foldTurns: true, expandedTurns, expandedTools: new Set(), supersededToolIndices: new Set(),
+      showToolCalls: true, foldTurns: true, expandedTurns, replyWindow, expandedTools: new Set(), supersededToolIndices: new Set(),
       skippedQuestionIds: new Set(), subagentContext, isWaitingForResponse, restartAfterIndex: -1,
     }, null);
   const finished = () => [
@@ -375,7 +375,7 @@ describe('folded turns', () => {
     expect(note.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('marks only the latest finished reply after automated follow-ups, keeping earlier answers readable', () => {
+  it('marks only a reply received in another tab, regardless of who prompted it', () => {
     const messages = [
       ...finished(),
       msg(5, { type: 'user_message', promptActor: 'system', text: '[Runtime] Ready' }),
@@ -388,15 +388,19 @@ describe('folded turns', () => {
       msg(11, { text: 'Waiting for CI.' }),
     ];
     const marked = (rows: TranscriptRowInfo[]) => rows.flatMap((row, i) => row.latestReply ? [i] : []);
-    expect(marked(fold(messages.slice(0, 7), false))).toEqual([6]);
-    const rows = fold(messages, false);
+    const away = { leftAt: messages[2].createdAt.getTime(), returnedAt: messages[11].createdAt.getTime() };
+    expect(marked(fold(messages, false))).toEqual([]);
+    expect(marked(fold(finished(), false, undefined, away))).toEqual([4]);
+    expect(marked(fold(messages.slice(0, 7), false, undefined, away))).toEqual([6]);
+    const rows = fold(messages, false, undefined, away);
     expect(marked(rows)).toEqual([9]);
     expect([4, 6, 9, 11].map(i => rows[i].kind)).toEqual(Array(4).fill('message'));
-    expect(marked(fold(messages, false, new Set(['7'])))).toEqual([9]);
-    expect(marked(fold(messages, true))).toEqual([]);
+    expect(marked(fold(messages, false, new Set(['7']), away))).toEqual([9]);
+    expect(marked(fold(messages, true, undefined, away))).toEqual([]);
+    expect(marked(fold(messages, false, undefined, { ...away, leftAt: messages[9].createdAt.getTime() }))).toEqual([]);
     expect(marked(infosFor(messages, null))).toEqual([]);
     const next = [...messages, msg(12, { type: 'user_message', promptActor: 'human', text: 'Continue' }), msg(13, { text: 'Done' })];
-    expect(marked(fold(next, false))).toEqual([]);
+    expect(marked(fold(next, false, undefined, away))).toEqual([]);
   });
 
   it('leaves a plain answer without steps unfolded', () => {

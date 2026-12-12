@@ -108,6 +108,25 @@ describe('AgentTranscriptPanel IPC discipline', () => {
     expect(totalListeners()).toBe(0);
   });
 
+  it('updates the unread divider on tab return even when the messages are cached', () => {
+    const data = makeSessionData('cached');
+    data.messages = [
+      { id: 1, sequence: 1, createdAt: new Date(100), type: 'user_message', subagentId: null, text: 'Status?' },
+      { id: 2, sequence: 2, createdAt: new Date(300), type: 'assistant_message', subagentId: null, text: 'Ready.' },
+    ];
+    const props = {
+      sessionId: 'cached', sessionData: data, isProcessing: false,
+      initialSettings: { showToolCalls: true, foldTurns: true, compactMode: false, collapseTools: false, showThinking: true, showSessionInit: false },
+    };
+    const { rerender, queryByRole } = render(<AgentTranscriptPanel {...props} />);
+    const divider = () => queryByRole('heading', { name: 'Latest reply' });
+    expect(divider()).toBeNull();
+    rerender(<AgentTranscriptPanel {...props} replyWindow={{ leftAt: 200, returnedAt: 400 }} />);
+    expect(divider()).not.toBeNull();
+    rerender(<AgentTranscriptPanel {...props} />);
+    expect(divider()).toBeNull();
+  });
+
   it('does not fetch session files itself -- the host supplies them', () => {
     render(
       <AgentTranscriptPanel sessionId="session-a" sessionData={makeSessionData('session-a')} />

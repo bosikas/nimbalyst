@@ -116,7 +116,7 @@ import {
 } from '../../store';
 import { streamCompletionSignalAtom } from '../../store/atoms/sessionTranscript';
 import { sessionBackgroundTasksAtom } from '../../store/atoms/sessionBackgroundTasks';
-import { sessionPromptAdditionsAtom, sessionLastSubmitAtAtom, sessionDraftLocalModifiedAtAtom, nextOptimisticId } from '../../store/atoms/sessions';
+import { sessionPromptAdditionsAtom, sessionLastSubmitAtAtom, sessionDraftLocalModifiedAtAtom, sessionReplyWindowAtom, nextOptimisticId } from '../../store/atoms/sessions';
 import { sessionViewRetention } from '../../store/sessionViewRetention';
 import { clearAIInputHistoryAtom } from '../../store/atoms/aiInputUndo';
 import {
@@ -425,6 +425,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
   // Use derived atoms to avoid re-rendering on unrelated changes
   // ============================================================
   const messages = useAtomValue(sessionMessagesAtom(sessionId));
+  const replyWindow = useAtomValue(sessionReplyWindowAtom(sessionId));
   const provider = useAtomValue(sessionProviderAtom(sessionId));
   const developmentProfileEnabled = useAtomValue(useMemo(() => atom(get => {
     const session = get(sessionStoreAtom(sessionId));
@@ -2679,6 +2680,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
           <AgentTranscriptPanel
             ref={transcriptPanelRef}
             sessionId={sessionId}
+            replyWindow={replyWindow}
             sessionData={sessionData}
             todos={todos}
             isProcessing={isLoading}

@@ -9,6 +9,12 @@ import type { SessionData } from '../../../ai/server/types';
 export type { SessionData, DocumentContext, TranscriptViewMessage } from '../../../ai/server/types';
 export type { AIProviderType } from '../../../ai/server/types';
 
+/** Time spent in other tabs before opening an unread session, in epoch milliseconds. */
+export interface ReplyWindow {
+  leftAt: number;
+  returnedAt: number;
+}
+
 /**
  * UI-specific settings for transcript display
  */
