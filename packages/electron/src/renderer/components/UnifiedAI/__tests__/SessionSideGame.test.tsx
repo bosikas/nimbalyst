@@ -180,3 +180,122 @@ describe('Comet Hop', () => {
     expect(screen.getByRole('status').textContent).toBe('Score 1 · Best 1');
   });
 });
+
+describe('Live Wire', () => {
+  it('only powers matching connections, keeps rotations and unlocks a larger puzzle', () => {
+    openGame(0);
+    chooseGame('liveWire');
+    pick('Source, down, lit');
+    chooseGame('cometHop');
+    chooseGame('liveWire');
+    pick('Source, left, lit');
+    expect(screen.getByRole('status').textContent).toBe('1/9 lit · Moves 2');
+    pick('Source, up, lit');
+    expect(screen.getByRole('status').textContent).toBe('All connected! · Moves 3');
+    pick('Larger grid');
+    expect(screen.getByRole('status').textContent).toContain('/16 lit · Moves 0');
+    pick('New round');
+    expect(screen.getByRole('status').textContent).toContain('/9 lit · Moves 0');
+  });
+});
+
+describe('Dice Heist', () => {
+  it('offers one rescue, then loses an unbanked bag on a 1', () => {
+    openGame();
+    chooseGame('diceHeist');
+    pick('Roll');
+    vi.mocked(Math.random).mockReturnValue(0);
+    pick('Roll');
+    chooseGame('liveWire');
+    chooseGame('diceHeist');
+    pick('Rescue 6');
+    expect(screen.getByRole('status').textContent).toBe('Bank 6/40 · 4 left');
+    vi.mocked(Math.random).mockReturnValueOnce(0.7);
+    pick('Roll');
+    pick('Roll');
+    expect(screen.getByRole('status').textContent).toBe('Bank 6/40 · 3 left');
+    for (let i = 0; i < 3; i++) pick('Roll');
+    expect(screen.getByRole('status').textContent).toBe('Bank 6/40 · 0 left');
+    pick('Play again');
+    expect(screen.getByRole('status').textContent).toBe('Bank 0/40 · 5 left');
+  });
+
+  it('wins only once the player banks the goal', () => {
+    openGame();
+    chooseGame('diceHeist');
+    for (let i = 0; i < 7; i++) pick('Roll');
+    expect(screen.getByRole('status').textContent).toContain('Bank 0/40');
+    pick('Bank 42');
+    expect(screen.getByRole('status').textContent).toContain('Bank 42/40');
+    expect(screen.queryByRole('button', { name: 'Roll' })).toBeNull();
+    pick('Play again');
+  });
+});
+
+describe('Echo Orbit', () => {
+  it('replays interrupted flashes, checks the order, then adds a beat and keeps the best on a miss', () => {
+    const advance = simulateFrames();
+    openGame();
+    chooseGame('echoOrbit');
+    vi.mocked(Math.random).mockReturnValueOnce(0).mockReturnValueOnce(0.25);
+    pick('Start pattern');
+    advance(500, 10);
+    expect(screen.getByRole('button', { name: 'Planet 1' }).dataset.flash).toBe('true');
+    pick('Planet 2');
+    pick('Hide game');
+    advance(5000, 10);
+    pick('Play');
+    pick('Resume pattern');
+    advance(3300, 10);
+    pick('Replay pattern');
+    advance(3300, 10);
+    pick('Planet 1');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Planet 2' }), { key: '2' });
+    pick('Planet 5');
+    expect(screen.getByRole('status').textContent).toBe('Watch · Best 3 · 4 beats');
+    advance(4000, 10);
+    expect(screen.queryByRole('button', { name: 'Replay pattern' })).toBeNull();
+    pick('Planet 2');
+    expect(screen.getByRole('status').textContent).toContain('Pattern 1 2 5 5');
+    pick('Try again');
+    expect(screen.getByRole('status').textContent).toBe('Watch · Best 3 · 3 beats');
+  });
+});
+
+describe('Pollen Dash', () => {
+  it('charges a single penalty while crossing a beetle', () => {
+    const advance = simulateFrames();
+    openGame();
+    chooseGame('pollenDash');
+    pick('Start dash');
+    const board = screen.getByRole('button', { name: 'Pause' });
+    fireEvent.keyDown(board, { key: 'ArrowUp' });
+    fireEvent.keyDown(board, { key: 'ArrowRight' });
+    advance(750, 10);
+    expect(screen.getByRole('status').textContent).toBe('28s · Score 0 · Best 0');
+  });
+
+  it('steers diagonally, chains flowers, pauses and keeps the best after time runs out', () => {
+    const advance = simulateFrames();
+    openGame();
+    chooseGame('pollenDash');
+    pick('Start dash');
+    const board = screen.getByRole('button', { name: 'Pause' });
+    fireEvent.keyDown(board, { key: 'ArrowDown' });
+    fireEvent.keyDown(board, { key: 'ArrowLeft' });
+    advance(300, 10);
+    expect(screen.getByRole('status').textContent).toContain('Score 1');
+    fireEvent.keyUp(board, { key: 'ArrowLeft' });
+    fireEvent.keyDown(board, { key: 'ArrowRight' });
+    advance(580, 10);
+    expect(screen.getByRole('status').textContent).toContain('Score 3');
+    chooseGame('diceHeist');
+    advance(31000, 25);
+    chooseGame('pollenDash');
+    pick('Resume dash');
+    expect(screen.getByRole('status').textContent).toBe('30s · Score 3 · Best 3');
+    advance(31000, 25);
+    pick('Try again');
+    expect(screen.getByRole('status').textContent).toBe('30s · Score 0 · Best 3');
+  });
+});

@@ -4,6 +4,10 @@ import { CometHopGame } from './sideGames/CometHopGame';
 import { NeedleDiveGame } from './sideGames/NeedleDiveGame';
 import { RippleShotGame } from './sideGames/RippleShotGame';
 import { CargoDropGame } from './sideGames/CargoDropGame';
+import { LiveWireGame } from './sideGames/LiveWireGame';
+import { EchoOrbitGame } from './sideGames/EchoOrbitGame';
+import { DiceHeistGame } from './sideGames/DiceHeistGame';
+import { PollenDashGame } from './sideGames/PollenDashGame';
 import './sessionSideGame.css';
 
 const games = {
@@ -11,6 +15,10 @@ const games = {
   needleDive: { label: 'Needle Dive', Component: NeedleDiveGame },
   rippleShot: { label: 'Ripple Shot', Component: RippleShotGame },
   cargoDrop: { label: 'Cargo Drop', Component: CargoDropGame },
+  pollenDash: { label: 'Pollen Dash', Component: PollenDashGame },
+  liveWire: { label: 'Live Wire', Component: LiveWireGame },
+  echoOrbit: { label: 'Echo Orbit', Component: EchoOrbitGame },
+  diceHeist: { label: 'Dice Heist', Component: DiceHeistGame },
 };
 type GameId = keyof typeof games;
 const gameIds = Object.keys(games) as GameId[];
@@ -19,7 +27,7 @@ export function SessionSideGame() {
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<GameId | null>(null);
-  const [rounds, setRounds] = useState({ cometHop: 0, needleDive: 0, rippleShot: 0, cargoDrop: 0 });
+  const [rounds, setRounds] = useState<Partial<Record<GameId, number>>>({ cometHop: 0 });
 
   return (
     <aside className="session-side-game" aria-label="Side game">
@@ -37,15 +45,20 @@ export function SessionSideGame() {
           {selected && <>
             <header className="session-side-game-header">
               <select aria-label="Choose a game" value={selected}
-                onChange={event => setSelected(event.target.value as GameId)}>
+                onChange={event => {
+                  const id = event.target.value as GameId;
+                  setRounds(current => current[id] === undefined ? { ...current, [id]: 0 } : current);
+                  setSelected(id);
+                }}>
                 {gameIds.map(id => <option key={id} value={id}>{games[id].label}</option>)}
               </select>
               <button type="button" className="session-side-game-reset" aria-label="New round"
-                onClick={() => setRounds(current => ({ ...current, [selected]: current[selected] + 1 }))}>
+                onClick={() => setRounds(current => ({ ...current, [selected]: (current[selected] ?? 0) + 1 }))}>
                 <MaterialSymbol icon="refresh" size={16} />
               </button>
             </header>
             {gameIds.map(id => {
+              if (rounds[id] === undefined) return null;
               const { label, Component } = games[id];
               return (
                 <section key={id} aria-label={label} hidden={id !== selected}>

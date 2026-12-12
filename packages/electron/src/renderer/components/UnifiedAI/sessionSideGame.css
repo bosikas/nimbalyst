@@ -363,3 +363,164 @@
   border: 1px dashed currentColor;
   opacity: 0.45;
 }
+
+.arcade-action {
+  min-height: 30px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--nim-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--nim-primary) 12%, var(--nim-bg));
+  color: var(--nim-text);
+  cursor: pointer;
+}
+
+.arcade-action:disabled { opacity: 0.5; cursor: default; }
+.arcade-action:enabled:hover { border-color: var(--nim-primary); }
+
+.live-wire-board,
+.echo-orbit-board,
+.pollen-dash-arena {
+  width: min(100%, 300px);
+  height: auto;
+  margin: 8px auto;
+  aspect-ratio: 1;
+  user-select: none;
+}
+
+.pollen-dash-arena {
+  background:
+    radial-gradient(circle, var(--nim-border) 1px, transparent 1.5px) 0 0 / 16px 16px,
+    color-mix(in srgb, var(--nim-success) 6%, var(--nim-bg));
+}
+
+.pollen-dash-arena svg,
+.live-wire-board svg { display: block; width: 100%; }
+
+.live-wire-board {
+  display: grid;
+  gap: 2px;
+}
+
+.live-wire-board button {
+  padding: 0;
+  border-radius: 10%;
+  color: var(--nim-text-muted);
+  background: var(--nim-bg-secondary);
+  transition: background 150ms, color 150ms;
+}
+
+.live-wire-board button[data-lit="true"] {
+  color: var(--nim-success);
+  background: color-mix(in srgb, var(--nim-success) 14%, var(--nim-bg));
+}
+
+.live-wire-board button:enabled:hover {
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px var(--nim-primary);
+}
+
+.echo-orbit-board {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle, var(--nim-bg-secondary), transparent 70%);
+}
+
+.echo-orbit-board::before {
+  content: '';
+  position: absolute;
+  inset: 14%;
+  border: 2px dashed var(--nim-border);
+  border-radius: 50%;
+}
+
+.echo-orbit-prompt {
+  font-size: clamp(11px, 5cqw, 18px);
+  font-weight: 600;
+  color: var(--nim-text);
+}
+
+.echo-orbit-board button {
+  --planet: var(--nim-primary);
+  position: absolute;
+  translate: -50% -50%;
+  width: 23%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--nim-text);
+  font-size: clamp(14px, 7cqw, 24px);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--planet) 15%, var(--nim-bg));
+  border: 2px solid var(--planet);
+}
+
+.echo-orbit-board button:nth-of-type(2) { --planet: var(--nim-success); }
+.echo-orbit-board button:nth-of-type(3) { --planet: var(--nim-warning); }
+.echo-orbit-board button:nth-of-type(4) { --planet: var(--nim-error); }
+.echo-orbit-board button:nth-of-type(5) { --planet: var(--nim-text-muted); }
+.echo-orbit-board button[aria-disabled="false"] { cursor: pointer; }
+.echo-orbit-board button[aria-disabled="false"]:hover { scale: 1.06; }
+
+.echo-orbit-board button[data-flash="true"],
+.echo-orbit-board button[aria-disabled="false"]:active {
+  background: var(--planet);
+  color: var(--nim-bg);
+  scale: 1.16;
+  box-shadow: 0 0 16px var(--planet);
+}
+
+.echo-orbit-answer { display: block; }
+
+.dice-heist-table {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-block: 8px;
+  padding: 10px 6px;
+  border: 1px solid var(--nim-border);
+  border-radius: 8px;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--nim-warning) 16%, transparent), transparent 70%),
+    var(--nim-bg-secondary);
+}
+
+.dice-heist-table strong { color: var(--nim-text); font-size: 16px; }
+.dice-heist-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.dice-heist-actions button { flex: auto; }
+
+.dice-heist-vaults {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  width: 100%;
+}
+
+.dice-heist-vaults span {
+  text-align: center;
+  padding: 3px 0;
+  border: 1px solid var(--nim-border);
+  border-radius: 5px;
+  background: var(--nim-bg);
+  font-variant-numeric: tabular-nums;
+}
+
+.dice-heist-vaults span[data-current="true"] {
+  border-color: var(--nim-warning);
+  background: color-mix(in srgb, var(--nim-warning) 20%, var(--nim-bg));
+}
+
+.dice-heist-die {
+  width: clamp(58px, 29cqw, 94px);
+  margin: 8px;
+  color: var(--nim-text);
+  rotate: -8deg;
+}
+
+.dice-heist-die[data-alarm="true"] { color: var(--nim-error); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .dice-heist-die { animation: dice-heist-roll 220ms ease-out; }
+  @keyframes dice-heist-roll {
+    from { transform: translateY(-10px) rotate(-75deg) scale(0.7); }
+  }
+}
