@@ -11,6 +11,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BaseAgentProvider } from '../BaseAgentProvider';
 import { AntigravityACPProvider } from '../AntigravityACPProvider';
 import type { TurnToolCall } from '../antigravityProjectHooks';
+import { AntigravityACPProtocol } from '../../protocols/AntigravityACPProtocol';
+import { AISessionsRepository } from '../../../../storage/repositories/AISessionsRepository';
 
 let workspace: string;
 
@@ -83,4 +85,51 @@ it('runs PostToolUse once per call when its result arrives, under the tool name 
   await provider.record(calls, { id: 'c1', result: 'ok' });
   expect(() => readFileSync(join(workspace, 'post.json'))).toThrow();
   expect([...calls.values()]).toEqual([{ id: 'c1', name: 'mcp__nimbalyst-awm__awm_report', input: { turnId: 't' }, isError: undefined }]);
+});
+
+it('never injects workspaceSkillIndex into user prompts and routes SessionStart hook context out-of-band', async () => {
+  mkdirSync(join(workspace, '.agents', 'skills', 'deliver'), { recursive: true });
+  writeFileSync(
+    join(workspace, '.agents', 'skills', 'deliver', 'SKILL.md'),
+    '---\nname: deliver\ndescription: Delivery runbook.\n---\n# Deliver',
+  );
+  writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({
+    hooks: {
+      SessionStart: [{ hooks: [{ type: 'command', command: 'echo "worktree bootstrap: ready"' }] }],
+    },
+  }));
+  BaseAgentProvider.setTrustChecker(() => ({ trusted: true, mode: 'bypass-all' }) as never);
+  AntigravityACPProvider.configureLoaders({
+    mcpConfigLoader: null,
+    shellEnvironmentLoader: null,
+    enhancedPathLoader: null,
+    executablePathLoader: () => '/test/agy',
+    skillSelectionLoader: async () => ({
+      directories: [join(workspace, '.agents', 'skills', 'deliver')],
+      extraDirectories: [],
+      excludedNames: [],
+      restricted: false,
+      names: ['deliver'],
+    }),
+  });
+  vi.spyOn(AISessionsRepository, 'get').mockResolvedValue(null);
+  const provider = new AntigravityACPProvider();
+  vi.spyOn(provider as unknown as { logAgentMessageBestEffort: () => Promise<void> }, 'logAgentMessageBestEffort')
+    .mockResolvedValue(undefined);
+  const captured: Array<{ content: string; hookContext: string[] }> = [];
+  const pendingHooks = vi.spyOn(AntigravityACPProtocol.prototype, 'setPendingHookContext');
+  vi.spyOn(AntigravityACPProtocol.prototype, 'createSession').mockResolvedValue({
+    id: 'agy-1', platform: 'antigravity-acp', deliveredMcpServerCount: 0,
+  });
+  vi.spyOn(AntigravityACPProtocol.prototype, 'sendMessage').mockImplementation(async function* (_session, msg) {
+    captured.push({ content: msg.content, hookContext: pendingHooks.mock.calls.at(-1)?.[1] ?? [] });
+    yield { type: 'complete', content: '' };
+  });
+
+  const chunks = await Array.fromAsync(provider.sendMessage('/deliver fix', { filePath: 'a.ts', content: 'x' } as never, 'sess-1', [], workspace));
+  expect(chunks.some(c => c.type === 'complete')).toBe(true);
+  expect(captured).toHaveLength(1);
+  expect(captured[0].content).toBe('/deliver fix');
+  expect(captured[0].content).not.toContain('Skills in this workspace');
+  expect(captured[0].hookContext).toEqual(['worktree bootstrap: ready']);
 });

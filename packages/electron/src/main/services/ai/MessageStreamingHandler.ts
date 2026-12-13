@@ -1525,8 +1525,11 @@ export class MessageStreamingHandler {
 
       // Attach @ mentioned files for non-agent providers
       const { enhancedMessage, attachedFiles } = await setup.stage('mentions', () => attachMentionedFiles(message, workspacePath, provider));
+      // Antigravity CLI (`antigravity-acp`) loads workspace, symlinked, `.claude/skills`,
+      // user, and plugin skills natively and expands `/<skill>` itself with SKILL.md paths
+      // intact, so skip prompt-level body expansion for it.
       const skillWorkspace = effectiveWorkspacePath;
-      const messageToSend = usesGeminiSkillWorkflows(session.provider) && skillWorkspace
+      const messageToSend = usesGeminiSkillWorkflows(session.provider) && session.provider !== 'antigravity-acp' && skillWorkspace
         ? await setup.stage('gemini-skill', () => getAgentWorkflowService(skillWorkspace)
           .expandGeminiSkillInvocation(enhancedMessage, session.provider))
         : enhancedMessage;

@@ -72,9 +72,54 @@ export async function writeAntigravityApprovalHook(path: string, inherited?: str
   await writeAntigravityProfileFile(path, JSON.stringify(hooks, null, 2) + '\n');
 }
 
+export interface AntigravityManagedSkillsConfig {
+  /** Skill directories agy's default discovery misses (e.g. symlinked .agents/skills, .claude/skills, or allowlisted user/plugin skills when restricted). */
+  extraDirectories: readonly string[];
+  /** Skill names/folder names to hide via config/skills.json when an allowlist restricts standard discovery. */
+  excludedNames: readonly string[];
+  /** True when an explicit skill allowlist is active for the session. */
+  restricted: boolean;
+}
+
+async function fileExists(target: string): Promise<boolean> {
+  try {
+    return (await stat(target)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Write `<managedHome>/config/skills.json` so agy loads symlinked workspace
+ * skills, `.claude/skills`, and allowlist exclusions natively instead of
+ * injecting skill lists into user prompts.
+ */
+async function writeAntigravitySkillsManifest(
+  nativeConfig: string,
+  managedConfig: string,
+  skills: AntigravityManagedSkillsConfig,
+): Promise<void> {
+  const manifest: Record<string, unknown> = {};
+  const nativeManifest = join(nativeConfig, 'skills.json');
+  if (!skills.restricted && await fileExists(nativeManifest)) {
+    manifest.inherits = [{ path: nativeManifest }];
+  }
+  if (skills.extraDirectories.length > 0) {
+    manifest.entries = skills.extraDirectories.map((path) => ({ path }));
+  }
+  if (skills.restricted && skills.excludedNames.length > 0) {
+    manifest.exclude = [...skills.excludedNames];
+  }
+  await writeAntigravityProfileFile(
+    join(managedConfig, 'skills.json'),
+    JSON.stringify(manifest, null, 2) + '\n',
+  );
+}
+
 /**
  * Keep the official CLI's login, sessions and user configuration in place.
- * The generated hook belongs to the Nimbalyst copy of the configuration.
+ * The generated hook and skills manifest belong to the Nimbalyst copy of the
+ * configuration.
  */
 export async function prepareAntigravityManagedHome(
   nativeHome: string,
@@ -82,17 +127,25 @@ export async function prepareAntigravityManagedHome(
   projectHooks: boolean,
   importAgents: boolean,
   scopedMcp = false,
+  skills?: AntigravityManagedSkillsConfig,
 ): Promise<string | undefined> {
   const nativeConfig = join(nativeHome, 'config');
   const managedConfig = join(managedHome, 'config');
-  await linkProfileEntries(nativeHome, managedHome, ['config']);
+  const manageSkills = Boolean(skills && (skills.restricted || skills.extraDirectories.length > 0));
+  const restrictSkills = skills?.restricted === true;
+  await linkProfileEntries(nativeHome, managedHome, [
+    'config',
+    ...(restrictSkills ? ['skills'] : []),
+  ]);
   await linkProfileEntries(nativeConfig, managedConfig, [
     ...(projectHooks ? ['hooks.json'] : []),
     ...(importAgents ? ['agents'] : []),
     ...(scopedMcp ? ['mcp_config.json', 'plugins'] : []),
+    ...(manageSkills ? ['skills.json'] : []),
+    ...(restrictSkills ? ['skills', 'plugins'] : []),
   ]);
   if (importAgents) await linkProfileEntries(join(nativeConfig, 'agents'), join(managedConfig, 'agents'), []);
-  if (scopedMcp) {
+  if (scopedMcp && !restrictSkills) {
     const nativePlugins = join(nativeConfig, 'plugins');
     const plugins = await readdir(nativePlugins, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
@@ -103,6 +156,9 @@ export async function prepareAntigravityManagedHome(
       if (!(await stat(source).catch(() => undefined))?.isDirectory()) continue;
       await linkProfileEntries(source, join(managedConfig, 'plugins', plugin.name), ['mcp_config.json']);
     }
+  }
+  if (manageSkills && skills) {
+    await writeAntigravitySkillsManifest(nativeConfig, managedConfig, skills);
   }
   if (!projectHooks) return undefined;
   const hook = join(managedConfig, 'hooks.json');

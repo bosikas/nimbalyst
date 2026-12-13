@@ -8,22 +8,53 @@ const nativeTools: Readonly<Record<string, string>> = {
   edit_file: 'Edit',
   find_by_name: 'Glob',
   grep_search: 'Grep',
-  load_skill: 'Skill',
   invoke_subagent: 'Agent',
+  list_dir: 'LS',
+  load_skill: 'Skill',
   read_file: 'Read',
+  replace_file_content: 'Edit',
   run_command: 'Bash',
+  search_web: 'WebSearch',
+  view_file: 'Read',
   write_file: 'Write',
+  write_to_file: 'Write',
 };
+
+const REPLAY_MCP_SERVERS: readonly string[] = [
+  'nimbalyst-sessionarchive',
+  'nimbalyst-workoverview',
+  'nimbalyst-situational',
+  'nimbalyst-trackers',
+  'nimbalyst-prreview',
+  'nimbalyst-backlog',
+  'nimbalyst-runtime',
+  'nimbalyst-host',
+  'nimbalyst-awm',
+  'context-mode',
+  'nimbalyst',
+];
 
 export function normalizeAntigravityToolInput(input: Record<string, unknown>): Record<string, unknown> {
   if (typeof input.ServerName === 'string' && typeof input.ToolName === 'string'
     && input.Arguments && typeof input.Arguments === 'object' && !Array.isArray(input.Arguments)) {
     return input.Arguments as Record<string, unknown>;
   }
-  // The host's project hooks and permission rules use file_path and command.
+  // The host's project hooks and permission rules use file_path, path, pattern, and command.
+  const filePath = typeof input.Path === 'string' ? input.Path
+    : typeof input.TargetFile === 'string' ? input.TargetFile
+    : typeof input.FilePath === 'string' ? input.FilePath
+    : undefined;
+  const searchDir = typeof input.SearchDirectory === 'string' ? input.SearchDirectory
+    : typeof input.SearchPath === 'string' ? input.SearchPath
+    : undefined;
+  const pattern = typeof input.Pattern === 'string' ? input.Pattern
+    : typeof input.Query === 'string' ? input.Query
+    : undefined;
   return {
     ...input,
-    ...(typeof input.Path === 'string' && !input.file_path ? { file_path: input.Path } : {}),
+    ...(filePath && !input.file_path ? { file_path: filePath } : {}),
+    ...(searchDir && !input.path ? { path: searchDir } : {}),
+    ...(pattern && !input.pattern ? { pattern } : {}),
     ...(typeof input.CommandLine === 'string' && !input.command ? { command: input.CommandLine } : {}),
     ...(typeof input.SkillName === 'string' && !input.skill ? { skill: input.SkillName } : {}),
     ...(typeof input.TypeName === 'string' && !input.subagent_type ? { subagent_type: input.TypeName } : {}),
@@ -59,8 +90,8 @@ export function mapAntigravitySessionUpdate(update: Record<string, unknown>, wor
     const rawInput = update.rawInput;
     const nativeTitle = typeof update.title === 'string'
       // Replaying the saved ACP notification has no session MCP configuration.
-      // The built-in host server has a stable name across sessions.
-      ? normalizeAntigravityToolName(update.title, ['nimbalyst'], rawInput, update.name)
+      // Match built-in Nimbalyst and common workspace MCP server prefixes.
+      ? normalizeAntigravityToolName(update.title, REPLAY_MCP_SERVERS, rawInput, update.name)
       : update.title;
     const fallback = kind === 'edit' || kind === 'read' || kind === 'execute' ? toolNames[kind] : nativeTitle;
     const title = nativeTitle !== update.title || Object.values(nativeTools).includes(String(nativeTitle))

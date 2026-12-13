@@ -115,6 +115,47 @@ describe('AgentWorkflowService', () => {
     await expect(service.getAntigravitySkillDirectories([])).resolves.toEqual([]);
   });
 
+  it('discovers symlinked .agents/skills, .claude/skills, and ~/.agents/skills for native Antigravity loading', async () => {
+    const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'external-skills-'));
+    try {
+      const writeSkill = (dir: string, name: string, body: string) => {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} guide\n---\n${body}`);
+      };
+      const realSkill = path.join(workspacePath, '.agents', 'skills', 'native-skill');
+      const externalSkill = path.join(externalDir, 'linked-skill');
+      const symlinkedSkill = path.join(workspacePath, '.agents', 'skills', 'linked-skill');
+      const claudeSkill = path.join(workspacePath, '.claude', 'skills', 'claude-only');
+      const claudeShadow = path.join(workspacePath, '.claude', 'skills', 'native-skill');
+      const globalAgentSkill = path.join(userHomePath, '.agents', 'skills', 'global-agent');
+      writeSkill(realSkill, 'native-skill', 'Native skill body.');
+      writeSkill(externalSkill, 'linked-skill', 'Symlinked skill body.');
+      fs.symlinkSync(externalSkill, symlinkedSkill, 'dir');
+      writeSkill(claudeSkill, 'claude-only', 'Claude folder skill body.');
+      writeSkill(claudeShadow, 'native-skill', 'Shadowed by .agents/skills.');
+      writeSkill(globalAgentSkill, 'global-agent', 'Global ~/.agents skill.');
+
+      const service = new AgentWorkflowService(workspacePath, { userHomePath });
+      const unrestricted = await service.getAntigravitySkillSelection();
+      expect(unrestricted.restricted).toBe(false);
+      expect(unrestricted.excludedNames).toEqual([]);
+      expect(unrestricted.names.sort()).toEqual(['claude-only', 'global-agent', 'linked-skill', 'native-skill']);
+      expect(unrestricted.directories).toEqual([realSkill, symlinkedSkill, claudeSkill, globalAgentSkill].sort());
+      // Native non-symlinked .agents/skills and ~/.agents/skills are auto-discovered by agy;
+      // symlinked .agents/skills and .claude/skills need explicit manifest entries.
+      expect(unrestricted.extraDirectories).toEqual([symlinkedSkill, claudeSkill].sort());
+
+      const restricted = await service.getAntigravitySkillSelection(['linked-skill', 'global-agent']);
+      expect(restricted.restricted).toBe(true);
+      expect(restricted.names.sort()).toEqual(['global-agent', 'linked-skill']);
+      expect(restricted.directories).toEqual([symlinkedSkill, globalAgentSkill].sort());
+      expect(restricted.extraDirectories).toEqual([symlinkedSkill, globalAgentSkill].sort());
+      expect(restricted.excludedNames).toEqual(['claude-only', 'native-skill']);
+    } finally {
+      fs.rmSync(externalDir, { recursive: true, force: true });
+    }
+  });
+
   it('loads extension agentWorkflows into the picker and exports them for Claude and Codex', async () => {
     const extensionPath = path.join(extensionsDir, 'repair-tools');
     const workflowsPath = path.join(extensionPath, 'agent-workflows');

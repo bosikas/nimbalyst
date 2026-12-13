@@ -44,6 +44,7 @@ describe('providerFileTracking', () => {
     expect(isProviderEditTool('openai-codex-acp', 'ApplyPatch')).toBe(true);
     expect(isProviderEditTool('opencode', 'ApplyPatch')).toBe(false);
     expect(isProviderEditTool('antigravity-acp', 'Edit')).toBe(true);
+    expect(isProviderEditTool('antigravity-acp', 'Write')).toBe(true);
     expect(isProviderEditTool('antigravity-acp', 'Read')).toBe(false);
   });
 

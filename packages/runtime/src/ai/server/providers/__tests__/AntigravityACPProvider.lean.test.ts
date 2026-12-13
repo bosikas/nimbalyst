@@ -4,7 +4,7 @@ import { AISessionsRepository } from '../../../../storage/repositories/AISession
 import * as mcpServerConfig from '../../services/mcpServerConfig';
 import { instructionTemplate } from '../../../instructionTemplates';
 import type { DocumentContext } from '../../types';
-import { AntigravityACPProvider } from '../AntigravityACPProvider';
+import { AntigravityACPProvider, isAntigravityLazyMcpVersion } from '../AntigravityACPProvider';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -27,10 +27,15 @@ it('builds a lean Antigravity CLI prompt: worker guidance, startup skills, no su
   expect(lean).not.toContain('update_session_meta');
   expect(lean).not.toContain('AskUserQuestion');
 
+  expect(lean).not.toContain('functions.exec');
+  expect(lean).not.toContain('functions.wait');
+
   metadata = { generateSummary: false };
   const noSummary = await new TestProvider().guidance(context, 'no-summary');
   expect(noSummary).toContain('update_session_meta');
-  expect(noSummary).not.toContain(instructionTemplate('session-metadata.work-summary'));
+  expect(noSummary).toContain("Antigravity's native skill catalog");
+  expect(noSummary).not.toContain('functions.exec');
+  expect(noSummary).not.toContain(instructionTemplate('codex.session-summary'));
 });
 
 it('trims deferred-only MCP servers and enables lean host/core flags for Antigravity CLI', () => {
@@ -57,4 +62,12 @@ it('trims deferred-only MCP servers and enables lean host/core flags for Antigra
   expect(Object.keys(allowlisted)).toContain('nimbalyst-trackers');
   expect(Object.keys(allowlisted)).toContain('nimbalyst-situational');
   expect(Object.keys(allowlisted)).toContain('nimbalyst-sessionarchive');
+});
+
+it('detects lazy MCP support on agy >= 1.5.26 and skips eager-era server trimming', () => {
+  expect(isAntigravityLazyMcpVersion('1.5.25')).toBe(false);
+  expect(isAntigravityLazyMcpVersion('1.5.26')).toBe(true);
+  expect(isAntigravityLazyMcpVersion('1.5.30')).toBe(true);
+  expect(isAntigravityLazyMcpVersion('2.0.0')).toBe(true);
+  expect(isAntigravityLazyMcpVersion(undefined)).toBe(false);
 });

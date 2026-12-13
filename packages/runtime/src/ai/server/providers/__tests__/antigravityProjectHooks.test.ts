@@ -138,6 +138,7 @@ describe('workspace skill index (Gemini and Antigravity CLI)', () => {
         ['.agents/skills', 'deliver', '---\nname: deliver\ndescription: "The delivery procedure."\n---\n# Deliver'],
         ['.claude/skills', 'deliver', '---\nname: deliver\ndescription: duplicate\n---\n'],
         ['.claude/skills', 'pr-review', '---\ndescription: Review a PR.\n---\n'],
+        ['.agents/skills', 'gh-stack', '---\nname: gh-stack\ndescription: |\n  Manage stacked PRs.\n  Keep branches clean.\n---\n'],
       ]) {
         mkdirSync(join(ws, folder, name), { recursive: true });
         writeFileSync(join(ws, folder, name, 'SKILL.md'), body);
@@ -145,6 +146,7 @@ describe('workspace skill index (Gemini and Antigravity CLI)', () => {
       const index = await workspaceSkillIndex(ws);
       expect(index).toContain('- deliver: The delivery procedure. (.agents/skills/deliver/SKILL.md)');
       expect(index).toContain('- pr-review: Review a PR. (.claude/skills/pr-review/SKILL.md)');
+      expect(index).toContain('- gh-stack: Manage stacked PRs. Keep branches clean. (.agents/skills/gh-stack/SKILL.md)');
       expect(index).not.toContain('duplicate');
       expect(await workspaceSkillIndex(join(ws, 'none'))).toBeNull();
     } finally {

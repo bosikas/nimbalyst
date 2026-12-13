@@ -11,6 +11,7 @@ import {
   ANTIGRAVITY_HOOK_SOCKET_ENV, AntigravityHookBridge,
   type AntigravityHookVerdict, type AntigravityNativeToolCall,
 } from './headless/antigravityHookBridge';
+import { recordAntigravityPreparedContext } from '../providers/antigravityContextInspection';
 
 /** A native tool call in host terms, for the project PreToolUse hooks. */
 export interface AntigravityPreToolUseRequest {
@@ -40,10 +41,27 @@ const ANTIGRAVITY_KEY_MESSAGE =
 const MODEL_PREFIX = `${ANTIGRAVITY_PROVIDER}:`;
 export const ANTIGRAVITY_DEFAULT_MODEL = `${MODEL_PREFIX}default`;
 const ISOLATED_AGENT = 'nimbalyst-no-default-instructions';
-// ACP advertises every invocable item through the same command notification.
-// These two entries are documented as built-in skills in Antigravity.
+// ACP advertises both built-in slash commands and active skills through
+// `available_commands_update`. Built-in commands are a fixed CLI set; every
+// other entry (workspace, user, plugin, and built-in skills) is a skill.
+export const ANTIGRAVITY_BUILTIN_COMMANDS = new Set([
+  'boost',
+  'browser',
+  'btw',
+  'compact',
+  'goal',
+  'grill-me',
+  'learn',
+  'plan',
+  'run-workflow',
+  'schedule',
+  'swarm',
+  'teamwork',
+]);
 const BUILTIN_SKILLS = new Set(['agy-customizations', 'antigravity-guide']);
-const isNativeSkill = (name: string) => BUILTIN_SKILLS.has(name) || name.includes(':');
+const isNativeSkill = (name: string) =>
+  BUILTIN_SKILLS.has(name) || name.includes(':') || !ANTIGRAVITY_BUILTIN_COMMANDS.has(name);
+const isCompactionText = (content: string) => /^\/compact(?:\s|$)/.test(content.trim());
 // agy 1.5.26 still loads the workspace's AGENTS.md and GEMINI.md under
 // `inheritCustomizations: false`; an explicit empty `rules:` list stops that.
 function isolatedProfile(name: string, skills: readonly string[], hookPath?: string): string {
@@ -122,6 +140,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
   private launchedMcpWorker?: boolean;
   private isolatedProfile?: { directory: string; agent: string; content: string };
   private commands: Array<{ name: string; description: string }> = [];
+  private readonly pendingHookContext = new Map<string, string[]>();
   private readonly hookBridge?: AntigravityHookBridge;
 
   constructor(deps?: AntigravityACPProtocolDeps) {
@@ -163,7 +182,8 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
           this.commands = update.availableCommands.map(({ name, description }) => ({ name, description }));
         }
       },
-      isCompactionPrompt: (message) => message.content.trim() === '/compact',
+      isCompactionPrompt: (message) => isCompactionText(message.content),
+      onPromptPrepared: recordAntigravityPreparedContext,
       mapUpdate: mapAntigravitySessionUpdate,
       normalizeToolInput: normalizeAntigravityToolInput,
       normalizeToolName: normalizeAntigravityToolName,
@@ -266,27 +286,77 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
     this.isolatedProfile = { directory, agent: '', content: '' };
   }
 
-  override createSession(options: SessionOptions) {
-    this.configureLaunch(options);
+  setPendingHookContext(sessionId: string, context: string[]): void {
+    if (context.length > 0) this.pendingHookContext.set(sessionId, context);
+    else this.pendingHookContext.delete(sessionId);
+  }
+
+  clearPendingHookContext(sessionId: string): void {
+    this.pendingHookContext.delete(sessionId);
+  }
+
+  private supportsNativeSystemPrompt(): boolean {
+    const meta = this.agentCapabilities?._meta as { antigravity?: { systemPrompt?: { append?: unknown } } } | undefined;
+    return meta?.antigravity?.systemPrompt?.append === true;
+  }
+
+  private supportsSingleProcessHttpMcp(): boolean {
+    const mcp = this.agentCapabilities?.mcpCapabilities as { http?: unknown } | undefined;
+    const snakeMcp = this.agentCapabilities?.mcp_capabilities as { http?: unknown } | undefined;
+    return mcp?.http === true || snakeMcp?.http === true;
+  }
+
+  protected override supportsMultimodalAttachmentResources(): boolean {
+    const promptCaps = this.agentCapabilities?.promptCapabilities as { audio?: unknown; embeddedContext?: unknown } | undefined;
+    return promptCaps?.audio === true && promptCaps?.embeddedContext !== false;
+  }
+
+  protected override deliversNativeSystemPrompt(options: SessionOptions): boolean {
+    return this.supportsNativeSystemPrompt() && Boolean(options.systemPrompt);
+  }
+
+  protected override sessionRequestMeta(options: SessionOptions): Record<string, unknown> | undefined {
+    if (!this.deliversNativeSystemPrompt(options)) return undefined;
+    return { antigravity: { systemPrompt: { append: options.systemPrompt } } };
+  }
+
+  protected override systemPromptResource(options: SessionOptions, sessionId?: string): string | undefined {
+    return this.hasDeliveredNativeSystemPrompt(sessionId) ? undefined : options.systemPrompt;
+  }
+
+  protected override promptContextResources(message: ProtocolMessage): Array<{ uri: string; text: string }> {
+    if (!message.sessionId || isCompactionText(message.content)) return [];
+    const context = this.pendingHookContext.get(message.sessionId);
+    this.pendingHookContext.delete(message.sessionId);
+    if (!context?.length) return [];
+    return [{ uri: 'nimbalyst://hook-context', text: context.join('\n\n') }];
+  }
+
+  override async createSession(options: SessionOptions) {
+    await this.configureLaunch(options);
     return super.createSession(options);
   }
 
-  override resumeSession(sessionId: string, options: SessionOptions) {
-    this.configureLaunch(options);
+  override async resumeSession(sessionId: string, options: SessionOptions) {
+    await this.configureLaunch(options);
     return super.resumeSession(sessionId, options);
   }
 
-  override forkSession(sessionId: string, options: SessionOptions) {
-    this.configureLaunch(options);
+  override async forkSession(sessionId: string, options: SessionOptions) {
+    await this.configureLaunch(options);
     return super.forkSession(sessionId, options);
   }
 
-  protected override buildPromptBlocks(message: ProtocolMessage, systemPrompt?: string) {
-    // agy handles /compact as a native command and expects it as plain text.
-    if (message.content.trim() === '/compact') {
-      return super.buildPromptBlocks({ content: '/compact' });
+  protected override buildPromptBlocks(
+    message: ProtocolMessage,
+    systemPrompt?: string,
+    contextResources: ReadonlyArray<{ uri: string; text: string }> = [],
+  ) {
+    // agy handles /compact (with optional continuation instructions) as a native command.
+    if (isCompactionText(message.content)) {
+      return super.buildPromptBlocks({ content: message.content.trim() });
     }
-    return super.buildPromptBlocks(message, systemPrompt);
+    return super.buildPromptBlocks(message, systemPrompt, contextResources);
   }
 
   async steerTurn(sessionId: string, message: ProtocolMessage): Promise<'accepted' | 'unavailable'> {
@@ -299,10 +369,14 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
     return response.stopReason === 'end_turn' ? 'accepted' : 'unavailable';
   }
 
-  private configureLaunch(options: SessionOptions): void {
-    // Google requires the isolated worker for client-provided HTTP MCP servers.
-    const needsWorker = Object.values(options.mcpServers ?? {}).some((server) => 'url' in server && server.type !== 'sse');
-    if (!needsWorker || this.useMcpWorker) return;
+  private async configureLaunch(options: SessionOptions): Promise<void> {
+    const needsHttpMcp = Object.values(options.mcpServers ?? {}).some((server) => 'url' in server && server.type !== 'sse');
+    if (!needsHttpMcp || this.useMcpWorker) return;
+    // agy 1.5.26+ supports HTTP MCP in single-process mode (`mcpCapabilities.http: true`),
+    // avoiding a duplicate front+worker process per session. Older binaries still need
+    // `--process-per-session`.
+    await this.getConnection(await this.resolveWorkspaceCwd(options.workspacePath));
+    if (this.supportsSingleProcessHttpMcp()) return;
     this.useMcpWorker = true;
     if (this.launchedMcpWorker === false) this.destroy();
   }
@@ -327,6 +401,7 @@ export class AntigravityACPProtocol extends AcpStdioAgentProtocol {
     this.hookBridge?.close();
     this.launchedMcpWorker = undefined;
     this.commands = [];
+    this.pendingHookContext.clear();
   }
 
   setApiKey(apiKey: string | undefined): void {

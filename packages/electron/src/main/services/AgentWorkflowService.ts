@@ -21,7 +21,11 @@ import { usesCodexStyleAgentWorkflows, usesGeminiSkillWorkflows } from '../../sh
 import { createTtlCache } from '../utils/asyncCache';
 import { logger } from '../utils/logger';
 import { resolveClaudeConfigDir } from '@nimbalyst/runtime/ai/server/providers/claudeCode/claudeConfigDir';
-import { AntigravityACPProvider, type AntigravityPluginRoot } from '@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider';
+import {
+  AntigravityACPProvider,
+  type AntigravityPluginRoot,
+  type AntigravitySkillSelection,
+} from '@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider';
 
 export type AgentWorkflowKind = 'command' | 'skill';
 export type AgentWorkflowInvocation = 'explicit' | 'implicit' | 'both';
@@ -209,8 +213,8 @@ async function readWorkspaceAntigravityPlugins(folders: string[]): Promise<Antig
   for (const folder of folders) {
     const root = path.join(folder, '.agents', 'plugins');
     for (const entry of await readDirectory(root)) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       const directory = path.join(root, entry.name);
+      if (!isDirectoryEntry(entry, directory) || entry.name.startsWith('.')) continue;
       const nested = path.join(directory, '.antigravity-plugin', 'plugin.json');
       const file = fs.existsSync(nested) ? nested : path.join(directory, 'plugin.json');
       try {
@@ -583,7 +587,12 @@ export class AgentWorkflowService {
   // buildSnapshot() resolves each race into their own full filesystem scan.
   // See nimbalyst-local/investigations/startup-contention.md.
   private snapshotCache = createTtlCache<'snapshot', RegistrySnapshot>(DEFAULT_CACHE_TTL_MS);
-  private readonly geminiSkillsCache = createTtlCache<string, AgentWorkflowEntry[]>(DEFAULT_CACHE_TTL_MS);
+  private readonly geminiSkillsCache = createTtlCache<string, Array<{
+    entry: AgentWorkflowEntry;
+    directory: string;
+    directoryName: string;
+    autoDiscovered: boolean;
+  }>>(DEFAULT_CACHE_TTL_MS);
   private codexExportSyncPromise: Promise<void> | null = null;
   private claudePluginSyncPromise: Promise<string[]> | null = null;
 
@@ -613,7 +622,8 @@ export class AgentWorkflowService {
     const provider = options.provider ?? 'claude-code';
     let localEntries: AgentWorkflowEntry[];
     if (usesGeminiSkillWorkflows(provider)) {
-      localEntries = (await this.geminiSkillsCache.get(provider, () => this.listGeminiSkills(provider)))
+      localEntries = (await this.geminiSkillsCache.get(provider, () => this.listGeminiSkillRecords(provider)))
+        .map(({ entry }) => entry)
         .filter(entry => entry.userInvocable !== false);
     } else {
       const snapshot = await this.getSnapshot();
@@ -662,13 +672,19 @@ export class AgentWorkflowService {
     });
   }
 
-  private async listGeminiSkills(provider: string): Promise<AgentWorkflowEntry[]> {
+  private async listGeminiSkillRecords(provider: string): Promise<Array<{
+    entry: AgentWorkflowEntry;
+    directory: string;
+    directoryName: string;
+    autoDiscovered: boolean;
+  }>> {
     const geminiHome = path.join(this.userHomePath, '.gemini');
     const usesCli = provider === 'antigravity-acp';
     const cliRoots = usesCli
       ? [path.join(geminiHome, 'antigravity-cli', 'skills'), path.join(geminiHome, 'skills')]
       : [];
-    const sharedRoot = { root: path.join(geminiHome, 'config', 'skills'), source: 'user' as const };
+    const sharedRoot = { root: path.join(geminiHome, 'config', 'skills'), source: 'user' as const, nativeRoot: true };
+    const globalAgentsRoot = { root: path.join(this.userHomePath, '.agents', 'skills'), source: 'user' as const, nativeRoot: true };
 
     // Walk toward the containing repository root. Outside Git, scan the
     // selected workspace only.
@@ -679,44 +695,95 @@ export class AgentWorkflowService {
       workspaceFolders.push(folder);
     }
     const projectFolders = fs.existsSync(path.join(folder, '.git')) ? workspaceFolders : workspaceFolders.slice(0, 1);
-    const projectRoots = projectFolders.map(folder => ({ root: path.join(folder, '.agents', 'skills'), source: 'project' as const }));
-    const roots: Array<{ root: string; source: Exclude<SlashCommand['source'], 'builtin'>; namespace?: string }> = usesCli
-      ? [...cliRoots.map(root => ({ root, source: 'user' as const })), ...projectRoots, sharedRoot]
+    const projectRoots = projectFolders.map(folder => ({ root: path.join(folder, '.agents', 'skills'), source: 'project' as const, nativeRoot: true }));
+    const claudeProjectRoots = usesCli
+      ? projectFolders.map(folder => ({ root: path.join(folder, '.claude', 'skills'), source: 'project' as const, nativeRoot: false }))
+      : [];
+    const roots: Array<{ root: string; source: Exclude<SlashCommand['source'], 'builtin'>; nativeRoot: boolean; namespace?: string }> = usesCli
+      ? [
+          ...cliRoots.map(root => ({ root, source: 'user' as const, nativeRoot: true })),
+          ...projectRoots,
+          ...claudeProjectRoots,
+          sharedRoot,
+          globalAgentsRoot,
+        ]
       : [sharedRoot, ...projectRoots];
     if (usesCli) {
       const [workspacePlugins, installedPlugins] = await Promise.all([
         readWorkspaceAntigravityPlugins(projectFolders), this.antigravityPluginsLoader(),
       ]);
       for (const plugin of [...workspacePlugins, ...installedPlugins]) {
-        roots.push({ root: path.join(plugin.path, 'skills'), source: 'plugin', namespace: plugin.name });
+        roots.push({ root: path.join(plugin.path, 'skills'), source: 'plugin', nativeRoot: true, namespace: plugin.name });
       }
     }
 
-    const skills = new Map<string, AgentWorkflowEntry>();
-    for (const { root, source, namespace } of roots) {
-      for (const entry of await readDirectory(root)) {
-        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-        const file = path.join(root, entry.name, 'SKILL.md');
-        const stat = await fsp.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    const skills = new Map<string, {
+      entry: AgentWorkflowEntry;
+      directory: string;
+      directoryName: string;
+      autoDiscovered: boolean;
+    }>();
+    for (const { root, source, nativeRoot, namespace } of roots) {
+      for (const dirEntry of await readDirectory(root)) {
+        const directory = path.join(root, dirEntry.name);
+        if (!isDirectoryEntry(dirEntry, directory) || dirEntry.name.startsWith('.')) continue;
+        const file = path.join(directory, 'SKILL.md');
+        // Follow symlinks so symlinked skill directories and SKILL.md files load.
+        const stat = await fsp.stat(file).catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
           throw error;
         });
-        if (!stat?.isFile() || stat.size > 24_000) continue;
+        if (!stat?.isFile() || stat.size > 46_080) continue;
         const skill = parseSkillFile(file, source);
         if (!skill?.content) continue;
         if (namespace) skill.name = `${namespace}:${skill.name}`;
         if (!validateCommand(skill) || skills.has(skill.name)) continue;
-        skills.set(skill.name, { ...skill, id: `gemini-skill:${file}`, sourceType: 'gemini-skill' });
+        // agy's directory scanner skips symlinked skill folders and does not
+        // scan `.claude/skills`, so mark those for explicit manifest injection.
+        const autoDiscovered = nativeRoot && !dirEntry.isSymbolicLink();
+        skills.set(skill.name, {
+          entry: { ...skill, id: `gemini-skill:${file}`, sourceType: 'gemini-skill' },
+          directory,
+          directoryName: dirEntry.name,
+          autoDiscovered,
+        });
       }
     }
     return [...skills.values()];
   }
 
-  async getAntigravitySkillDirectories(allowlist?: readonly string[]): Promise<string[]> {
+  async getAntigravitySkillSelection(allowlist?: readonly string[]): Promise<AntigravitySkillSelection> {
     const provider = 'antigravity-acp';
-    const entries = await this.geminiSkillsCache.get(provider, () => this.listGeminiSkills(provider));
-    return [...new Set(entries.flatMap(({ name, filePath }) =>
-      filePath && (!allowlist || allowlist.includes(name)) ? [path.dirname(filePath)] : []))].sort();
+    const records = await this.geminiSkillsCache.get(provider, () => this.listGeminiSkillRecords(provider));
+    const restricted = allowlist !== undefined;
+    const allowSet = restricted ? new Set(allowlist) : undefined;
+    const allowed = allowSet ? records.filter(({ entry }) => allowSet.has(entry.name)) : records;
+    const directories = [...new Set(allowed.map(({ directory }) => directory))].sort();
+    const names = allowed.map(({ entry }) => entry.name);
+    if (!restricted) {
+      const extraDirectories = [...new Set(
+        allowed.filter(({ autoDiscovered }) => !autoDiscovered).map(({ directory }) => directory),
+      )].sort();
+      return { directories, extraDirectories, excludedNames: [], restricted: false, names };
+    }
+    const excludedNames = [...new Set(
+      records
+        .filter(({ entry }) => !allowSet!.has(entry.name))
+        .flatMap(({ entry, directoryName }) => [entry.name, directoryName]),
+    )].sort();
+    // Under a restricted allowlist, managed home omits user `config/skills`,
+    // `~/.gemini/skills`, and `config/plugins`, so allowlisted user/plugin
+    // skills must be listed explicitly alongside symlinks and `.claude/skills`.
+    const extraDirectories = [...new Set(
+      allowed
+        .filter(({ entry, autoDiscovered }) => !autoDiscovered || entry.source === 'user' || entry.source === 'plugin')
+        .map(({ directory }) => directory),
+    )].sort();
+    return { directories, extraDirectories, excludedNames, restricted: true, names };
+  }
+
+  async getAntigravitySkillDirectories(allowlist?: readonly string[]): Promise<string[]> {
+    return (await this.getAntigravitySkillSelection(allowlist)).directories;
   }
 
   async expandGeminiSkillInvocation(message: string, provider: string): Promise<string> {

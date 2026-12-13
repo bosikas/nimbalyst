@@ -184,6 +184,7 @@ interface GrokSessionState {
   deliveredMcpServerCount: number;
   models: SessionModelState | null;
   config: SessionConfigOption[];
+  nativeSystemPrompt?: string;
 }
 
 interface ActiveTurnState {
@@ -255,6 +256,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
   private launchWorkspace?: string;
   private initializationPromise: Promise<void> | null = null;
   private initializeMeta: Record<string, unknown> | null = null;
+  protected agentCapabilities: Record<string, unknown> | null = null;
+  protected agentInfo: { name?: string; version?: string } | null = null;
   private processExitError: Error | null = null;
   private destroying = false;
   private readonly sessionStates = new Map<string, GrokSessionState>();
@@ -289,11 +292,13 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     const cwd = await resolveGrokCwd(options.workspacePath);
     const connection = await this.getConnection(cwd);
     const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
+    const meta = this.sessionRequestMeta(options);
     let result;
     try {
       result = await connection.newSession({
         cwd,
         mcpServers,
+        ...(meta ? { _meta: meta } : {}),
       });
     } catch (error) {
       throw new Error(`Failed to create ${this.agent.displayName} ACP session: ${this.formatError(error)}`);
@@ -303,6 +308,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
       deliveredMcpServerCount: mcpServers.length,
       models: result.models ?? null,
       config: result.configOptions ?? [],
+      ...(this.deliversNativeSystemPrompt(options) ? { nativeSystemPrompt: options.systemPrompt } : {}),
     };
     this.sessionStates.set(result.sessionId, state);
     const appliedModel = await this.configureSession(connection, result.sessionId, options, state);
@@ -311,14 +317,25 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
 
   async resumeSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
     const cwd = await resolveGrokCwd(options.workspacePath);
-    const connection = await this.getConnection(cwd);
+    let connection = await this.getConnection(cwd);
 
     let state = this.sessionStates.get(sessionId);
+    if (
+      state?.nativeSystemPrompt !== undefined
+      && options.systemPrompt !== undefined
+      && state.nativeSystemPrompt !== options.systemPrompt
+    ) {
+      // Native session-level system prompt changed: reconnect so session/resume delivers it.
+      this.destroy();
+      connection = await this.getConnection(cwd);
+      state = undefined;
+    }
     if (!state) {
       const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
+      const meta = this.sessionRequestMeta(options);
       let result;
       try {
-        const request = { sessionId, cwd, mcpServers };
+        const request = { sessionId, cwd, mcpServers, ...(meta ? { _meta: meta } : {}) };
         result = this.agent.resumeWithoutReplay
           ? await connection.resumeSession(request)
           : await connection.loadSession(request);
@@ -333,6 +350,7 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
         deliveredMcpServerCount: mcpServers.length,
         models: result?.models ?? null,
         config: result?.configOptions ?? [],
+        ...(this.deliversNativeSystemPrompt(options) ? { nativeSystemPrompt: options.systemPrompt } : {}),
       };
       this.sessionStates.set(sessionId, state);
     }
@@ -399,11 +417,13 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     const cwd = await resolveGrokCwd(options.workspacePath);
     const connection = await this.getConnection(cwd);
     const mcpServers = convertGrokMcpServers(options.mcpServers, this.agent.supportsSseMcp, cwd);
-    const result = await connection.unstable_forkSession({ sessionId, cwd, mcpServers });
+    const meta = this.sessionRequestMeta(options);
+    const result = await connection.unstable_forkSession({ sessionId, cwd, mcpServers, ...(meta ? { _meta: meta } : {}) });
     const state: GrokSessionState = {
       deliveredMcpServerCount: mcpServers.length,
       models: result.models ?? null,
       config: result.configOptions ?? [],
+      ...(this.deliversNativeSystemPrompt(options) ? { nativeSystemPrompt: options.systemPrompt } : {}),
     };
     this.sessionStates.set(result.sessionId, state);
     const appliedModel = await this.configureSession(connection, result.sessionId, options, state);
@@ -452,10 +472,18 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     const promptTask = (async () => {
       try {
         const systemPrompt = raw.options.systemPrompt;
-        const systemResource = this.systemPromptResource(raw.options);
-        const prompt = await this.buildPromptBlocks(message, systemResource);
+        const systemResource = this.systemPromptResource(raw.options, session.id);
+        const contextResources = this.promptContextResources(message);
+        const prompt = await this.buildPromptBlocks(message, systemResource, contextResources);
         if (signal.aborted) return;
-        this.agent.onPromptPrepared?.(session, message, systemPrompt, prompt.length - (systemResource ? 2 : 1), !!systemPrompt && !systemResource);
+        const nonAttachmentCount = (systemResource ? 1 : 0) + contextResources.length + 1;
+        this.agent.onPromptPrepared?.(
+          session,
+          message,
+          systemPrompt,
+          Math.max(0, prompt.length - nonAttachmentCount),
+          !!systemPrompt && !systemResource,
+        );
         const response = await connection.prompt({ sessionId: session.id, prompt });
 
         queue.push({
@@ -531,6 +559,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     this.childProcess = null;
     this.connection = null;
     this.initializationPromise = null;
+    this.agentCapabilities = null;
+    this.agentInfo = null;
     this.destroying = false;
   }
 
@@ -552,6 +582,10 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
         initializeMeta: this.initializeMeta,
       } satisfies GrokSessionRaw,
     };
+  }
+
+  protected resolveWorkspaceCwd(workspacePath: string): Promise<string> {
+    return resolveGrokCwd(workspacePath);
   }
 
   protected async getConnection(workspacePath?: string): Promise<ACPClientConnection> {
@@ -614,6 +648,8 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
       this.childProcess = null;
       this.connection = null;
       this.initializationPromise = null;
+      this.agentCapabilities = null;
+      this.agentInfo = null;
       // The agent held every session in memory. A replacement process knows
       // none of them, so the next turn must load and re-deliver rather than
       // trusting this process's delivery record.
@@ -660,6 +696,10 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
         clientCapabilities: this.onFormElicitation ? { elicitation: { form: {} } } : {},
       });
       this.initializeMeta = response._meta ?? null;
+      this.agentCapabilities = (response.agentCapabilities as Record<string, unknown> | undefined) ?? null;
+      this.agentInfo = response.agentInfo
+        ? { name: response.agentInfo.name, version: response.agentInfo.version }
+        : null;
       if (authentication?.methodId) {
         if (!response.authMethods?.some(({ id }) => id === authentication.methodId)) {
           throw new Error(`The CLI did not offer the "${authentication.methodId}" authentication method. Update the CLI or use its account sign-in.`);
@@ -909,11 +949,35 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
     return this.connection.extMethod(method, { ...params, sessionId: turn.sessionId });
   }
 
-  protected systemPromptResource(options: SessionOptions): string | undefined {
+  protected sessionRequestMeta(_options: SessionOptions): Record<string, unknown> | undefined {
+    return undefined;
+  }
+
+  protected deliversNativeSystemPrompt(_options: SessionOptions): boolean {
+    return false;
+  }
+
+  protected hasDeliveredNativeSystemPrompt(sessionId?: string): boolean {
+    return sessionId !== undefined && this.sessionStates.get(sessionId)?.nativeSystemPrompt !== undefined;
+  }
+
+  protected supportsMultimodalAttachmentResources(): boolean {
+    return false;
+  }
+
+  protected promptContextResources(_message: ProtocolMessage): Array<{ uri: string; text: string }> {
+    return [];
+  }
+
+  protected systemPromptResource(options: SessionOptions, _sessionId?: string): string | undefined {
     return options.systemPrompt;
   }
 
-  protected async buildPromptBlocks(message: ProtocolMessage, systemPrompt?: string): Promise<ContentBlock[]> {
+  protected async buildPromptBlocks(
+    message: ProtocolMessage,
+    systemPrompt?: string,
+    contextResources: ReadonlyArray<{ uri: string; text: string }> = [],
+  ): Promise<ContentBlock[]> {
     const prompt: ContentBlock[] = [];
     if (systemPrompt) {
       prompt.push({
@@ -925,8 +989,22 @@ export class AcpStdioAgentProtocol implements AgentProtocol {
         },
       });
     }
+    for (const resource of contextResources) {
+      prompt.push({
+        type: 'resource',
+        resource: {
+          uri: resource.uri,
+          text: resource.text,
+          mimeType: 'text/plain',
+        },
+      });
+    }
     prompt.push({ type: 'text', text: message.content });
-    if (this.agent.supportsAttachments) prompt.push(...await buildAcpAttachmentBlocks(message.attachments));
+    if (this.agent.supportsAttachments) {
+      prompt.push(...await buildAcpAttachmentBlocks(message.attachments, {
+        supportsMultimodalResources: this.supportsMultimodalAttachmentResources(),
+      }));
+    }
     return prompt;
   }
 

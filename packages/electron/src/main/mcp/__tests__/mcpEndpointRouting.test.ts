@@ -136,7 +136,7 @@ describe('mcpEndpointRouting', () => {
       { name: 'capture_editor_screenshot', description: 'shot', inputSchema: {} },
     ];
 
-    it('marks the always-load subset of core tools with anthropic/alwaysLoad', () => {
+    it('marks the always-load subset of core tools with anthropic/alwaysLoad and antigravity/alwaysLoad', () => {
       const result = applyCoreAlwaysLoadMeta(coreTools, MCP_CORE);
       const metaByName = new Map(result.map((t) => [t.name, (t as { _meta?: Record<string, unknown> })._meta]));
 
@@ -146,7 +146,10 @@ describe('mcpEndpointRouting', () => {
         'update_session_meta',
         'display_to_user',
       ]) {
-        expect(metaByName.get(eager)).toEqual({ 'anthropic/alwaysLoad': true });
+        expect(metaByName.get(eager)).toEqual({
+          'anthropic/alwaysLoad': true,
+          'antigravity/alwaysLoad': true,
+        });
       }
 
       for (const deferred of [

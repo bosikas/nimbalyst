@@ -9,7 +9,7 @@ import {
 import type { DocumentContext } from '../types';
 
 export interface CompactAgentSystemPromptOptions extends GuidanceRenderOptions {
-  provider?: 'openai-codex' | 'openai-codex-acp' | 'mistral-vibe';
+  provider?: 'openai-codex' | 'openai-codex-acp' | 'mistral-vibe' | 'antigravity-acp';
   documentContext?: DocumentContext;
   sessionDirective?: string;
   hasOutOfBandNaming: boolean;
@@ -23,16 +23,17 @@ export function buildCompactAgentSystemPrompt(options: CompactAgentSystemPromptO
   const guidance = createGuidanceRenderer(options);
   const { documentContext, sessionDirective, startupSkills } = options;
   const isVibe = options.provider === 'mistral-vibe';
+  const isAntigravity = options.provider === 'antigravity-acp';
   const sections = [
     guidance('identity', instructionTemplate('codex.identity')),
     guidance('interactive-input', instructionTemplate('codex.interactive-input', [
-      instructionTemplate(isVibe ? 'vibe.interactive-input-continuation' : 'codex.interactive-input-continuation'),
+      instructionTemplate(isVibe || isAntigravity ? 'vibe.interactive-input-continuation' : 'codex.interactive-input-continuation'),
     ])),
     guidance('visual-communication', instructionTemplate('codex.visual-communication')),
     guidance('file-references', instructionTemplate('agent-addendum.file-references')),
     guidance('context-discovery', instructionTemplate('compact.context-discovery', [
       instructionTemplate('agent-addendum.context-discovery', ['Available delegation', 'delegation']),
-      instructionTemplate(isVibe ? 'vibe.context-discovery' : 'codex.context-discovery'),
+      instructionTemplate(isVibe ? 'vibe.context-discovery' : isAntigravity ? 'antigravity.context-discovery' : 'codex.context-discovery'),
     ])),
     guidance('git-commits', instructionTemplate('codex.git-commits')),
   ];
@@ -42,6 +43,8 @@ export function buildCompactAgentSystemPrompt(options: CompactAgentSystemPromptO
   if (startupSkills) {
     if (isVibe) {
       if (startupSkills.length) sections.push(`Review skills: ${startupSkills.join(', ')}. Use skill.read to load them.`);
+    } else if (isAntigravity) {
+      if (startupSkills.length) sections.push(`Load and follow these review skills: ${startupSkills.join(', ')}.`);
     } else {
       const skills = startupSkills.length ? 'Review skills: ' + startupSkills.join(', ') + '. ' : '';
       sections.push(skills + 'Use search_codex_skills on nimbalyst-host to find other skills when needed.');

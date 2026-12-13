@@ -121,6 +121,12 @@ export interface HeadlessCliAgentDescriptor {
    * permission request, PostToolUse on each tool result, Stop at turn end.
    */
   runsProjectHooks?: boolean;
+  /**
+   * The CLI discovers and loads skills natively (into its system prompt with
+   * progressive disclosure and slash commands), so Nimbalyst must not inject a
+   * raw workspace skill list into the first user prompt.
+   */
+  hasNativeSkillLoader?: boolean;
 }
 
 export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
@@ -153,9 +159,21 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   protected filterMcpServers(
     mcpServers: Record<string, MCPServerConfig>,
     _hasAllowlist: boolean,
+    _executablePath?: string,
   ): Record<string, MCPServerConfig> {
     return mcpServers;
   }
+
+  /**
+   * Deliver SessionStart / UserPromptSubmit hook context out-of-band (e.g. as
+   * an ACP resource block) instead of prepending it to the user's text message.
+   * Returning false falls back to prepending to the prompt string.
+   */
+  protected setTurnHookContext(_sessionId: string, _context: string[]): boolean {
+    return false;
+  }
+
+  protected clearTurnHookContext(_sessionId: string): void {}
 
   /** Point the protocol adapter at the resolved executable and environment. */
   protected abstract configureProtocol(
@@ -166,7 +184,11 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
     mcpServers?: NonNullable<SessionOptions['mcpServers']>,
   ): void | Promise<void>;
 
-  protected isNativeSlashCommand(_message: string): boolean {
+  protected isNativeSlashCommand(
+    _message: string,
+    _workspacePath?: string,
+    _sessionId?: string,
+  ): boolean | Promise<boolean> {
     return false;
   }
 
@@ -312,6 +334,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
 
     let prompt = messageWithContext;
     const hooks = this.descriptor.runsProjectHooks === true && !!sessionId;
+    let hookContext: string[] = [];
     if (hooks) {
       const context: string[] = [];
       if (!this.hookStartedSessions.has(sessionId!)) {
@@ -319,17 +342,22 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         context.push(...(await runProjectHooks(workspacePath, 'SessionStart', {
           session_id: sessionId, source: _messages && _messages.length > 0 ? 'resume' : 'startup',
         })).context);
-        const skills = await workspaceSkillIndex(workspacePath);
-        if (skills) context.push(skills);
+        if (!this.descriptor.hasNativeSkillLoader) {
+          const skills = await workspaceSkillIndex(workspacePath);
+          if (skills) context.push(skills);
+        }
       }
       const submitted = await userPromptSubmit(sessionId!, workspacePath, message);
       if (submitted.block) {
         yield { type: 'error', error: `A project hook blocked this prompt: ${submitted.block}` };
         return;
       }
-      prompt = withHookContext(prompt, [...context, ...submitted.context]);
+      hookContext = [...context, ...submitted.context];
+      if (hookContext.length > 0 && !this.setTurnHookContext(sessionId!, hookContext)) {
+        prompt = withHookContext(prompt, hookContext);
+      }
     }
-    if (this.isNativeSlashCommand(message)) prompt = message.trim();
+    if (await this.isNativeSlashCommand(message, workspacePath, sessionId)) prompt = message.trim();
 
     if (sessionId) {
       const metadataToLog: Record<string, unknown> = this.withPromptProvenanceMetadata(documentContext);
@@ -366,7 +394,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         profile: 'standard',
         allowlist: allowedMcp,
       });
-      const mcpServers = this.filterMcpServers(configured, allowedMcp !== undefined);
+      const mcpServers = this.filterMcpServers(configured, allowedMcp !== undefined, executablePath);
       await this.configureProtocol(
         executablePath ?? this.descriptor.executableName,
         this.buildChildEnvironment(),
@@ -536,6 +564,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         }
       }
     } finally {
+      if (sessionId) this.clearTurnHookContext(sessionId);
       if (this.abortController === abortController) {
         this.abortController = null;
       }
@@ -623,9 +652,9 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
     const hasOutOfBandNaming = this.isNamedOutOfBand(sessionId, documentContext);
     const session = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
     const generateSummary = readSessionPolicy(session?.metadata).generateSummary;
-    if (this.descriptor.providerName === 'mistral-vibe') {
+    if (this.descriptor.providerName === 'mistral-vibe' || this.descriptor.providerName === 'antigravity-acp') {
       return buildCompactAgentSystemPrompt({
-        provider: 'mistral-vibe',
+        provider: this.descriptor.providerName,
         documentContext,
         sessionDirective,
         hasOutOfBandNaming,

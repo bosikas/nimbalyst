@@ -10,6 +10,7 @@ const fail = (id, code, message) => send({ id, error: { code, message } });
 let signedIn = !process.argv.includes('logged-out')
   && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY
   && !process.env.GOOGLE_OAUTH_ACCESS_TOKEN && !process.env.GOOGLE_GEMINI_BASE_URL;
+const modernCaps = process.argv.includes('modern-caps');
 let loaded = false;
 let mode = 'auto';
 let model = 'flash';
@@ -18,6 +19,7 @@ let pending;
 let form;
 let formSupported = false;
 let changes = 0;
+let nativeSystemPrompt = '';
 
 function configOptions() {
   const select = (id, category, currentValue, options) => ({
@@ -50,7 +52,15 @@ for await (const line of createInterface({ input: process.stdin })) {
     formSupported = !!params.clientCapabilities?.elicitation?.form && !params.clientCapabilities?.elicitation?.url;
     reply(id, {
       protocolVersion: 1,
-      agentCapabilities: { loadSession: true },
+      agentCapabilities: modernCaps
+        ? {
+            loadSession: true,
+            mcpCapabilities: { http: true },
+            promptCapabilities: { image: true, audio: true, embeddedContext: true },
+            _meta: { antigravity: { systemPrompt: { append: true } } },
+          }
+        : { loadSession: true },
+      agentInfo: { name: 'Antigravity ACP Server', version: modernCaps ? '1.5.30' : '1.5.20' },
       authMethods: [
         { id: 'oauth-personal', name: 'Log in with Google' },
         { id: 'gemini-api-key', name: 'Gemini API key' },
@@ -80,6 +90,9 @@ for await (const line of createInterface({ input: process.stdin })) {
         continue;
       }
     }
+    if (typeof params._meta?.antigravity?.systemPrompt?.append === 'string') {
+      nativeSystemPrompt = params._meta.antigravity.systemPrompt.append;
+    }
     reply(id, { sessionId: 'agy-fixture-session', configOptions: configOptions() });
   } else if (method === 'session/resume') {
     if (process.argv.includes('fork-from-storage')) {
@@ -90,12 +103,18 @@ for await (const line of createInterface({ input: process.stdin })) {
       fail(id, -32602, 'Unknown fixture session');
       continue;
     }
+    if (typeof params._meta?.antigravity?.systemPrompt?.append === 'string') {
+      nativeSystemPrompt = params._meta.antigravity.systemPrompt.append;
+    }
     loaded = true;
     reply(id, { configOptions: configOptions() });
   } else if (method === 'session/fork') {
     if (params.sessionId !== 'agy-fixture-session') {
       fail(id, -32602, 'Unknown fork source');
       continue;
+    }
+    if (typeof params._meta?.antigravity?.systemPrompt?.append === 'string') {
+      nativeSystemPrompt = params._meta.antigravity.systemPrompt.append;
     }
     loaded = true;
     reply(id, { sessionId: 'agy-fixture-fork', configOptions: configOptions() });
@@ -116,9 +135,31 @@ for await (const line of createInterface({ input: process.stdin })) {
     const text = prompt.find((block) => block.type === 'text')?.text;
     if (text === 'report fixture attachments') {
       const image = prompt.find((block) => block.type === 'image');
+      const audio = prompt.find((block) => block.type === 'audio');
+      const pdf = prompt.find((block) => block.type === 'resource' && block.resource?.mimeType === 'application/pdf');
       const document = prompt.find((block) => block.type === 'text' && block.text.startsWith('<file '));
       update(sessionId, 'agent_message_chunk', { content: {
-        type: 'text', text: JSON.stringify({ image: image?.mimeType, imageData: image?.data, document: document?.text }),
+        type: 'text', text: JSON.stringify({
+          image: image?.mimeType,
+          imageData: image?.data,
+          ...(audio ? { audio: audio.mimeType, audioData: audio.data } : {}),
+          ...(pdf ? { pdf: pdf.resource.mimeType, pdfData: pdf.resource.blob } : {}),
+          document: document?.text,
+        }),
+      } });
+      finish(id, 'end_turn');
+      continue;
+    }
+    if (text === 'report modern prompt') {
+      const sysRes = prompt.find(block => block.type === 'resource' && block.resource?.uri === 'nimbalyst://system-instructions');
+      const hookRes = prompt.find(block => block.type === 'resource' && block.resource?.uri === 'nimbalyst://hook-context');
+      update(sessionId, 'agent_message_chunk', { content: {
+        type: 'text', text: JSON.stringify({
+          nativeSystemPrompt,
+          hasSystemResource: Boolean(sysRes),
+          hookContext: hookRes?.resource?.text ?? null,
+          workerFlag: process.argv.includes('--process-per-session'),
+        }),
       } });
       finish(id, 'end_turn');
       continue;
@@ -128,11 +169,19 @@ for await (const line of createInterface({ input: process.stdin })) {
       finish(id, 'end_turn');
       continue;
     }
-    if (text === '/compact') {
+    if (typeof text === 'string' && /^\/compact(?:\s|$)/.test(text)) {
       if (prompt.length !== 1) {
         fail(id, -32602, 'Compaction must be sent as a native command');
         continue;
       }
+      finish(id, 'end_turn');
+      continue;
+    }
+    if (text === '/deliver fix') {
+      const hookRes = prompt.find(block => block.type === 'resource' && block.resource?.uri === 'nimbalyst://hook-context');
+      update(sessionId, 'agent_message_chunk', { content: {
+        type: 'text', text: JSON.stringify({ text, hookContext: hookRes?.resource?.text ?? null }),
+      } });
       finish(id, 'end_turn');
       continue;
     }

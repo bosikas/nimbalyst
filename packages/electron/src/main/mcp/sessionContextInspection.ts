@@ -2,6 +2,7 @@ import { readWorkflowEvidence } from './workflowEvidence';
 import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
 import { readCodexContext, readCodexContextEvidence, readCodexPreparedGuidance } from '@nimbalyst/runtime/ai/server/providers/codex/codexContextInspection';
 import { readVibePreparedContext } from '@nimbalyst/runtime/ai/server/providers/vibeContextInspection';
+import { readAntigravityPreparedContext } from '@nimbalyst/runtime/ai/server/providers/antigravityContextInspection';
 import { homedir } from 'os';
 import { join } from 'path';
 import { readCodexRecordedStartup } from './codexRolloutStartup';
@@ -85,6 +86,21 @@ export async function getSessionContextInspection(
         live: audience !== 'browser',
         redactPaths: audience === 'browser',
       }),
+    };
+  }
+  if (session.provider === 'antigravity-acp') {
+    const cached = readAntigravityPreparedContext(sessionId);
+    const prepared = cached?.nativeSessionId === session.providerSessionId || !session.providerSessionId ? cached : undefined;
+    return {
+      sessionId,
+      nativeUsage,
+      selection,
+      integrationEvidence,
+      instructionSelection,
+      preparedRequest: prepared?.request ?? null,
+      ...(includeRecordedStartup && prepared?.instructions ? { preparedGuidance: prepared.instructions } : {}),
+      unavailable: 'No prepared Antigravity CLI request captured in this app process.',
+      toolDefinitions: await getToolBudgetSnapshot(session.workspacePath),
     };
   }
   const codex = session.provider === 'openai-codex';

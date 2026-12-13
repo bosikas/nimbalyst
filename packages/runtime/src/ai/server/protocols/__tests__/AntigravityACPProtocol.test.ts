@@ -14,6 +14,7 @@ import { AntigravityACPProvider } from '../../providers/AntigravityACPProvider';
 import type { AcpFormElicitationHandler } from '../GrokACPProtocol';
 import { prepareAntigravityManagedHome, writeAntigravityApprovalHook } from '../headless/antigravityProfileFiles';
 import { readAntigravityClaudeAgents, writeAntigravityClaudeAgents } from '../headless/antigravityClaudeAgents';
+import { mapAntigravitySessionUpdate, normalizeAntigravityToolInput, normalizeAntigravityToolName } from '../headless/AntigravityRecordMapper';
 
 const fixture = fileURLToPath(new URL('./fixtures/mockAntigravityAcpAgent.mjs', import.meta.url));
 const options = { workspacePath: process.cwd(), mcpServers: {} };
@@ -494,5 +495,141 @@ describe('Google Antigravity CLI ACP', () => {
     })).resolves.toMatchObject({ deliveredMcpServerCount: 2 });
     expect(launch).toHaveBeenNthCalledWith(1, expect.stringMatching(/agy/), ['acp'], expect.anything());
     expect(launch).toHaveBeenNthCalledWith(2, expect.stringMatching(/agy/), ['acp', '--process-per-session'], expect.anything());
+  });
+
+  it('delivers systemPrompt natively via _meta.antigravity.systemPrompt.append and uses single-process HTTP MCP on modern agy', async () => {
+    const launch = vi.fn((_command: string, args: string[], spawnOptions: SpawnOptions) =>
+      spawn(process.execPath, [fixture, 'modern-caps', ...args], spawnOptions));
+    const protocol = new AntigravityACPProtocol({ spawnProcess: launch as unknown as typeof spawn });
+    protocols.push(protocol);
+
+    const session = await protocol.createSession({
+      ...options,
+      systemPrompt: 'Native Antigravity addendum.',
+      mcpServers: { nimbalyst: { type: 'http', url: 'http://127.0.0.1:4040/mcp' } },
+    });
+    protocol.setPendingHookContext('local-s1', ['worktree bootstrap: ok']);
+    const events = await Array.fromAsync(protocol.sendMessage(session, { content: 'report modern prompt', sessionId: 'local-s1' }));
+    const payload = JSON.parse(events.find(e => e.type === 'text')?.content ?? '{}');
+
+    expect(payload).toEqual({
+      nativeSystemPrompt: 'Native Antigravity addendum.',
+      hasSystemResource: false,
+      hookContext: 'worktree bootstrap: ok',
+      workerFlag: false,
+    });
+    expect(launch).toHaveBeenCalledOnce();
+    expect(launch.mock.calls[0][1]).not.toContain('--process-per-session');
+
+    // Hook context stays in a resource block so leading /<skill> commands remain intact on Turn 1.
+    protocol.setPendingHookContext('local-s1', ['SessionStart info']);
+    const slashEvents = await Array.fromAsync(protocol.sendMessage(session, { content: '/deliver fix', sessionId: 'local-s1' }));
+    expect(JSON.parse(slashEvents.find(e => e.type === 'text')?.content ?? '{}')).toEqual({
+      text: '/deliver fix',
+      hookContext: 'SessionStart info',
+    });
+
+    // Compaction with continuation instructions also passes cleanly without resource wrappers.
+    const compactEvents = await Array.fromAsync(protocol.sendMessage(session, { content: '/compact keep findings', sessionId: 'local-s1' }));
+    expect(compactEvents).toContainEqual(expect.objectContaining({
+      type: 'complete',
+      metadata: { stopReason: 'end_turn', contextCompacted: true },
+    }));
+
+    // Fork delivers the native system prompt as well.
+    const forked = await protocol.forkSession(session.id, { ...options, systemPrompt: 'Forked native prompt.' });
+    const forkEvents = await Array.fromAsync(protocol.sendMessage(forked, { content: 'report modern prompt', sessionId: 'local-s2' }));
+    expect(JSON.parse(forkEvents.find(e => e.type === 'text')?.content ?? '{}')).toMatchObject({
+      nativeSystemPrompt: 'Forked native prompt.',
+      hasSystemResource: false,
+    });
+  });
+
+  it('sends native PDF blob resources and inline audio blocks when promptCapabilities.audio is advertised', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'antigravity-multimodal-'));
+    try {
+      const pdfBytes = Buffer.from('%PDF-1.4\nfixture');
+      const audioBytes = Buffer.from('RIFFfixture');
+      const pdfPath = join(cwd, 'spec.pdf');
+      const audioPath = join(cwd, 'note.wav');
+      await Promise.all([writeFile(pdfPath, pdfBytes), writeFile(audioPath, audioBytes)]);
+      const { protocol } = createProtocol(undefined, undefined, 'modern-caps');
+      const session = await protocol.createSession({ workspacePath: cwd });
+      const events = await Array.fromAsync(protocol.sendMessage(session, {
+        content: 'report fixture attachments',
+        attachments: [
+          { id: 'pdf', type: 'pdf', filename: 'spec.pdf', filepath: pdfPath, mimeType: 'application/pdf', size: pdfBytes.length, addedAt: 0 },
+          { id: 'audio', type: 'document', filename: 'note.wav', filepath: audioPath, mimeType: 'audio/wav', size: audioBytes.length, addedAt: 0 },
+        ],
+      }));
+      expect(JSON.parse(events.find(e => e.type === 'text')?.content ?? '{}')).toEqual({
+        pdf: 'application/pdf',
+        pdfData: pdfBytes.toString('base64'),
+        audio: 'audio/wav',
+        audioData: audioBytes.toString('base64'),
+      });
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it('writes managed config/skills.json for extra skills and allowlist restrictions without mutating ~/.gemini', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'antigravity-skills-home-'));
+    try {
+      const source = join(root, 'native');
+      await mkdir(join(source, 'config', 'skills', 'user-skill'), { recursive: true });
+      await mkdir(join(source, 'config', 'plugins', 'p1'), { recursive: true });
+      await mkdir(join(source, 'skills', 'legacy-skill'), { recursive: true });
+      await writeFile(join(source, 'config', 'skills.json'), '{"entries":[{"path":"/team/skills"}]}\n');
+
+      const unrestricted = join(root, 'managed-unrestricted');
+      await prepareAntigravityManagedHome(source, unrestricted, false, false, false, {
+        extraDirectories: ['/ws/.agents/skills/linked', '/ws/.claude/skills/extra'],
+        excludedNames: [],
+        restricted: false,
+      });
+      const unrestrictedManifest = JSON.parse(await readFile(join(unrestricted, 'config', 'skills.json'), 'utf8'));
+      expect(unrestrictedManifest).toEqual({
+        inherits: [{ path: join(source, 'config', 'skills.json') }],
+        entries: [{ path: '/ws/.agents/skills/linked' }, { path: '/ws/.claude/skills/extra' }],
+      });
+
+      const restricted = join(root, 'managed-restricted');
+      await prepareAntigravityManagedHome(source, restricted, false, false, false, {
+        extraDirectories: ['/ws/.agents/skills/deliver'],
+        excludedNames: ['pr-review', 'other-skill'],
+        restricted: true,
+      });
+      const restrictedManifest = JSON.parse(await readFile(join(restricted, 'config', 'skills.json'), 'utf8'));
+      expect(restrictedManifest).toEqual({
+        entries: [{ path: '/ws/.agents/skills/deliver' }],
+        exclude: ['pr-review', 'other-skill'],
+      });
+      await expect(readFile(join(restricted, 'config', 'skills', 'user-skill', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(join(restricted, 'skills', 'legacy-skill', 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('normalizes search_web, list_dir, search/target inputs, and replayed first-party MCP names', () => {
+    expect(normalizeAntigravityToolName('search_web', [], {}, 'search_web')).toBe('WebSearch');
+    expect(normalizeAntigravityToolName('list_dir', [], {}, 'list_dir')).toBe('LS');
+    expect(normalizeAntigravityToolInput({ SearchDirectory: '/ws/src', Pattern: '*.ts' })).toMatchObject({
+      path: '/ws/src', pattern: '*.ts',
+    });
+    expect(normalizeAntigravityToolInput({ TargetFile: '/ws/a.ts' })).toMatchObject({ file_path: '/ws/a.ts' });
+    const replayed = mapAntigravitySessionUpdate({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'c-1',
+      title: 'Run mcp_nimbalyst-host_spawn_session',
+      kind: 'other',
+      status: 'pending',
+      rawInput: { prompt: 'hi' },
+    }, '/ws');
+    expect(replayed).toContainEqual(expect.objectContaining({
+      type: 'tool_call',
+      toolCall: expect.objectContaining({ name: 'mcp__nimbalyst-host__spawn_session' }),
+    }));
   });
 });

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- Antigravity CLI sessions now load workspace, symlinked, and user skills natively instead of injecting skill lists or expanding slash skills into your prompts, pass app guidance natively into the system prompt, support PDF and audio attachments, use single-process lazy MCP loading with eager core tools, and show prepared request details in the context inspector.
 - Background runs show in the live status line while a turn works, queued messages sit as a tray on top of the composer, and an opened turn lists one line per step.
 - A folded turn keeps the agent's full reply visible when a short note follows a progress-summary update, and those updates no longer count as steps or show as the current activity.
 - Session list rows have more room between them, and sessions quiet for an hour fade until you hover them, so live work stands out.

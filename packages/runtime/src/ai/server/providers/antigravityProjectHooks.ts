@@ -252,9 +252,22 @@ const MAX_SKILL_DESCRIPTION = 600;
 export function skillFrontMatter(text: string): { name?: string; description?: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   const out: { name?: string; description?: string } = {};
-  for (const line of (match?.[1] ?? '').split(/\r?\n/)) {
-    const field = /^(name|description):\s*(.*)$/.exec(line);
-    if (field) out[field[1] as 'name' | 'description'] = field[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+  const lines = (match?.[1] ?? '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const field = /^(name|description):\s*(.*)$/.exec(lines[i]);
+    if (!field) continue;
+    const key = field[1] as 'name' | 'description';
+    const raw = field[2].trim();
+    if (/^[|>][+-]?$/.test(raw)) {
+      const block: string[] = [];
+      while (i + 1 < lines.length && (/^[ \t]+/.test(lines[i + 1]) || lines[i + 1].trim() === '')) {
+        i++;
+        if (lines[i].trim()) block.push(lines[i].trim());
+      }
+      out[key] = block.join(' ');
+    } else {
+      out[key] = raw.replace(/^(['"])(.*)\1$/, '$2');
+    }
   }
   return out;
 }

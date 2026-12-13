@@ -101,6 +101,7 @@ export function selectFirstPartyToolsForEndpoint<T extends NamedToolSchema>(
  * the prompt, even when its server defers behind tool search.
  */
 export const ALWAYS_LOAD_META_KEY = 'anthropic/alwaysLoad';
+export const ANTIGRAVITY_ALWAYS_LOAD_META_KEY = 'antigravity/alwaysLoad';
 
 /**
  * On the core endpoint, mark the CORE_ALWAYS_LOAD_TOOLS subset eager via
@@ -116,7 +117,13 @@ export function applyCoreAlwaysLoadMeta<T extends NamedToolSchema>(
   const eager = new Set(CORE_ALWAYS_LOAD_TOOLS);
   return tools.map((tool) =>
     eager.has(tool.name)
-      ? { ...tool, _meta: { [ALWAYS_LOAD_META_KEY]: true } }
+      ? {
+          ...tool,
+          _meta: {
+            [ALWAYS_LOAD_META_KEY]: true,
+            [ANTIGRAVITY_ALWAYS_LOAD_META_KEY]: true,
+          },
+        }
       : tool,
   );
 }

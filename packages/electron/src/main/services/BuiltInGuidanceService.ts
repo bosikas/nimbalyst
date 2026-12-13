@@ -46,6 +46,10 @@ export function buildBuiltInGuidanceCatalog(
     ...capture('Mistral Vibe'), provider: 'mistral-vibe', hasOutOfBandNaming: false, hasSessionNaming: true,
     documentContext: { worktreePath: '/path/to/assigned-worktree', isVoiceMode: true } as DocumentContext,
   });
+  buildCompactAgentSystemPrompt({
+    ...capture('Antigravity CLI'), provider: 'antigravity-acp', hasOutOfBandNaming: false, hasSessionNaming: true,
+    documentContext: { worktreePath: '/path/to/assigned-worktree', isVoiceMode: true } as DocumentContext,
+  });
   previews.set('session-naming-reminder', [{ provider: 'Codex: optional first-turn reminder', text: CODEX_SESSION_NAMING_REMINDER_PROMPT }]);
   for (const preset of ['default', 'implement-review-test', 'research'] as const) {
     buildMetaAgentSystemPrompt('claude', preset, { ...capture(`Coordinator: ${preset}`), provider: '[configured provider]', model: '[configured model]' });

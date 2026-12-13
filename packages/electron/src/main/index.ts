@@ -2215,6 +2215,8 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
         isolatedProfileHome: join(app.getPath('userData'), 'antigravity-acp'),
         skillDirectoriesLoader: (workspacePath, allowlist) =>
             getAgentWorkflowService(workspacePath).getAntigravitySkillDirectories(allowlist),
+        skillSelectionLoader: (workspacePath, allowlist) =>
+            getAgentWorkflowService(workspacePath).getAntigravitySkillSelection(allowlist),
         mcpConfigLoader: (workspacePath) =>
             loadEnabledMcpServersFor(MCP_PROVIDER_IDS.ANTIGRAVITY_ACP, 'Antigravity CLI', workspacePath, {
                 nativeHttpSupported: true,

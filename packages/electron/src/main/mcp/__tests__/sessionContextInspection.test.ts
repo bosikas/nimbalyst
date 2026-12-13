@@ -17,6 +17,7 @@ import { getSessionContextInspection } from '../sessionContextInspection';
 import { captureClaudeContextReport } from '../claudeContextReport';
 import { recordObservedClaudeCliRequest, recordPreparedClaudeCliLaunch } from '../claudeCliContextEvidence';
 import { recordVibePreparedContext } from '@nimbalyst/runtime/ai/server/providers/vibeContextInspection';
+import { recordAntigravityPreparedContext } from '@nimbalyst/runtime/ai/server/providers/antigravityContextInspection';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -141,6 +142,42 @@ describe('context inspection boundary', () => {
       vi.unstubAllEnvs();
       rmSync(vibeHome, { recursive: true, force: true });
     }
+  });
+
+  it('returns Antigravity CLI prepared context and scopes guidance text to desktop', async () => {
+    const sessionId = 'agy-inspect';
+    const providerSessionId = 'agy-native-1';
+    state.session = {
+      ...state.session,
+      provider: 'antigravity-acp',
+      providerSessionId,
+      model: 'antigravity-acp:gemini-4-neon',
+    };
+    recordAntigravityPreparedContext(
+      { id: providerSessionId, platform: 'antigravity-acp', deliveredMcpServerCount: 4, appliedModel: 'antigravity-acp:gemini-4-neon' },
+      { sessionId, content: 'Inspect this' },
+      'Private Antigravity system prompt',
+      1,
+      true,
+    );
+    const desktop = await getSessionContextInspection(sessionId, '/project', { audience: 'desktop' });
+    expect(desktop).toMatchObject({
+      preparedRequest: {
+        configuredMcpServers: 4,
+        attachments: 1,
+        categories: [
+          expect.objectContaining({
+            name: 'Nimbalyst guidance',
+            reason: expect.stringContaining('_meta.antigravity.systemPrompt.append'),
+          }),
+          expect.objectContaining({ name: 'User input and document additions' }),
+        ],
+      },
+      preparedGuidance: 'Private Antigravity system prompt',
+    });
+    const browser = await getSessionContextInspection(sessionId, '/project', { audience: 'browser' });
+    expect(browser).not.toHaveProperty('preparedGuidance');
+    expect(JSON.stringify(browser)).not.toContain('Private Antigravity system prompt');
   });
 
   it('keeps recorded startup text out of the agent-facing provenance report', async () => {
