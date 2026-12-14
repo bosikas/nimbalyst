@@ -414,8 +414,8 @@ describe('Little Automaton', () => {
     await openAutomaton(undefined);
     pick('Add Plant radish');
     pick('Add Harvest');
-    pick('Add Move →');
-    pick('Remove step 3, Move →');
+    pick('Add Next cell');
+    pick('Remove step 3, Next cell');
     expect(screen.getByRole('status').textContent).toBe('0 coins · earns ~5/min');
     for (let i = 0; i < 20; i++) act(() => vi.advanceTimersByTime(250));
     expect(screen.getByRole('status').textContent).toBe('0 coins · earns ~5/min');
@@ -425,15 +425,40 @@ describe('Little Automaton', () => {
   });
 
   it('pays half the program rate while away and spends coins on new tiles and land', async () => {
-    await openAutomaton({ coins: 200, program: ['plantRadish', 'harvest'], savedAt: now - 3600 * 1000 });
+    await openAutomaton({ coins: 210, program: ['plantRadish', 'harvest'], savedAt: now - 3600 * 1000 });
     expect(screen.getByRole('note').textContent).toContain('Away 1 h: +150 coins');
     pick('Shop');
-    pick('Unlock If ripe for 40 coins');
+    pick('Unlock Water for 60 coins');
     pick('Buy Bigger garden for 300 coins');
-    expect(screen.getByRole('status').textContent).toBe('10 coins · earns ~5/min');
+    expect(screen.getByRole('status').textContent).toBe('0 coins · earns ~5/min');
     expect(screen.getByRole('img', { name: 'Garden, 0 of 16 cells planted' })).toBeDefined();
     pick('Program');
-    expect(screen.getByRole('button', { name: 'Add If ripe' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Add Water' })).toBeDefined();
+  });
+
+  it('reorders tiles by dragging or arrow keys and drops new tiles where they land', async () => {
+    await openAutomaton({ program: ['plantRadish', 'harvest', 'next'], savedAt: now });
+    const step = (name: string) => screen.getByLabelText(name).closest('li')!;
+    fireEvent.dragStart(step('Step 3, Next cell'));
+    fireEvent.dragOver(step('Step 1, Plant radish'));
+    fireEvent.drop(step('Step 1, Plant radish'));
+    expect(saved).toMatchObject({ program: ['next', 'plantRadish', 'harvest'] });
+    fireEvent.keyDown(screen.getByLabelText('Step 1, Next cell'), { key: 'ArrowRight' });
+    expect(saved).toMatchObject({ program: ['plantRadish', 'next', 'harvest'] });
+    fireEvent.dragStart(screen.getByRole('button', { name: 'Add Harvest' }));
+    fireEvent.dragOver(step('Step 1, Plant radish'));
+    fireEvent.drop(step('Step 1, Plant radish'));
+    expect(saved).toMatchObject({ program: ['harvest', 'plantRadish', 'next', 'harvest'] });
+    expect(screen.getByRole('button', { name: 'Add Harvest' })).toHaveProperty('disabled', true);
+  });
+
+  it('auto-builds a working program and turns old move tiles into Next cell', async () => {
+    await openAutomaton({ program: ['right', 'ifRipe', 'harvest'], unlocked: ['left', 'ifEmpty'], savedAt: now });
+    expect(screen.getByLabelText('Step 1, Next cell')).toBeDefined();
+    expect(screen.getByLabelText('Step 2, Harvest')).toBeDefined();
+    pick('Auto-build');
+    expect(saved).toMatchObject({ program: ['harvest', 'plantRadish', 'next'] });
+    expect(screen.getByRole('status').textContent).not.toContain('~0/min');
   });
 
   it('wears soil when the same crop is harvested twice in a row', async () => {

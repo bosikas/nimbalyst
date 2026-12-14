@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- Little Automaton is simpler to program: one Next cell tile walks the garden, Auto-build writes the best program from your tiles, and program tiles can be dragged to reorder.
 - The idle games now last for weeks and are paced for a visit every few hours. Deep Drill adds Overdrive heat, artifacts and planets with their own rules. Spire Siege adds boss boons, Rally, Titans, Ember perks and a Transcend layer, and keeps climbing while you are away. Little Automaton adds soil that wears without crop rotation, compost, sunflowers and selling the farm for Blueprints.
 - The chat game panel can grow wider on large windows, and the idle games fold their instructions behind How to play so their controls fit without scrolling.
 - Little Automaton joins the chat game panel: build a looping program from instruction tiles and a robot farms a garden with it, earning even while you are away.

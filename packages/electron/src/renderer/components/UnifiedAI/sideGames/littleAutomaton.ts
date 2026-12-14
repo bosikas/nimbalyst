@@ -27,15 +27,10 @@ export const crops = {
 export type CropId = keyof typeof crops;
 
 export const instructions = {
-  right: { label: 'Move →', price: 0 },
-  down: { label: 'Move ↓', price: 0 },
-  left: { label: 'Move ←', price: 15 },
-  up: { label: 'Move ↑', price: 15 },
-  plantRadish: { label: 'Plant radish', price: 0 },
   harvest: { label: 'Harvest', price: 0 },
-  ifRipe: { label: 'If ripe', price: 40 },
+  plantRadish: { label: 'Plant radish', price: 0 },
+  next: { label: 'Next cell', price: 0 },
   water: { label: 'Water', price: 60 },
-  ifEmpty: { label: 'If empty', price: 80 },
   plantCarrot: { label: 'Plant carrot', price: 100 },
   compost: { label: 'Compost', price: 300 },
   plantPumpkin: { label: 'Plant pumpkin', price: 600 },
@@ -46,19 +41,14 @@ const instructionIds = Object.keys(instructions) as InstructionId[];
 const starterInstructions = instructionIds.filter(id => instructions[id].price === 0);
 
 export const instructionHelp: Record<InstructionId, string> = {
-  right: 'Step one cell right, wrapping to the start of the row.',
-  down: 'Step one cell down, wrapping to the top.',
-  left: 'Step one cell left, wrapping to the end of the row.',
-  up: 'Step one cell up, wrapping to the bottom.',
-  plantRadish: 'Plant a radish on empty soil.',
-  harvest: 'Pick a ripe crop and sell it. Poor soil sells for less.',
-  ifRipe: 'Skip the next tile unless this crop is ripe.',
+  harvest: 'Pick the crop here if it is ripe and sell it. Poor soil sells for less.',
+  plantRadish: 'Plant a radish if the cell is empty.',
+  next: 'Move to the next cell, row by row, back to the start after the last.',
   water: 'Halve the growing time left on this crop.',
-  ifEmpty: 'Skip the next tile unless this cell is empty.',
-  plantCarrot: 'Plant a carrot on empty soil.',
+  plantCarrot: 'Plant a carrot if the cell is empty.',
   compost: 'Restore this cell\'s soil to full.',
-  plantPumpkin: 'Plant a pumpkin on empty soil.',
-  plantSunflower: 'Plant a sunflower on empty soil.',
+  plantPumpkin: 'Plant a pumpkin if the cell is empty.',
+  plantSunflower: 'Plant a sunflower if the cell is empty.',
 };
 
 const plants: Partial<Record<InstructionId, CropId>> = {
@@ -170,8 +160,10 @@ export function loadAutomaton(saved: unknown, now: number): AutomatonState {
   const levels = Object.fromEntries((Object.keys(upgrades) as UpgradeId[]).map(id =>
     [id, Math.min(upgrades[id].max, Math.floor(count(data.levels?.[id])))])) as Record<UpgradeId, number>;
   const size = gridSize({ levels });
-  const unlocked = Array.isArray(data.unlocked) ? data.unlocked.filter(isInstruction) : [];
-  const program = Array.isArray(data.program) ? data.program.filter(isInstruction) : [];
+  // Older saves used four move tiles and two If tiles; moves become Next cell and the Ifs go.
+  const legacy = (id: unknown) => id === 'right' || id === 'down' || id === 'left' || id === 'up' ? 'next' : id;
+  const unlocked = Array.isArray(data.unlocked) ? data.unlocked.map(legacy).filter(isInstruction) : [];
+  const program = Array.isArray(data.program) ? data.program.map(legacy).filter(isInstruction) : [];
   const perks = Object.fromEntries((Object.keys(blueprintPerks) as BlueprintPerkId[]).map(id =>
     [id, Math.min(blueprintPerks[id].max, Math.floor(count(data.perks?.[id])))])) as Record<BlueprintPerkId, number>;
   const isCrop = (value: unknown): value is CropId => typeof value === 'string' && value in crops;
@@ -212,27 +204,17 @@ function grow(cells: Cell[], seconds: number, rate: number) {
   });
 }
 
-function move(robot: number, size: number, dx: number, dy: number) {
-  const x = (robot % size + dx + size) % size;
-  const y = (Math.floor(robot / size) + dy + size) % size;
-  return y * size + x;
-}
-
 /** Runs one instruction. Mutates the working copies passed in by `run`. */
 function step(state: AutomatonState): AutomatonState {
-  const size = gridSize(state);
   const op = state.program[state.pc];
   const cell = state.cells[state.robot];
   let { robot, coins, earned, harvested, cells } = state;
-  let next = state.pc + 1;
+  const next = state.pc + 1;
   const setCell = (value: Cell) => {
     cells = cells.map((c, i) => i === robot ? value : c);
   };
 
-  if (op === 'right') robot = move(robot, size, 1, 0);
-  else if (op === 'left') robot = move(robot, size, -1, 0);
-  else if (op === 'down') robot = move(robot, size, 0, 1);
-  else if (op === 'up') robot = move(robot, size, 0, -1);
+  if (op === 'next') robot = (robot + 1) % cells.length;
   else if (op === 'harvest' && cell.crop && cell.grow === 0) {
     const value = crops[cell.crop].value * cell.soil * priceBonus(state);
     coins += value;
@@ -243,9 +225,8 @@ function step(state: AutomatonState): AutomatonState {
       ? Math.max(soilFloor(state), cell.soil - crops[cell.crop].wear)
       : Math.min(1, cell.soil + rotationBonus);
     setCell({ crop: null, grow: 0, soil, last: cell.crop });
-  } else if (op === 'compost') setCell({ ...cell, soil: 1 }); else if (op === 'water' && cell.crop && cell.grow > 0) setCell({ ...cell, grow: cell.grow / 2 });
-  else if (op === 'ifRipe' && !(cell.crop && cell.grow === 0)) next += 1;
-  else if (op === 'ifEmpty' && cell.crop) next += 1;
+  } else if (op === 'compost') setCell({ ...cell, soil: 1 });
+  else if (op === 'water' && cell.crop && cell.grow > 0) setCell({ ...cell, grow: cell.grow / 2 });
   else if (plants[op] && !cell.crop) {
     const crop = plants[op]!;
     setCell({ ...cell, crop, grow: crops[crop].grow });
@@ -298,9 +279,12 @@ export function advance(state: AutomatonState, now: number): { state: AutomatonS
   return { state: next, away: coins ? { seconds, coins } : undefined };
 }
 
-export function addInstruction(state: AutomatonState, id: InstructionId): AutomatonState {
+/** Adds a tile at `at` (the end by default) if there is a free slot. */
+export function addInstruction(state: AutomatonState, id: InstructionId, at = state.program.length): AutomatonState {
   if (!state.unlocked.includes(id) || state.program.length >= programSlots(state)) return state;
-  return { ...state, program: [...state.program, id], pc: 0, progress: 0 };
+  const program = [...state.program];
+  program.splice(Math.max(0, Math.min(program.length, at)), 0, id);
+  return { ...state, program, pc: 0, progress: 0 };
 }
 
 export function removeInstruction(state: AutomatonState, index: number): AutomatonState {
@@ -362,4 +346,49 @@ export function buyBlueprintPerk(state: AutomatonState, id: BlueprintPerkId): Au
   const cost = blueprintPerks[id].cost(level);
   if (level >= blueprintPerks[id].max || state.blueprints < cost) return state;
   return { ...state, blueprints: state.blueprints - cost, perks: { ...state.perks, [id]: level + 1 } };
+}
+
+/**
+ * The best simple program the player can run with the tiles and memory they own:
+ * harvest, plant, maybe compost or water, then step to the next cell. Tries one
+ * crop or two in rotation and keeps the one that earns most.
+ */
+export function bestProgram(state: AutomatonState): InstructionId[] {
+  const slots = programSlots(state);
+  const owned = (Object.keys(plants) as InstructionId[]).filter(id => state.unlocked.includes(id));
+  const top = owned.slice(-2);
+  const extras: InstructionId[][] = [[]];
+  if (state.unlocked.includes('compost')) extras.push(['compost']);
+  if (state.unlocked.includes('water')) extras.push(['water']);
+  let best: InstructionId[] = [];
+  let bestRate = -1;
+  for (const extra of extras) {
+    for (const first of top) {
+      for (const second of top) {
+        const visit = (plant: InstructionId): InstructionId[] => ['harvest', ...extra.filter(id => id === 'compost'), plant, ...extra.filter(id => id === 'water'), 'next'];
+        const program = first === second ? visit(first) : [...visit(first), ...visit(second)];
+        if (program.length > slots) continue;
+        const rate = programRate({ ...state, program });
+        if (rate > bestRate) {
+          bestRate = rate;
+          best = program;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+export function setProgram(state: AutomatonState, program: InstructionId[]): AutomatonState {
+  const allowed = program.filter(id => state.unlocked.includes(id)).slice(0, programSlots(state));
+  return { ...state, program: allowed, pc: 0, progress: 0 };
+}
+
+/** Moves the tile at `from` to sit at `to` in the program. */
+export function moveInstruction(state: AutomatonState, from: number, to: number): AutomatonState {
+  if (from === to || from < 0 || from >= state.program.length) return state;
+  const program = [...state.program];
+  const [tile] = program.splice(from, 1);
+  program.splice(Math.max(0, Math.min(program.length, to)), 0, tile);
+  return { ...state, program, pc: 0, progress: 0 };
 }

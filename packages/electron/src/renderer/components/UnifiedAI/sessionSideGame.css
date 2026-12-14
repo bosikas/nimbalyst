@@ -755,6 +755,7 @@ li.idle-game-note { padding: 2px 4px; }
   font-variant-numeric: tabular-nums;
 }
 
+.little-automaton-actions { display: flex; gap: 8px; }
 .little-automaton-heading button:enabled:hover { color: var(--nim-text); }
 .little-automaton-heading button:disabled { opacity: 0.5; cursor: default; }
 
@@ -769,7 +770,7 @@ li.idle-game-note { padding: 2px 4px; }
 
 .little-automaton-empty { color: var(--nim-text-muted); line-height: 1.4; }
 
-.little-automaton-program button,
+.little-automaton-program > li:not(.little-automaton-empty),
 .little-automaton-palette button {
   padding: 2px 6px;
   border: 1px solid var(--nim-border);
@@ -777,10 +778,25 @@ li.idle-game-note { padding: 2px 4px; }
   white-space: nowrap;
 }
 
-.little-automaton-program button { display: flex; gap: 4px; align-items: baseline; background: var(--nim-bg); }
+.little-automaton-program > li:not(.little-automaton-empty) {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  padding-inline-end: 2px;
+  background: var(--nim-bg);
+  cursor: grab;
+}
+
+.little-automaton-tile { display: flex; gap: 4px; align-items: baseline; border-radius: 3px; }
+.little-automaton-tile:focus-visible { outline: 2px solid var(--nim-border-focus); }
 .little-automaton-program small { color: var(--nim-text-faint); font-variant-numeric: tabular-nums; }
-.little-automaton-program button[data-current="true"] { border-color: var(--nim-primary); color: var(--nim-text); }
-.little-automaton-program button:hover { border-color: var(--nim-error); text-decoration: line-through; }
+.little-automaton-program > li[data-current="true"] { border-color: var(--nim-primary); color: var(--nim-text); }
+/* The drop marker: a bar on the left edge of the tile the dragged one will land before. */
+.little-automaton-program > li[data-over="true"] { box-shadow: -3px 0 0 var(--nim-primary); }
+.little-automaton-program > li button { padding: 0 3px; border-radius: 3px; color: var(--nim-text-faint); line-height: 1; }
+.little-automaton-program > li button:hover { color: var(--nim-error); }
+.little-automaton-program > li.little-automaton-end { border-style: dashed; color: var(--nim-text-muted); }
+.little-automaton-palette button[draggable="true"] { cursor: grab; }
 
 .little-automaton-palette {
   display: flex;
