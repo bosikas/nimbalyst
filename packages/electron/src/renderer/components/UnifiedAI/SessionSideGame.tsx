@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import { useAtom } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { CometHopGame } from './sideGames/CometHopGame';
 import { NeedleDiveGame } from './sideGames/NeedleDiveGame';
@@ -10,6 +11,7 @@ import { DiceHeistGame } from './sideGames/DiceHeistGame';
 import { PollenDashGame } from './sideGames/PollenDashGame';
 import { DeepDrillGame } from './sideGames/DeepDrillGame';
 import { SpireSiegeGame } from './sideGames/SpireSiegeGame';
+import { sideGameOpenAtom, sideGameSelectedAtom } from '../../store/atoms/sideGames';
 import './sessionSideGame.css';
 
 const games = {
@@ -29,9 +31,11 @@ const gameIds = Object.keys(games) as GameId[];
 
 export function SessionSideGame() {
   const panelId = useId();
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<GameId | null>(null);
-  const [rounds, setRounds] = useState<Partial<Record<GameId, number>>>({ cometHop: 0 });
+  // Open state and the chosen game live in atoms so they survive switching sessions.
+  const [open, setOpen] = useAtom(sideGameOpenAtom);
+  const [chosen, setSelected] = useAtom(sideGameSelectedAtom);
+  const selected = chosen && chosen in games ? chosen as GameId : null;
+  const [rounds, setRounds] = useState<Partial<Record<GameId, number>>>(() => ({ [selected ?? 'cometHop']: 0 }));
 
   return (
     <aside className="session-side-game" aria-label="Side game">

@@ -2,17 +2,28 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Provider } from 'jotai';
+import { store } from '@nimbalyst/runtime/store';
 import { SessionSideGame } from '../SessionSideGame';
+import { sideGameOpenAtom, sideGameRemoteSavesAtom, sideGameSelectedAtom } from '../../../store/atoms/sideGames';
+import { registerSideGameSaveListener } from '../../../store/listeners/sideGameSaveListeners';
 
 afterEach(() => {
   cleanup();
+  store.set(sideGameOpenAtom, false);
+  store.set(sideGameSelectedAtom, null);
+  store.set(sideGameRemoteSavesAtom, {});
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
+function renderPanel() {
+  return render(<Provider store={store}><SessionSideGame /></Provider>);
+}
+
 function openGame(random = 0.999) {
   vi.spyOn(Math, 'random').mockReturnValue(random);
-  render(<SessionSideGame />);
+  renderPanel();
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
 }
 
@@ -246,6 +257,7 @@ describe('Deep Drill', () => {
     invoke.mockClear();
     vi.useFakeTimers({ now });
     vi.stubGlobal('electronAPI', { invoke });
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     openGame();
     chooseGame('deepDrill');
     await act(async () => {});
@@ -295,6 +307,7 @@ describe('Spire Siege', () => {
     saved = progress;
     vi.useFakeTimers({ now });
     vi.stubGlobal('electronAPI', { invoke });
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     openGame();
     chooseGame('spireSiege');
     await act(async () => {});
@@ -332,6 +345,67 @@ describe('Spire Siege', () => {
     pick('Ascend for 7 Embers');
     expect(saved).toMatchObject({ floor: 1, highest: 1, heroes: [0, 0, 0, 0, 0], gold: 0, embers: 7, ascensions: 1 });
     expect(screen.getByRole('button', { name: 'Attack Moss slime for 1.7' })).toBeDefined();
+  });
+});
+
+describe('Idle game sync', () => {
+  const now = Date.UTC(2026, 11, 14, 12);
+  let saved: unknown;
+  let broadcast: (payload: { key: string; value: unknown }) => void = () => {};
+  const invoke = vi.fn(async (channel: string, _key: string, value?: unknown) => {
+    if (channel === 'app-settings:get') return saved;
+    saved = value;
+    return undefined;
+  });
+  const sets = () => invoke.mock.calls.filter(([channel]) => channel === 'app-settings:set');
+
+  function stubWindow(focused: boolean) {
+    saved = undefined;
+    invoke.mockClear();
+    vi.useFakeTimers({ now });
+    vi.stubGlobal('electronAPI', {
+      invoke,
+      onAppSettingsChanged: (callback: typeof broadcast) => {
+        broadcast = callback;
+        return () => {};
+      },
+    });
+    vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('reopens on the chosen game with the same progress after switching sessions', async () => {
+    stubWindow(true);
+    openGame();
+    chooseGame('deepDrill');
+    await act(async () => {});
+    for (let i = 0; i < 10; i++) pick('Dig +1 m');
+    cleanup();
+
+    renderPanel();
+    await act(async () => {});
+    expect(screen.getByRole('combobox', { name: 'Choose a game' })).toHaveProperty('value', 'deepDrill');
+    expect(screen.getByRole('status').textContent).toBe('$10 · 0 m/s · $0/s');
+  });
+
+  it('follows saves from the window in use and never writes from an unfocused window', async () => {
+    stubWindow(false);
+    registerSideGameSaveListener();
+    openGame();
+    chooseGame('deepDrill');
+    await act(async () => {});
+    act(() => broadcast({ key: 'sideGameDeepDrill', value: { money: 500, rigs: [1], savedAt: now } }));
+    act(() => broadcast({ key: 'someOtherSetting', value: { money: 1 } }));
+    expect(screen.getByRole('status').textContent).toBe('$500 · 0.2 m/s · $0.2/s');
+    for (let i = 0; i < 24; i++) act(() => vi.advanceTimersByTime(250));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide game' }));
+    expect(sets()).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    act(() => window.dispatchEvent(new Event('blur')));
+    expect(sets()).toHaveLength(1);
+    expect(saved).toMatchObject({ rigs: [1, 0, 0, 0, 0], money: expect.closeTo(501.2, 5) });
   });
 });
 

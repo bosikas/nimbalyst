@@ -79,6 +79,7 @@ import {
   registerSettingsChangeListener,
 } from './store/atoms/settingAtomFamily';
 import { registerGutterCustomizationListener } from './store/listeners/gutterCustomizationListeners';
+import { registerSideGameSaveListener } from './store/listeners/sideGameSaveListeners';
 import { registerDeveloperModeListener } from './store/listeners/developerModeListeners';
 import { waitForMaterialSymbols } from './utils/materialSymbolsReady';
 
@@ -167,6 +168,7 @@ try {
   const snapshot = await window.electronAPI.settingsGetAll();
   hydrateSettingsAtoms(snapshot as any);
   registerSettingsChangeListener();
+  registerSideGameSaveListener();
 } catch (err) {
   // Fail loud, fail fast: a missing settings snapshot means components would
   // render against defaults and any setter would clobber real settings on

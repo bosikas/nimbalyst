@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- The chat game panel stays open on your chosen game when you switch sessions, and Deep Drill and Spire Siege progress stays in step across open windows.
 - Spire Siege joins the chat game panel: an idle battler where heroes climb a spire of monsters and timed bosses, keep farming while you are away, and ascend for permanent Embers.
 - On wide windows the Sessions list stays open beside Files, trackers, extension panels and other views, and picking a session there opens it in the agent view.
 - Deep Drill joins the chat game panel: an idle mining game that saves your progress, keeps digging while you are away, and lets you rebore for permanent Cores.

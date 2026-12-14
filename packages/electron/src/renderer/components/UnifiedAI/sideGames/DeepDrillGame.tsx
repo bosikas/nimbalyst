@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
+import { useIdleGame } from './useIdleGame';
 import {
   advance, buyPerk, buyRig, buyUpgrade, deepDrillSettingsKey, depthRate, digOnce, digPower,
   formatAmount, formatDuration, headStartMoney, loadDrill, nextMilestone, offlineCapSeconds,
@@ -7,81 +8,13 @@ import {
   type AwayReport, type DrillState, type PerkId, type UpgradeId,
 } from './deepDrill';
 
-const tickMs = 250;
-const saveMs = 5000;
 type Tab = 'rigs' | 'upgrades' | 'rebore';
 
-function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
-  return window.electronAPI?.invoke?.(channel, ...args) ?? Promise.resolve(undefined);
-}
-
-function save(state: DrillState) {
-  invoke('app-settings:set', deepDrillSettingsKey, state).catch(error =>
-    console.error('[DeepDrill] Failed to save progress', error));
-}
-
 export function DeepDrillGame({ active }: { active: boolean }) {
-  const [state, setState] = useState<DrillState | null>(null);
-  const [away, setAway] = useState<AwayReport>();
+  const { state, away, dismissAway, update } = useIdleGame(active, { key: deepDrillSettingsKey, load: loadDrill, advance });
   const [tab, setTab] = useState<Tab>('rigs');
-  const latest = useRef<DrillState | null>(null);
-  latest.current = state;
-
-  useEffect(() => {
-    let cancelled = false;
-    invoke('app-settings:get', deepDrillSettingsKey)
-      .catch(error => {
-        console.error('[DeepDrill] Failed to load progress', error);
-        return undefined;
-      })
-      .then(saved => {
-        if (cancelled) return;
-        const result = advance(loadDrill(saved, Date.now()), Date.now());
-        setState(result.state);
-        setAway(result.away);
-      });
-    return () => {
-      cancelled = true;
-      if (latest.current) save(latest.current);
-    };
-  }, []);
-
-  const loaded = state !== null;
-  useEffect(() => {
-    if (!active || !loaded) return;
-    function tick() {
-      setState(current => {
-        if (!current) return current;
-        const result = advance(current, Date.now());
-        if (result.away) setAway(result.away);
-        return result.state;
-      });
-    }
-    tick();
-    const ticker = setInterval(tick, tickMs);
-    const saver = setInterval(() => latest.current && save(latest.current), saveMs);
-    function onVisibilityChange() {
-      if (document.hidden && latest.current) save(latest.current);
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      clearInterval(ticker);
-      clearInterval(saver);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      if (latest.current) save(latest.current);
-    };
-  }, [active, loaded]);
 
   if (!state) return <p className="session-side-game-status" role="status">Loading your mine…</p>;
-
-  function act(change: (current: DrillState) => DrillState, persist = false) {
-    setState(current => {
-      if (!current) return current;
-      const next = change(current);
-      if (persist && next !== current) save(next);
-      return next;
-    });
-  }
 
   const rate = depthRate(state);
   const zone = zoneAt(state.depth);
@@ -96,13 +29,13 @@ export function DeepDrillGame({ active }: { active: boolean }) {
       {away && (
         <div className="idle-game-away" role="note">
           <span>While you were away ({formatDuration(away.seconds)}): +{formatAmount(away.depth)} m, +${formatAmount(away.money)}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => setAway(undefined)}>×</button>
+          <button type="button" aria-label="Dismiss" onClick={dismissAway}>×</button>
         </div>
       )}
       <div className="deep-drill-shaft" data-zone={zones.indexOf(zone)}>
         <strong aria-label={`Depth ${formatAmount(state.depth)} metres`}>{formatAmount(state.depth)} m</strong>
         <span>{zone.name}{nextZone ? ` · ${nextZone.name} at ${formatAmount(nextZone.from)} m` : ''}</span>
-        <button type="button" className="arcade-action deep-drill-dig" onClick={() => act(digOnce)}>
+        <button type="button" className="arcade-action deep-drill-dig" onClick={() => update(digOnce)}>
           Dig +{formatAmount(digPower(state))} m
         </button>
       </div>
@@ -125,7 +58,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
             const milestone = nextMilestone(owned);
             return (
               <li key={rig.name}>
-                <button type="button" disabled={state.money < cost} onClick={() => act(s => buyRig(s, id))}
+                <button type="button" disabled={state.money < cost} onClick={() => update(s => buyRig(s, id))}
                   aria-label={`Buy ${rig.name} for $${formatAmount(cost)}`}>
                   <span><strong>{rig.name}</strong> ×{owned}</span>
                   <span>${formatAmount(cost)}</span>
@@ -140,7 +73,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
             <li>
               <label className="idle-game-toggle">
                 <input type="checkbox" checked={state.autoBuyOn}
-                  onChange={event => act(s => ({ ...s, autoBuyOn: event.target.checked }), true)} />
+                  onChange={event => update(s => ({ ...s, autoBuyOn: event.target.checked }), true)} />
                 Foreman buys rigs
               </label>
             </li>
@@ -154,7 +87,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
             const cost = upgradeCost(id, state.upgrades[id]);
             return (
               <li key={id}>
-                <button type="button" disabled={state.money < cost} onClick={() => act(s => buyUpgrade(s, id), true)}
+                <button type="button" disabled={state.money < cost} onClick={() => update(s => buyUpgrade(s, id), true)}
                   aria-label={`Buy ${upgrades[id].name} for $${formatAmount(cost)}`}>
                   <span><strong>{upgrades[id].name}</strong> lv {state.upgrades[id]}</span>
                   <span>${formatAmount(cost)}</span>
@@ -171,7 +104,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
           <p>
             Start the shaft over to earn Cores. Each unspent Core adds 5% to digging. You keep Cores, perks and your record ({formatAmount(state.bestDepth)} m).
           </p>
-          <button type="button" className="arcade-action" disabled={!reward} onClick={() => act(rebore, true)}>
+          <button type="button" className="arcade-action" disabled={!reward} onClick={() => update(rebore, true)}>
             {reward ? `Rebore for ${reward} Cores` : `Reach ${formatAmount(reboreDepth)} m to rebore`}
           </button>
           <p className="session-side-game-status">
@@ -184,7 +117,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
               const cost = perks[id].cost(level);
               return (
                 <li key={id}>
-                  <button type="button" disabled={maxed || state.cores < cost} onClick={() => act(s => buyPerk(s, id), true)}
+                  <button type="button" disabled={maxed || state.cores < cost} onClick={() => update(s => buyPerk(s, id), true)}
                     aria-label={maxed ? `${perks[id].name}, maxed` : `Buy ${perks[id].name} for ${cost} Cores`}>
                     <span><strong>{perks[id].name}</strong> {perks[id].max > 1 ? `${level}/${perks[id].max}` : level ? 'owned' : ''}</span>
                     <span>{maxed ? 'Max' : `${cost} Cores`}</span>

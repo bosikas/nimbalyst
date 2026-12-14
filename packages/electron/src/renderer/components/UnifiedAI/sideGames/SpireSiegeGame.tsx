@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
+import { useIdleGame } from './useIdleGame';
 import { formatAmount, formatDuration } from './deepDrill';
 import {
   advance, ascend, ascendFloor, ascendReward, bossSeconds, heroCost, heroDps, heroes, hireHero,
@@ -7,82 +8,14 @@ import {
   type SpireAwayReport, type SpireState,
 } from './spireSiege';
 
-const tickMs = 250;
-const saveMs = 5000;
 type Tab = 'heroes' | 'ascend';
 
-function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
-  return window.electronAPI?.invoke?.(channel, ...args) ?? Promise.resolve(undefined);
-}
-
-function save(state: SpireState) {
-  invoke('app-settings:set', spireSiegeSettingsKey, state).catch(error =>
-    console.error('[SpireSiege] Failed to save progress', error));
-}
-
 export function SpireSiegeGame({ active }: { active: boolean }) {
-  const [state, setState] = useState<SpireState | null>(null);
-  const [away, setAway] = useState<SpireAwayReport>();
+  const { state, away, dismissAway, update } = useIdleGame(active, { key: spireSiegeSettingsKey, load: loadSpire, advance });
   const [tab, setTab] = useState<Tab>('heroes');
   const [hits, setHits] = useState(0);
-  const latest = useRef<SpireState | null>(null);
-  latest.current = state;
-
-  useEffect(() => {
-    let cancelled = false;
-    invoke('app-settings:get', spireSiegeSettingsKey)
-      .catch(error => {
-        console.error('[SpireSiege] Failed to load progress', error);
-        return undefined;
-      })
-      .then(saved => {
-        if (cancelled) return;
-        const result = advance(loadSpire(saved, Date.now()), Date.now());
-        setState(result.state);
-        setAway(result.away);
-      });
-    return () => {
-      cancelled = true;
-      if (latest.current) save(latest.current);
-    };
-  }, []);
-
-  const loaded = state !== null;
-  useEffect(() => {
-    if (!active || !loaded) return;
-    function tick() {
-      setState(current => {
-        if (!current) return current;
-        const result = advance(current, Date.now());
-        if (result.away) setAway(result.away);
-        return result.state;
-      });
-    }
-    tick();
-    const ticker = setInterval(tick, tickMs);
-    const saver = setInterval(() => latest.current && save(latest.current), saveMs);
-    function onVisibilityChange() {
-      if (document.hidden && latest.current) save(latest.current);
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      clearInterval(ticker);
-      clearInterval(saver);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      if (latest.current) save(latest.current);
-    };
-  }, [active, loaded]);
 
   if (!state) return <p className="session-side-game-status" role="status">Climbing the stairs…</p>;
-
-  function update(change: (current: SpireState) => SpireState, persist = false) {
-    setState(current => {
-      if (!current) return current;
-      const next = change(current);
-      if (persist && next !== current) save(next);
-      return next;
-    });
-  }
 
   const boss = isBoss(state.floor);
   const maxHp = monsterHp(state.floor);
@@ -99,7 +32,7 @@ export function SpireSiegeGame({ active }: { active: boolean }) {
       {away && (
         <div className="idle-game-away" role="note">
           <span>While you were away ({formatDuration(away.seconds)}): {formatAmount(away.kills)} monsters, +{formatAmount(away.gold)} gold</span>
-          <button type="button" aria-label="Dismiss" onClick={() => setAway(undefined)}>×</button>
+          <button type="button" aria-label="Dismiss" onClick={dismissAway}>×</button>
         </div>
       )}
       <div className="spire-siege-arena" data-boss={boss}>
