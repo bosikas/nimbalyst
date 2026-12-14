@@ -143,6 +143,12 @@ export class McpConfigService {
   // created by this host qualifies for built-in approval shortcuts.
   private static readonly coreEndpoints = new WeakSet<object>();
 
+  private static readonly awmEndpoints = new WeakSet<object>();
+
+  static isBuiltinAwm(config: unknown): boolean {
+    return typeof config === 'object' && config !== null && this.awmEndpoints.has(config);
+  }
+
   static isBuiltinCore(config: unknown): boolean {
     return typeof config === 'object' && config !== null && this.coreEndpoints.has(config);
   }
@@ -289,12 +295,14 @@ export class McpConfigService {
         }
         for (const shortName of extensionShortNames) {
           if (!shortName) continue;
-          config[extensionServerConfigKey(shortName)] = {
+          const key = extensionServerConfigKey(shortName);
+          config[key] = {
             type: transport,
             transport,
             url: endpointUrl(extensionServerEndpointPath(shortName)),
             ...(authHeaders ? { headers: { ...authHeaders } } : {}),
           };
+          if (shortName === 'awm') McpConfigService.awmEndpoints.add(config[key]);
         }
       }
     }

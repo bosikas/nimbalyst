@@ -1,3 +1,5 @@
+import { AISessionsRepository } from '@nimbalyst/runtime/storage/repositories/AISessionsRepository';
+import { isAwmWorker } from '../../mcp/tools/awmQuestions';
 import { randomUUID } from 'node:crypto';
 import type { AcpFormElicitationHandler } from '@nimbalyst/runtime/ai/server/protocols/GrokACPProtocol';
 import type {
@@ -125,6 +127,8 @@ async function presentForm(
 ): Promise<FormResponse> {
   const { sessionId, workspacePath, signal } = context;
   if (signal.aborted) return { action: 'cancel' };
+  // Decline unrelated requests without publishing a widget or granting permission.
+  if (isAwmWorker((await AISessionsRepository.get(sessionId))?.metadata)) return { action: 'decline' };
   const promptId = `acp-elicitation-${randomUUID()}`;
   const input = { fields: form.fields };
   await persistInteractivePromptToolUse({

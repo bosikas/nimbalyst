@@ -156,6 +156,14 @@ afterEach(async () => {
 });
 
 describe("Codex first answer delivery", () => {
+  it("redirects AWM worker questions to the report without waiting", async () => {
+    const session = { id: "session", provider: "openai-codex", workspacePath: "/workspace",
+      metadata: { sessionOwner: { extensionId: "com.marius.awm" }, ownerMetadata: { awm: { runId: "run" } } } };
+    mocks.get.mockResolvedValueOnce(session);
+    const result = await handleAskUserQuestion({ questions: [question] }, "session", {});
+    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("awm_report") }] });
+  });
+
   it("recovers the first answer after the turn ended without an MCP abort", async () => {
     const turn = setup();
     const { pending } = await openQuestion();

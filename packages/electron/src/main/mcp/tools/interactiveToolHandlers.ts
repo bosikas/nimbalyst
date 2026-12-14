@@ -3,6 +3,7 @@ import Store from '../../utils/privateSettingsStore';
 export { handleAskUserQuestion } from './askUserQuestionHandler';
 import { BrowserWindow, ipcMain } from "electron";
 import { AgentMessagesRepository } from "@nimbalyst/runtime/storage/repositories/AgentMessagesRepository";
+import { isAwmWorker, redirectAwmQuestion } from "./awmQuestions";
 import { AISessionsRepository } from "@nimbalyst/runtime/storage/repositories/AISessionsRepository";
 import { TranscriptMigrationRepository } from "@nimbalyst/runtime/storage/repositories/TranscriptMigrationRepository";
 import { getSessionStateManager } from "@nimbalyst/runtime/ai/server/SessionStateManager";
@@ -1192,6 +1193,7 @@ export async function handleRequestUserInput(
   }
 
   const promptSession = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
+  if (isAwmWorker(promptSession?.metadata)) return redirectAwmQuestion();
   if (promptSession?.provider === "mistral-vibe" && sessionId) {
     const result = await deferVibeInteractivePrompt({
       sessionId, toolName: "PromptForUserInput",

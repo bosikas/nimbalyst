@@ -2,6 +2,7 @@ import { deferVibeInteractivePrompt } from "./deferVibeInteractivePrompt";
 import { codexQuestionTurns } from "../../services/ai/codexQuestionTurns";
 import { BrowserWindow, ipcMain } from "electron";
 import { AgentMessagesRepository } from "@nimbalyst/runtime/storage/repositories/AgentMessagesRepository";
+import { isAwmWorker, redirectAwmQuestion } from "./awmQuestions";
 import { AISessionsRepository } from "@nimbalyst/runtime/storage/repositories/AISessionsRepository";
 import { getSessionStateManager } from "@nimbalyst/runtime/ai/server/SessionStateManager";
 import { setSessionPendingPrompt } from "../../services/ai/pendingPromptPersistence";
@@ -134,6 +135,9 @@ export async function handleAskUserQuestion(
     };
   }
 
+  const session = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
+  if (isAwmWorker(session?.metadata)) return redirectAwmQuestion();
+
   const questionId =
     (await resolveToolUseIdFromMcpRequest(
       request,
@@ -162,7 +166,6 @@ export async function handleAskUserQuestion(
   // synthetic tool_result (below) to flip the widget to answered. `isCliSession`
   // is still needed by the settle path (CLI defers turn-state to the PID watcher).
   const isCliSession = await isClaudeCliSession(sessionId);
-  const session = sessionId ? await AISessionsRepository.get(sessionId) : undefined;
   const provider = session?.provider;
   if (provider === "mistral-vibe" && sessionId) {
     return deferVibeInteractivePrompt({

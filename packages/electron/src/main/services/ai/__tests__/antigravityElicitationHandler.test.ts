@@ -14,6 +14,20 @@ vi.mock('../../../mcp/tools/interactivePromptTranscript', () => ({
   persistInteractivePromptToolResult: logResult,
 }));
 
+const getSession = vi.hoisted(() => vi.fn());
+vi.mock('@nimbalyst/runtime/storage/repositories/AISessionsRepository', () => ({ AISessionsRepository: { get: getSession } }));
+
+it('declines native questions before creating an AWM session widget', async () => {
+  getSession.mockResolvedValue({ metadata: {
+    sessionOwner: { extensionId: 'com.marius.awm' }, ownerMetadata: { awm: { runId: 'run' } },
+  } });
+  const context = { sessionId: 'local', workspacePath: '/work', signal: new AbortController().signal };
+  expect(await presentCodexQuestion({ questions: [{ id: 'q', question: 'Choose?' }] }, context)).toEqual({ answers: {} });
+  expect(await presentCodexElicitation({ ...request, serverName: 'external' }, context)).toEqual({ action: 'decline' });
+  expect(logQuestion).not.toHaveBeenCalled();
+  expect(runForm).not.toHaveBeenCalled();
+});
+
 const request: Parameters<AcpFormElicitationHandler>[0] = {
   mode: 'form', sessionId: 'native-session', message: 'Choose a release.',
   requestedSchema: {

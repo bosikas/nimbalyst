@@ -35,6 +35,21 @@ function createAsyncEventStream(events: any[]): AsyncIterable<any> {
 registerSessionStoreFixture();
 
 describe('OpenAICodexProvider', () => {
+  it('preapproves only the host AWM report even in ask mode', async () => {
+    configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null, extensionMcpServerNamesLoader: () => ['awm'] });
+    try {
+      const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
+      const servers = await provider.mcpConfigService.getMcpServersConfig({ workspacePath: process.cwd() });
+      const endpoint = servers['nimbalyst-awm'];
+      const tools = (server: unknown) =>
+        provider.buildCodexConfigOverrides({ 'nimbalyst-awm': server }, [], process.cwd(), 'ask').mcp_servers['nimbalyst-awm'].tools;
+      expect(tools(endpoint)).toEqual({ awm_report: { approval_mode: 'approve' } });
+      expect(tools({ ...endpoint })).toBeUndefined();
+    } finally {
+      configureMcpServers({ extensionMcpServerNamesLoader: null });
+    }
+  });
+
   it('only preapproves routine tools on the actual built-in endpoint in trusted edit mode', async () => {
     configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null });
     const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;

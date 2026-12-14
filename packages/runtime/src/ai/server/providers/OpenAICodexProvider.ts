@@ -2267,10 +2267,14 @@ export class OpenAICodexProvider extends BaseAgentProvider {
         const codexServerName = this.toCodexServerName(serverName, usedServerNames);
         const routine = this.transport === 'app-server' && (mode === 'allow-all' || mode === 'bypass-all')
           && serverName === 'nimbalyst' && McpConfigService.isBuiltinCore(serverConfig);
+        // AWM validates the caller, turn and assignment token on receipt.
+        const report = this.transport === 'app-server' && serverName === 'nimbalyst-awm'
+          && McpConfigService.isBuiltinAwm(serverConfig);
+        const approved = report ? ['awm_report'] : routine ? routineCoreTools : [];
         codexMcpServers[codexServerName] = {
           ...converted,
           ...codexToolExposure(serverName, serverConfig as Record<string, unknown>),
-          ...(routine ? { tools: Object.fromEntries(routineCoreTools.map(name => [name, { approval_mode: 'approve' }])) } : {}),
+          ...(approved.length ? { tools: Object.fromEntries(approved.map(name => [name, { approval_mode: 'approve' }])) } : {}),
         };
       }
     }
