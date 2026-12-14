@@ -9,6 +9,7 @@ import { EchoOrbitGame } from './sideGames/EchoOrbitGame';
 import { DiceHeistGame } from './sideGames/DiceHeistGame';
 import { PollenDashGame } from './sideGames/PollenDashGame';
 import { DeepDrillGame } from './sideGames/DeepDrillGame';
+import { SpireSiegeGame } from './sideGames/SpireSiegeGame';
 import './sessionSideGame.css';
 
 const games = {
@@ -21,6 +22,7 @@ const games = {
   echoOrbit: { label: 'Echo Orbit', Component: EchoOrbitGame },
   diceHeist: { label: 'Dice Heist', Component: DiceHeistGame },
   deepDrill: { label: 'Deep Drill', Component: DeepDrillGame },
+  spireSiege: { label: 'Spire Siege', Component: SpireSiegeGame },
 };
 type GameId = keyof typeof games;
 const gameIds = Object.keys(games) as GameId[];

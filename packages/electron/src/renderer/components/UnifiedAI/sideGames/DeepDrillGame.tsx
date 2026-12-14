@@ -94,7 +94,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
         Buy rigs to dig deeper and earn ore. Deeper rock pays more. The mine keeps digging at reduced speed while you are away.
       </p>
       {away && (
-        <div className="deep-drill-away" role="note">
+        <div className="idle-game-away" role="note">
           <span>While you were away ({formatDuration(away.seconds)}): +{formatAmount(away.depth)} m, +${formatAmount(away.money)}</span>
           <button type="button" aria-label="Dismiss" onClick={() => setAway(undefined)}>×</button>
         </div>
@@ -109,7 +109,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
       <p className="session-side-game-status" role="status">
         ${formatAmount(state.money)} · {formatAmount(rate)} m/s · ${formatAmount(rate * oreValue(state))}/s
       </p>
-      <div className="deep-drill-tabs" role="group" aria-label="Deep Drill sections">
+      <div className="idle-game-tabs" role="group" aria-label="Deep Drill sections">
         {(['rigs', 'upgrades', 'rebore'] as Tab[]).map(id => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
             {id === 'rigs' ? 'Rigs' : id === 'upgrades' ? 'Upgrades' : `Rebore${state.cores ? ` (${state.cores})` : ''}`}
@@ -118,7 +118,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
       </div>
 
       {tab === 'rigs' && (
-        <ul className="deep-drill-list">
+        <ul className="idle-game-list">
           {rigs.map((rig, id) => {
             const owned = state.rigs[id];
             const cost = rigCost(id, owned);
@@ -138,7 +138,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
           })}
           {state.perks.autoBuy > 0 && (
             <li>
-              <label className="deep-drill-toggle">
+              <label className="idle-game-toggle">
                 <input type="checkbox" checked={state.autoBuyOn}
                   onChange={event => act(s => ({ ...s, autoBuyOn: event.target.checked }), true)} />
                 Foreman buys rigs
@@ -149,7 +149,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
       )}
 
       {tab === 'upgrades' && (
-        <ul className="deep-drill-list">
+        <ul className="idle-game-list">
           {(Object.keys(upgrades) as UpgradeId[]).map(id => {
             const cost = upgradeCost(id, state.upgrades[id]);
             return (
@@ -177,7 +177,7 @@ export function DeepDrillGame({ active }: { active: boolean }) {
           <p className="session-side-game-status">
             {state.cores} Cores (+{state.cores * 5}%) · {state.rebores} rebores
           </p>
-          <ul className="deep-drill-list">
+          <ul className="idle-game-list">
             {(Object.keys(perks) as PerkId[]).map(id => {
               const level = state.perks[id];
               const maxed = level >= perks[id].max;

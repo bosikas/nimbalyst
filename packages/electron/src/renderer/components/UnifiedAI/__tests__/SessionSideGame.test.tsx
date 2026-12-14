@@ -282,6 +282,59 @@ describe('Deep Drill', () => {
   });
 });
 
+describe('Spire Siege', () => {
+  const now = Date.UTC(2026, 11, 14, 12);
+  let saved: unknown;
+  const invoke = vi.fn(async (channel: string, _key: string, value?: unknown) => {
+    if (channel === 'app-settings:get') return saved;
+    saved = value;
+    return undefined;
+  });
+
+  async function openSpire(progress: unknown) {
+    saved = progress;
+    vi.useFakeTimers({ now });
+    vi.stubGlobal('electronAPI', { invoke });
+    openGame();
+    chooseGame('spireSiege');
+    await act(async () => {});
+  }
+
+  function wait(seconds: number) {
+    for (let i = 0; i < seconds * 4; i++) act(() => vi.advanceTimersByTime(250));
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('kills monsters by hand, hires a hero and counts kills toward the next floor', async () => {
+    await openSpire(undefined);
+    for (let i = 0; i < 50; i++) pick('Attack Moss slime for 1');
+    expect(screen.getByRole('status').textContent).toBe('10 gold · 0 dps · 5/10 to climb');
+    pick('Level up Squire for 10 gold');
+    expect(screen.getByRole('status').textContent).toBe('0 gold · 1 dps · 5/10 to climb');
+  });
+
+  it('drops back a floor when the boss clock runs out, then lets the player retry', async () => {
+    await openSpire({ floor: 5, highest: 5, heroes: [1] });
+    expect(screen.getByText('Floor 5 · Boss')).toBeDefined();
+    wait(31);
+    expect(screen.getByText('Floor 4')).toBeDefined();
+    expect(screen.getByRole('status').textContent).not.toContain('to climb');
+    pick('Fight the boss');
+    expect(screen.getByText('Floor 5 · Boss')).toBeDefined();
+    expect(screen.getByRole('meter', { name: 'Boss timer' }).getAttribute('aria-valuenow')).toBe('30');
+  });
+
+  it('farms gold while away and ascends for Embers that boost damage', async () => {
+    await openSpire({ floor: 24, highest: 24, heroes: [0, 0, 0, 0, 10], savedAt: now - 3600 * 1000 });
+    expect(screen.getByRole('note').textContent).toContain('While you were away (1 h): 2.45K monsters, +25.2M gold');
+    pick('Ascend');
+    pick('Ascend for 7 Embers');
+    expect(saved).toMatchObject({ floor: 1, highest: 1, heroes: [0, 0, 0, 0, 0], gold: 0, embers: 7, ascensions: 1 });
+    expect(screen.getByRole('button', { name: 'Attack Moss slime for 1.7' })).toBeDefined();
+  });
+});
+
 describe('Echo Orbit', () => {
   it('replays interrupted flashes, checks the order, then adds a beat and keeps the best on a miss', () => {
     const advance = simulateFrames();

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- Spire Siege joins the chat game panel: an idle battler where heroes climb a spire of monsters and timed bosses, keep farming while you are away, and ascend for permanent Embers.
 - On wide windows the Sessions list stays open beside Files, trackers, extension panels and other views, and picking a session there opens it in the agent view.
 - Deep Drill joins the chat game panel: an idle mining game that saves your progress, keeps digging while you are away, and lets you rebore for permanent Cores.
 - Antigravity CLI sessions now load workspace, symlinked, and user skills natively instead of injecting skill lists or expanding slash skills into your prompts, pass app guidance natively into the system prompt, support PDF and audio attachments, use single-process lazy MCP loading with eager core tools, and show prepared request details in the context inspector.

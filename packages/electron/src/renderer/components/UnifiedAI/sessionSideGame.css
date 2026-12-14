@@ -527,7 +527,7 @@
 
 .deep-drill-game { display: grid; gap: 6px; }
 
-.deep-drill-away {
+.idle-game-away {
   display: flex;
   align-items: start;
   gap: 6px;
@@ -538,8 +538,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.deep-drill-away span { flex: 1; }
-.deep-drill-away button { color: var(--nim-text-muted); }
+.idle-game-away span { flex: 1; }
+.idle-game-away button { color: var(--nim-text-muted); }
 
 .deep-drill-shaft {
   --deep-drill-rock: var(--nim-warning);
@@ -570,7 +570,7 @@
 
 .deep-drill-dig { min-width: 60%; background: var(--nim-bg); }
 
-.deep-drill-tabs {
+.idle-game-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 2px;
@@ -579,10 +579,10 @@
   border-radius: 6px;
 }
 
-.deep-drill-tabs button { padding: 3px 4px; border-radius: 4px; }
-.deep-drill-tabs button[aria-pressed="true"] { background: var(--nim-bg-tertiary); color: var(--nim-text); }
+.idle-game-tabs button { padding: 3px 4px; border-radius: 4px; }
+.idle-game-tabs button[aria-pressed="true"] { background: var(--nim-bg-tertiary); color: var(--nim-text); }
 
-.deep-drill-list {
+.idle-game-list {
   display: grid;
   gap: 4px;
   margin: 0;
@@ -590,7 +590,7 @@
   list-style: none;
 }
 
-.deep-drill-list button {
+.idle-game-list button {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 0 6px;
@@ -602,11 +602,67 @@
   font-variant-numeric: tabular-nums;
 }
 
-.deep-drill-list button:enabled:hover { border-color: var(--nim-primary); }
-.deep-drill-list button:disabled { opacity: 0.55; cursor: default; }
-.deep-drill-list strong { color: var(--nim-text); font-weight: 600; }
-.deep-drill-list small { grid-column: 1 / -1; color: var(--nim-text-muted); }
+.idle-game-list button:enabled:hover { border-color: var(--nim-primary); }
+.idle-game-list button:disabled { opacity: 0.55; cursor: default; }
+.idle-game-list strong { color: var(--nim-text); font-weight: 600; }
+.idle-game-list small { grid-column: 1 / -1; color: var(--nim-text-muted); }
 
-.deep-drill-toggle { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
+.idle-game-toggle { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
 .deep-drill-rebore { display: grid; gap: 6px; }
 .deep-drill-rebore p { margin: 0; line-height: 1.4; }
+
+.spire-siege-game { display: grid; gap: 6px; }
+
+.spire-siege-arena {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--nim-border);
+  border-radius: 8px;
+  background: linear-gradient(var(--nim-bg-secondary), color-mix(in srgb, var(--nim-primary) 12%, var(--nim-bg-secondary)));
+}
+
+.spire-siege-arena[data-boss="true"] {
+  border-color: var(--nim-error);
+  background: linear-gradient(var(--nim-bg-secondary), color-mix(in srgb, var(--nim-error) 14%, var(--nim-bg-secondary)));
+}
+
+.spire-siege-floor { color: var(--nim-text-muted); font-variant-numeric: tabular-nums; }
+.spire-siege-arena strong { color: var(--nim-text); }
+
+.spire-siege-monster {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.spire-siege-monster:focus-visible { outline: 2px solid var(--nim-border-focus); }
+
+.spire-siege-monster svg { inline-size: clamp(56px, 26cqw, 88px); color: var(--nim-success); }
+.spire-siege-monster svg[data-hue="1"] { color: var(--nim-primary); }
+.spire-siege-monster svg[data-hue="2"] { color: var(--nim-warning); }
+.spire-siege-monster svg[data-hue="3"] { color: var(--nim-text-muted); }
+.spire-siege-arena[data-boss="true"] .spire-siege-monster svg { color: var(--nim-error); inline-size: clamp(66px, 32cqw, 104px); }
+
+.spire-siege-bar {
+  inline-size: 100%;
+  block-size: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--nim-bg-tertiary);
+}
+
+.spire-siege-bar span { display: block; block-size: 100%; background: var(--nim-error); }
+.spire-siege-bar[data-kind="timer"] span { background: var(--nim-warning); }
+.spire-siege-arena small { color: var(--nim-text-muted); font-variant-numeric: tabular-nums; }
+.spire-siege-ascend { display: grid; gap: 6px; }
+.spire-siege-ascend p { margin: 0; line-height: 1.4; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .spire-siege-monster svg { animation: spire-siege-hit 160ms ease-out; }
+  @keyframes spire-siege-hit {
+    from { transform: scale(0.88) rotate(-4deg); }
+  }
+}

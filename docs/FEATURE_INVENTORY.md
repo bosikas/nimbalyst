@@ -110,7 +110,7 @@ Built-in provider lanes run independently using keys saved in Nimbalyst or a con
 - Live import of external Claude Code and Codex CLI sessions — opt in with **Follow external agent sessions** under **Settings → Agent Features** (OFF by default); follow sessions in open workspaces and their worktrees into the session list and open transcripts, including later title updates while preserving names set in Nimbalyst
 - Manual import of earlier Claude Code and Codex CLI sessions remains available with live following OFF
 - Session draft persistence (unsent input preserved)
-- Optional games in the spare gutter of wide desktop Agent Mode chats include Comet Hop, Needle Dive, Ripple Shot, Cargo Drop, Pollen Dash, Live Wire, Echo Orbit, Dice Heist, and Deep Drill. Each round keeps its progress while switching games or hiding the panel. Deep Drill is an idle mining game whose rigs, upgrades, and rebore prestige are saved in app settings and keep earning at reduced speed while you are away.
+- Optional games in the spare gutter of wide desktop Agent Mode chats include Comet Hop, Needle Dive, Ripple Shot, Cargo Drop, Pollen Dash, Live Wire, Echo Orbit, Dice Heist, Deep Drill, and Spire Siege. Each round keeps its progress while switching games or hiding the panel. Deep Drill is an idle mining game whose rigs, upgrades, and rebore prestige are saved in app settings and keep earning at reduced speed while you are away. Spire Siege is an idle battler where hired heroes climb floors with timed bosses, farm while you are away, and ascend for permanent Embers.
 - Read/unread indicators, with mark-all-read actions for a workstream and the macOS menu bar sessions panel
 - Auto-continue sessions after app restart
 - AI auto-naming of sessions after first turn
