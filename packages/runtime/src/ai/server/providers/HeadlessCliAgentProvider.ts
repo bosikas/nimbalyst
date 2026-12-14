@@ -728,9 +728,14 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
     const t = (raw ?? {}) as Record<string, unknown>;
     const id = typeof t.id === 'string' && t.id ? t.id : `call-${calls.size + 1}`;
     const known = calls.get(id);
-    const name = typeof t.name === 'string' && t.name ? t.name : known?.name ?? '';
+    const rawName = typeof t.name === 'string' && t.name && t.name !== 'unknown' ? t.name : '';
+    const name = rawName || known?.name || (typeof t.name === 'string' ? t.name : '');
     const input = (t.arguments && typeof t.arguments === 'object' ? t.arguments : known?.input ?? {}) as Record<string, unknown>;
-    const call: TurnToolCall = { id, name, input, isError: t.isError === true || known?.isError };
+    const resultObj = t.result && typeof t.result === 'object' ? (t.result as Record<string, unknown>) : null;
+    const resultFailed = resultObj !== null
+      && (resultObj.success === false || resultObj.status === 'failed' || resultObj.isError === true);
+    const isError = (t.isError === true || resultFailed || known?.isError === true) || undefined;
+    const call: TurnToolCall = { id, name, input, isError };
     calls.set(id, call);
     if (t.result === undefined || !name || this.hookPostedCalls.has(id)) return;
     this.hookPostedCalls.add(id);

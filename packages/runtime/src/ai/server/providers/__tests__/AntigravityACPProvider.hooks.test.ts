@@ -12,6 +12,7 @@ import { BaseAgentProvider } from '../BaseAgentProvider';
 import { AntigravityACPProvider } from '../AntigravityACPProvider';
 import type { TurnToolCall } from '../antigravityProjectHooks';
 import { AntigravityACPProtocol } from '../../protocols/AntigravityACPProtocol';
+import { mapAntigravitySessionUpdate } from '../../protocols/headless/AntigravityRecordMapper';
 import { AISessionsRepository } from '../../../../storage/repositories/AISessionsRepository';
 
 let workspace: string;
@@ -85,6 +86,79 @@ it('runs PostToolUse once per call when its result arrives, under the tool name 
   await provider.record(calls, { id: 'c1', result: 'ok' });
   expect(() => readFileSync(join(workspace, 'post.json'))).toThrow();
   expect([...calls.values()]).toEqual([{ id: 'c1', name: 'mcp__nimbalyst-awm__awm_report', input: { turnId: 't' }, isError: undefined }]);
+});
+
+it('preserves the tool name across mapped ACP tool_call_update results whose placeholder name is unknown', async () => {
+  const provider = new TestProvider();
+  const calls = new Map<string, TurnToolCall>();
+  const [callEvent] = mapAntigravitySessionUpdate({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'mcp-1',
+    title: 'call_mcp_tool',
+    rawInput: { ServerName: 'nimbalyst-awm', ToolName: 'awm_report', Arguments: { turnId: '0:1:author:0#1', exit: 'completed' } },
+  }, workspace);
+  const [resultEvent] = mapAntigravitySessionUpdate({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'mcp-1',
+    status: 'completed',
+    rawOutput: { accepted: true },
+  }, workspace);
+  expect(resultEvent.toolResult?.name).toBe('unknown');
+
+  await provider.record(calls, callEvent.toolCall);
+  await provider.record(calls, resultEvent.toolResult);
+
+  const payload = JSON.parse(readFileSync(join(workspace, 'post.json'), 'utf8'));
+  expect(payload).toMatchObject({
+    hook_event_name: 'PostToolUse',
+    session_id: 's',
+    tool_name: 'mcp__nimbalyst-awm__awm_report',
+    tool_input: { turnId: '0:1:author:0#1', exit: 'completed' },
+  });
+  expect([...calls.values()]).toEqual([{
+    id: 'mcp-1',
+    name: 'mcp__nimbalyst-awm__awm_report',
+    input: { turnId: '0:1:author:0#1', exit: 'completed' },
+    isError: undefined,
+  }]);
+});
+
+it('treats failed ACP tool_call_update results as PostToolUseFailure and marks the call isError', async () => {
+  writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({ hooks: {
+    PostToolUse: [{ matcher: 'mcp__.*awm_report', hooks: [{ type: 'command', command: `cat > "$CLAUDE_PROJECT_DIR/post.json"` }] }],
+    PostToolUseFailure: [{ matcher: 'mcp__.*awm_report', hooks: [{ type: 'command', command: `cat > "$CLAUDE_PROJECT_DIR/fail.json"` }] }],
+  } }));
+  const provider = new TestProvider();
+  const calls = new Map<string, TurnToolCall>();
+  const [callEvent] = mapAntigravitySessionUpdate({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'mcp-2',
+    title: 'call_mcp_tool',
+    rawInput: { ServerName: 'nimbalyst-awm', ToolName: 'awm_report', Arguments: { turnId: '0:1:author:0#1' } },
+  }, workspace);
+  const [resultEvent] = mapAntigravitySessionUpdate({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'mcp-2',
+    status: 'failed',
+    rawOutput: 'validation failed',
+  }, workspace);
+
+  await provider.record(calls, callEvent.toolCall);
+  await provider.record(calls, resultEvent.toolResult);
+
+  expect(() => readFileSync(join(workspace, 'post.json'))).toThrow();
+  const payload = JSON.parse(readFileSync(join(workspace, 'fail.json'), 'utf8'));
+  expect(payload).toMatchObject({
+    hook_event_name: 'PostToolUseFailure',
+    session_id: 's',
+    tool_name: 'mcp__nimbalyst-awm__awm_report',
+  });
+  expect([...calls.values()]).toEqual([{
+    id: 'mcp-2',
+    name: 'mcp__nimbalyst-awm__awm_report',
+    input: { turnId: '0:1:author:0#1' },
+    isError: true,
+  }]);
 });
 
 it('never injects workspaceSkillIndex into user prompts and routes SessionStart hook context out-of-band', async () => {
