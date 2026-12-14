@@ -1,17 +1,28 @@
 // Little Automaton: an idle programming game. The player writes a short loop of
 // instruction tiles and a robot runs it on a garden grid. All rules are pure
 // functions so the component only renders state and the tests can drive them.
+// Soil wears out when the same crop is harvested from a cell twice in a row, so
+// good programs rotate crops or compost. Selling the farm trades everything for
+// Blueprints, which buy lasting perks.
 
 export const littleAutomatonSettingsKey = 'sideGameLittleAutomaton';
 const awayThresholdSeconds = 10;
 const awayCapSeconds = 8 * 3600;
 const awayEfficiency = 0.5;
-const maxStepsPerRun = 20000;
+const maxStepsPerRun = 300000;
+/** Coins earned on one farm before it can be sold. */
+export const sellFarmCoins = 1e6;
+/** `pace` scales all crop prices; the game is tuned for a visit every six hours. */
+export const tuning = { pace: 0.5 };
+const soilRegenPerSecond = 0.005;
+const rotationBonus = 0.1;
 
 export const crops = {
-  radish: { name: 'Radish', grow: 5, value: 1 },
-  carrot: { name: 'Carrot', grow: 12, value: 4 },
-  pumpkin: { name: 'Pumpkin', grow: 30, value: 15 },
+  // `wear` is the soil a repeat harvest of the same crop takes from its cell.
+  radish: { name: 'Radish', grow: 5, value: 1, wear: 0.02 },
+  carrot: { name: 'Carrot', grow: 12, value: 4, wear: 0.08 },
+  pumpkin: { name: 'Pumpkin', grow: 30, value: 15, wear: 0.15 },
+  sunflower: { name: 'Sunflower', grow: 90, value: 60, wear: 0.25 },
 } as const;
 export type CropId = keyof typeof crops;
 
@@ -26,7 +37,9 @@ export const instructions = {
   water: { label: 'Water', price: 60 },
   ifEmpty: { label: 'If empty', price: 80 },
   plantCarrot: { label: 'Plant carrot', price: 100 },
+  compost: { label: 'Compost', price: 300 },
   plantPumpkin: { label: 'Plant pumpkin', price: 600 },
+  plantSunflower: { label: 'Plant sunflower', price: 5000 },
 } as const;
 export type InstructionId = keyof typeof instructions;
 const instructionIds = Object.keys(instructions) as InstructionId[];
@@ -38,34 +51,55 @@ export const instructionHelp: Record<InstructionId, string> = {
   left: 'Step one cell left, wrapping to the end of the row.',
   up: 'Step one cell up, wrapping to the bottom.',
   plantRadish: 'Plant a radish on empty soil.',
-  harvest: 'Pick a ripe crop and sell it.',
+  harvest: 'Pick a ripe crop and sell it. Poor soil sells for less.',
   ifRipe: 'Skip the next tile unless this crop is ripe.',
   water: 'Halve the growing time left on this crop.',
   ifEmpty: 'Skip the next tile unless this cell is empty.',
   plantCarrot: 'Plant a carrot on empty soil.',
+  compost: 'Restore this cell\'s soil to full.',
   plantPumpkin: 'Plant a pumpkin on empty soil.',
+  plantSunflower: 'Plant a sunflower on empty soil.',
 };
 
 const plants: Partial<Record<InstructionId, CropId>> = {
-  plantRadish: 'radish', plantCarrot: 'carrot', plantPumpkin: 'pumpkin',
+  plantRadish: 'radish', plantCarrot: 'carrot', plantPumpkin: 'pumpkin', plantSunflower: 'sunflower',
 };
 
 export const upgrades = {
-  speed: { name: 'Faster motor', max: 8, cost: (level: number) => 25 * 3 ** level },
-  memory: { name: 'More memory', max: 6, cost: (level: number) => 30 * 4 ** level },
-  land: { name: 'Bigger garden', max: 3, cost: (level: number) => 200 * 8 ** level },
+  speed: { name: 'Faster motor', max: 10, cost: (level: number) => 40 * 2.6 ** level },
+  memory: { name: 'More memory', max: 8, cost: (level: number) => 50 * 3.5 ** level },
+  land: { name: 'Bigger garden', max: 5, cost: (level: number) => 300 * 6 ** level },
 } as const;
 export type UpgradeId = keyof typeof upgrades;
+
+export const blueprintPerks = {
+  goldenSeeds: { name: 'Golden seeds', effect: 'Crops sell for 25% more', max: 10, cost: (level: number) => level + 1 },
+  overclock: { name: 'Overclock', effect: 'The robot runs 25% faster', max: 6, cost: (level: number) => 2 * (level + 1) },
+  sprinklers: { name: 'Sprinklers', effect: 'Crops grow 15% faster', max: 4, cost: (level: number) => 2 * (level + 1) },
+  richSoil: { name: 'Rich soil', effect: 'Worn soil never drops below a higher floor', max: 2, cost: (level: number) => 3 * (level + 1) },
+  toolkit: { name: 'Toolkit', effect: 'Keep unlocked tiles and the program when you sell', max: 1, cost: () => 3 },
+} as const;
+export type BlueprintPerkId = keyof typeof blueprintPerks;
+const zeroPerks = (): Record<BlueprintPerkId, number> => ({ goldenSeeds: 0, overclock: 0, sprinklers: 0, richSoil: 0, toolkit: 0 });
 
 export interface Cell {
   crop: CropId | null;
   /** Seconds until ripe; 0 means ripe. */
   grow: number;
+  /** Soil quality from the rich-soil floor up to 1; harvests sell for this share. */
+  soil: number;
+  /** The crop last harvested here, for rotation. */
+  last: CropId | null;
 }
 
 export interface AutomatonState {
-  version: 1;
+  version: 2;
   coins: number;
+  /** Coins earned on this farm, toward selling it. */
+  earned: number;
+  blueprints: number;
+  farmsSold: number;
+  perks: Record<BlueprintPerkId, number>;
   harvested: number;
   program: InstructionId[];
   pc: number;
@@ -87,8 +121,21 @@ export function gridSize(state: Pick<AutomatonState, 'levels'>) {
   return 3 + state.levels.land;
 }
 
-export function stepsPerSecond(state: Pick<AutomatonState, 'levels'>) {
-  return 1.5 ** state.levels.speed;
+export function stepsPerSecond(state: Pick<AutomatonState, 'levels' | 'perks'>) {
+  return 1.5 ** state.levels.speed * 1.25 ** state.perks.overclock;
+}
+
+function growRate(state: Pick<AutomatonState, 'perks'>) {
+  return 1 + 0.15 * state.perks.sprinklers;
+}
+
+export function soilFloor(state: Pick<AutomatonState, 'perks'>) {
+  return 0.2 + 0.2 * state.perks.richSoil;
+}
+
+/** Price multiplier: Golden seeds plus 5% per unspent Blueprint. */
+export function priceBonus(state: Pick<AutomatonState, 'perks' | 'blueprints'>) {
+  return tuning.pace * (1 + 0.25 * state.perks.goldenSeeds) * (1 + 0.05 * state.blueprints);
 }
 
 export function programSlots(state: Pick<AutomatonState, 'levels'>) {
@@ -96,12 +143,13 @@ export function programSlots(state: Pick<AutomatonState, 'levels'>) {
 }
 
 function emptyCells(size: number): Cell[] {
-  return Array.from({ length: size * size }, () => ({ crop: null, grow: 0 }));
+  return Array.from({ length: size * size }, (): Cell => ({ crop: null, grow: 0, soil: 1, last: null }));
 }
 
 export function newAutomaton(now: number): AutomatonState {
   return {
-    version: 1, coins: 0, harvested: 0, program: [], pc: 0, robot: 0, cells: emptyCells(3), progress: 0,
+    version: 2, coins: 0, earned: 0, blueprints: 0, farmsSold: 0, perks: zeroPerks(),
+    harvested: 0, program: [], pc: 0, robot: 0, cells: emptyCells(3), progress: 0,
     unlocked: [...starterInstructions], levels: { speed: 0, memory: 0, land: 0 }, savedAt: now,
   };
 }
@@ -124,15 +172,26 @@ export function loadAutomaton(saved: unknown, now: number): AutomatonState {
   const size = gridSize({ levels });
   const unlocked = Array.isArray(data.unlocked) ? data.unlocked.filter(isInstruction) : [];
   const program = Array.isArray(data.program) ? data.program.filter(isInstruction) : [];
+  const perks = Object.fromEntries((Object.keys(blueprintPerks) as BlueprintPerkId[]).map(id =>
+    [id, Math.min(blueprintPerks[id].max, Math.floor(count(data.perks?.[id])))])) as Record<BlueprintPerkId, number>;
+  const isCrop = (value: unknown): value is CropId => typeof value === 'string' && value in crops;
   const cells = emptyCells(size).map((cell, i) => {
     const old = data.cells?.[i];
-    return old && typeof old.crop === 'string' && old.crop in crops
-      ? { crop: old.crop as CropId, grow: Math.min(crops[old.crop as CropId].grow, count(old.grow)) }
-      : cell;
+    if (!old || typeof old !== 'object') return cell;
+    const soil = Math.min(1, Math.max(soilFloor({ perks }), count(old.soil, 1)));
+    const last = isCrop(old.last) ? old.last : null;
+    const crop: unknown = old.crop;
+    return isCrop(crop)
+      ? { crop, grow: Math.min(crops[crop].grow, count(old.grow)), soil, last }
+      : { ...cell, soil, last };
   });
   return {
     ...fresh,
     coins: count(data.coins),
+    earned: count(data.earned),
+    blueprints: Math.floor(count(data.blueprints)),
+    farmsSold: Math.floor(count(data.farmsSold)),
+    perks,
     harvested: Math.floor(count(data.harvested)),
     program: program.slice(0, programSlots({ levels })),
     pc: 0,
@@ -144,9 +203,13 @@ export function loadAutomaton(saved: unknown, now: number): AutomatonState {
   };
 }
 
-function grow(cells: Cell[], seconds: number) {
+function grow(cells: Cell[], seconds: number, rate: number) {
   if (seconds <= 0) return cells;
-  return cells.map(cell => cell.crop && cell.grow > 0 ? { ...cell, grow: Math.max(0, cell.grow - seconds) } : cell);
+  return cells.map(cell => {
+    const soil = Math.min(1, cell.soil + soilRegenPerSecond * seconds);
+    const growLeft = cell.crop && cell.grow > 0 ? Math.max(0, cell.grow - seconds * rate) : cell.grow;
+    return soil === cell.soil && growLeft === cell.grow ? cell : { ...cell, soil, grow: growLeft };
+  });
 }
 
 function move(robot: number, size: number, dx: number, dy: number) {
@@ -160,7 +223,7 @@ function step(state: AutomatonState): AutomatonState {
   const size = gridSize(state);
   const op = state.program[state.pc];
   const cell = state.cells[state.robot];
-  let { robot, coins, harvested, cells } = state;
+  let { robot, coins, earned, harvested, cells } = state;
   let next = state.pc + 1;
   const setCell = (value: Cell) => {
     cells = cells.map((c, i) => i === robot ? value : c);
@@ -171,40 +234,47 @@ function step(state: AutomatonState): AutomatonState {
   else if (op === 'down') robot = move(robot, size, 0, 1);
   else if (op === 'up') robot = move(robot, size, 0, -1);
   else if (op === 'harvest' && cell.crop && cell.grow === 0) {
-    coins += crops[cell.crop].value;
+    const value = crops[cell.crop].value * cell.soil * priceBonus(state);
+    coins += value;
+    earned += value;
     harvested += 1;
-    setCell({ crop: null, grow: 0 });
-  } else if (op === 'water' && cell.crop && cell.grow > 0) setCell({ ...cell, grow: cell.grow / 2 });
+    // The same crop twice in a row wears the soil; a different one rests it a little.
+    const soil = cell.last === cell.crop
+      ? Math.max(soilFloor(state), cell.soil - crops[cell.crop].wear)
+      : Math.min(1, cell.soil + rotationBonus);
+    setCell({ crop: null, grow: 0, soil, last: cell.crop });
+  } else if (op === 'compost') setCell({ ...cell, soil: 1 }); else if (op === 'water' && cell.crop && cell.grow > 0) setCell({ ...cell, grow: cell.grow / 2 });
   else if (op === 'ifRipe' && !(cell.crop && cell.grow === 0)) next += 1;
   else if (op === 'ifEmpty' && cell.crop) next += 1;
   else if (plants[op] && !cell.crop) {
     const crop = plants[op]!;
-    setCell({ crop, grow: crops[crop].grow });
+    setCell({ ...cell, crop, grow: crops[crop].grow });
   }
-  return { ...state, robot, coins, harvested, cells, pc: next % state.program.length };
+  return { ...state, robot, coins, earned, harvested, cells, pc: next % state.program.length };
 }
 
 /** Runs the farm for `seconds`: crops grow continuously and the robot steps at its speed. */
 export function run(state: AutomatonState, seconds: number): AutomatonState {
-  if (!state.program.length) return { ...state, cells: grow(state.cells, seconds), progress: 0 };
+  const rate = growRate(state);
+  if (!state.program.length) return { ...state, cells: grow(state.cells, seconds, rate), progress: 0 };
   const speed = stepsPerSecond(state);
   let next = state;
   let left = seconds;
   for (let steps = 0; steps < maxStepsPerRun; steps += 1) {
     const untilStep = (1 - next.progress) / speed;
     if (untilStep > left) {
-      return { ...next, cells: grow(next.cells, left), progress: next.progress + left * speed };
+      return { ...next, cells: grow(next.cells, left, rate), progress: next.progress + left * speed };
     }
     left -= untilStep;
-    next = step({ ...next, cells: grow(next.cells, untilStep), progress: 0 });
+    next = step({ ...next, cells: grow(next.cells, untilStep, rate), progress: 0 });
   }
-  return { ...next, cells: grow(next.cells, left) };
+  return { ...next, cells: grow(next.cells, left, rate) };
 }
 
 /**
  * Coins per second the current program settles into. Runs it on an empty
- * garden for ten minutes and averages the last five, so slow starts and
- * one-off harvests do not inflate the figure.
+ * garden for ten minutes and averages the last five, so slow starts, fresh
+ * soil and one-off harvests do not inflate the figure.
  */
 export function programRate(state: AutomatonState) {
   if (!state.program.length) return 0;
@@ -221,7 +291,10 @@ export function advance(state: AutomatonState, now: number): { state: AutomatonS
   if (elapsed <= awayThresholdSeconds) return { state: run({ ...state, savedAt: now }, elapsed) };
   const seconds = Math.min(elapsed, awayCapSeconds);
   const coins = Math.floor(programRate(state) * seconds * awayEfficiency);
-  const next = { ...state, coins: state.coins + coins, cells: grow(state.cells, seconds), savedAt: now };
+  const next = {
+    ...state, coins: state.coins + coins, earned: state.earned + coins,
+    cells: grow(state.cells, seconds, growRate(state)), savedAt: now,
+  };
   return { state: next, away: coins ? { seconds, coins } : undefined };
 }
 
@@ -260,4 +333,33 @@ export function buyUpgrade(state: AutomatonState, id: UpgradeId): AutomatonState
   });
   const robot = Math.floor(state.robot / oldSize) * size + state.robot % oldSize;
   return { ...state, coins: state.coins - cost, levels, cells, robot };
+}
+
+/** Blueprints for selling this farm: the square root of what it earned, in steps of `sellFarmCoins`. */
+export function sellFarmReward(state: AutomatonState) {
+  if (state.earned < sellFarmCoins) return 0;
+  return Math.floor(3 * Math.sqrt(state.earned / sellFarmCoins));
+}
+
+/** Starts a new farm. Toolkit keeps unlocked tiles and the program. */
+export function sellFarm(state: AutomatonState): AutomatonState {
+  const reward = sellFarmReward(state);
+  if (!reward) return state;
+  const fresh = newAutomaton(state.savedAt);
+  const keep = state.perks.toolkit > 0;
+  return {
+    ...fresh,
+    blueprints: state.blueprints + reward,
+    farmsSold: state.farmsSold + 1,
+    perks: state.perks,
+    unlocked: keep ? state.unlocked : fresh.unlocked,
+    program: keep ? state.program.slice(0, programSlots(fresh)) : [],
+  };
+}
+
+export function buyBlueprintPerk(state: AutomatonState, id: BlueprintPerkId): AutomatonState {
+  const level = state.perks[id];
+  const cost = blueprintPerks[id].cost(level);
+  if (level >= blueprintPerks[id].max || state.blueprints < cost) return state;
+  return { ...state, blueprints: state.blueprints - cost, perks: { ...state.perks, [id]: level + 1 } };
 }

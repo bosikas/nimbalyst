@@ -578,11 +578,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.deep-drill-dig { min-width: 60%; min-height: 26px; margin-top: 3px; background: var(--nim-bg); }
 
 .idle-game-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--nim-border);
@@ -619,8 +619,31 @@
 .idle-game-list small { grid-column: 1 / -1; color: var(--nim-text-muted); }
 
 .idle-game-toggle { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
-.deep-drill-rebore { display: grid; gap: 6px; }
-.deep-drill-rebore p { margin: 0; line-height: 1.4; }
+.idle-game-prestige { display: grid; gap: 6px; }
+.idle-game-prestige p { margin: 0; line-height: 1.4; }
+.idle-game-note { margin: 0; color: var(--nim-text-muted); line-height: 1.4; }
+li.idle-game-note { padding: 2px 4px; }
+
+.idle-game-controls { display: flex; gap: 4px; inline-size: 100%; margin-top: 3px; }
+.idle-game-controls > button { flex: 1; min-height: 26px; }
+.idle-game-controls > button[aria-pressed="true"] { border-color: var(--nim-warning); color: var(--nim-warning); }
+
+.deep-drill-heat {
+  inline-size: 100%;
+  block-size: 4px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--nim-bg-tertiary);
+}
+
+.deep-drill-heat span { display: block; block-size: 100%; background: var(--nim-warning); transition: inline-size 250ms linear; }
+.deep-drill-heat[data-hot="true"] span { background: var(--nim-error); }
+
+.deep-drill-artifacts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; line-height: 1.35; }
+.deep-drill-artifacts li { padding: 2px 6px; border-radius: 4px; color: var(--nim-text-muted); }
+.deep-drill-artifacts li[data-found="true"] { background: var(--nim-bg-tertiary); color: var(--nim-text); }
+.spire-siege-boon { padding: 6px; border: 1px solid var(--nim-primary); border-radius: 8px; }
 
 .spire-siege-game { display: grid; gap: 6px; }
 
@@ -675,8 +698,6 @@
 .spire-siege-bar span { display: block; block-size: 100%; background: var(--nim-error); }
 .spire-siege-bar[data-kind="timer"] span { background: var(--nim-warning); }
 .spire-siege-arena small { color: var(--nim-text-muted); font-variant-numeric: tabular-nums; }
-.spire-siege-ascend { display: grid; gap: 6px; }
-.spire-siege-ascend p { margin: 0; line-height: 1.4; }
 
 @media (prefers-reduced-motion: no-preference) {
   .spire-siege-monster svg { animation: spire-siege-hit 160ms ease-out; }
@@ -704,8 +725,9 @@
   aspect-ratio: 1;
   border: 2px solid transparent;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--nim-warning) 18%, var(--nim-bg-tertiary));
-  transition: border-color 120ms;
+  /* Rich soil is darker; worn soil fades toward the plain tile. */
+  background: color-mix(in srgb, var(--nim-warning) calc(var(--soil, 1) * 24%), var(--nim-bg-tertiary));
+  transition: border-color 120ms, background-color 400ms;
 }
 
 .little-automaton-garden span[data-robot="true"] { border-color: var(--nim-primary); }
@@ -720,6 +742,8 @@
 
 .little-automaton-garden span[data-crop="carrot"] i { border-radius: 50% 50% 50% 50% / 30% 30% 70% 70%; }
 .little-automaton-garden span[data-crop="pumpkin"] i { border-radius: 45%; inline-size: 70%; }
+.little-automaton-garden span[data-crop="sunflower"] i { border-radius: 50%; inline-size: 75%; outline: 2px dotted var(--nim-success); outline-offset: -3px; }
+.little-automaton-garden span[data-ripe="true"][data-crop="sunflower"] i { background: var(--nim-warning); outline-color: var(--nim-text-muted); }
 .little-automaton-garden span[data-ripe="true"][data-crop="radish"] i { background: var(--nim-error); }
 .little-automaton-garden span[data-ripe="true"][data-crop="carrot"] i { background: var(--nim-warning); }
 .little-automaton-garden span[data-ripe="true"][data-crop="pumpkin"] i { background: color-mix(in srgb, var(--nim-warning) 60%, var(--nim-error)); }

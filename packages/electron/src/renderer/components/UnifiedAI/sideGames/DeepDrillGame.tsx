@@ -2,14 +2,21 @@ import React, { useState } from 'react';
 import { useIdleGame } from './useIdleGame';
 import { IdleAway, IdleHelp } from './IdleParts';
 import {
-  advance, buyPerk, buyRig, buyUpgrade, deepDrillSettingsKey, depthRate, digOnce, digPower,
-  formatAmount, formatDuration, headStartMoney, loadDrill, nextMilestone, offlineCapSeconds,
-  offlineEfficiency, oreValue, perks, rebore, reboreDepth, reboreReward, rigCost, rigOutput, rigs,
-  upgradeCost, upgrades, zoneAt, zones,
-  type AwayReport, type DrillState, type PerkId, type UpgradeId,
+  advance, artifacts, buyPerk, buyRelic, buyRig, buyUpgrade, deepDrillSettingsKey, depthRate, digOnce,
+  digValue, formatAmount, formatDuration, foundArtifacts, headStartMoney, heatRate, incomeRate, loadDrill,
+  newPlanet, nextMilestone, offlineCapSeconds, offlineEfficiency, perks, planetBonus,
+  planetDepth, planetName, planetReward, planetRule, power, rebore, reboreDepth, reboreReward, relics,
+  rigCost, rigOutput, rigs, toggleOverdrive, upgradeCost, upgrades, zoneAt, zones,
+  type DrillState, type PerkId, type RelicId, type UpgradeId,
 } from './deepDrill';
 
-type Tab = 'rigs' | 'upgrades' | 'rebore';
+type Tab = 'rigs' | 'upgrades' | 'rebore' | 'planets';
+
+/** Small rates such as 0.034 m/s need significant digits, not a K/M suffix. */
+export function formatRate(value: number) {
+  if (value <= 0) return '0';
+  return value >= 10 ? formatAmount(value) : value >= 0.01 ? Number(value.toPrecision(2)).toString() : value.toExponential(1);
+}
 
 export function DeepDrillGame({ active }: { active: boolean }) {
   const { state, away, dismissAway, update } = useIdleGame(active, { key: deepDrillSettingsKey, load: loadDrill, advance });
@@ -17,32 +24,44 @@ export function DeepDrillGame({ active }: { active: boolean }) {
 
   if (!state) return <p className="session-side-game-status" role="status">Loading your mine…</p>;
 
-  const rate = depthRate(state);
   const zone = zoneAt(state.depth);
   const nextZone = zones.find(z => z.from > state.depth);
-  const reward = reboreReward(state.depth);
+  const tabs: [Tab, string][] = [
+    ['rigs', 'Rigs'], ['upgrades', 'Upgrades'],
+    ['rebore', `Rebore${state.cores ? ` (${formatAmount(state.cores)})` : ''}`],
+    ['planets', `Planets${state.shards ? ` (${state.shards})` : ''}`],
+  ];
 
   return (
     <div className="deep-drill-game">
       <IdleHelp>
-        Buy rigs to dig deeper and earn ore. Deeper rock pays more. The mine keeps digging at reduced speed while you are away.
+        Rigs give digging power. Power earns money from ore, and deeper zones pay more, but rock gets harder the deeper you go. Overdrive triples power until the drill overheats. Rebore for Cores, then move to a new planet for Star Shards. Artifacts at record depths are yours for good. The mine keeps digging at reduced speed while you are away.
       </IdleHelp>
       {away && <IdleAway seconds={away.seconds} earned={`+${formatAmount(away.depth)} m, +$${formatAmount(away.money)}`} onDismiss={dismissAway} />}
       <div className="deep-drill-shaft" data-zone={zones.indexOf(zone)}>
         <strong aria-label={`Depth ${formatAmount(state.depth)} metres`}>{formatAmount(state.depth)} m</strong>
-        <span>{zone.name}{nextZone ? ` · ${nextZone.name} at ${formatAmount(nextZone.from)} m` : ''}</span>
-        <button type="button" className="arcade-action deep-drill-dig" onClick={() => update(digOnce)}>
-          Dig +{formatAmount(digPower(state))} m
-        </button>
+        <span>{planetName(state.planet)} · {zone.name}{nextZone ? ` · ${nextZone.name} at ${formatAmount(nextZone.from)} m` : ''}</span>
+        <div className="idle-game-controls">
+          <button type="button" className="arcade-action" onClick={() => update(digOnce)}
+            aria-label={`Dig for $${formatAmount(digValue(state))}`}>
+            Dig
+          </button>
+          <button type="button" className="arcade-action" aria-pressed={state.overdrive} disabled={state.overheated}
+            onClick={() => update(toggleOverdrive, true)}>
+            {state.overheated ? 'Cooling…' : state.overdrive ? 'Overdrive on' : 'Overdrive'}
+          </button>
+        </div>
+        <div className="deep-drill-heat" role="meter" aria-label="Drill heat" aria-valuemin={0} aria-valuemax={100}
+          aria-valuenow={Math.round(state.heat)} data-hot={state.overheated}>
+          <span style={{ inlineSize: `${state.heat}%` }} />
+        </div>
       </div>
       <p className="session-side-game-status" role="status">
-        ${formatAmount(state.money)} · {formatAmount(rate)} m/s · ${formatAmount(rate * oreValue(state))}/s
+        ${formatAmount(state.money)} · {formatRate(depthRate(state))} m/s · ${formatAmount(incomeRate(state))}/s
       </p>
       <div className="idle-game-tabs" role="group" aria-label="Deep Drill sections">
-        {(['rigs', 'upgrades', 'rebore'] as Tab[]).map(id => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
-            {id === 'rigs' ? 'Rigs' : id === 'upgrades' ? 'Upgrades' : `Rebore${state.cores ? ` (${state.cores})` : ''}`}
-          </button>
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
 
@@ -50,17 +69,16 @@ export function DeepDrillGame({ active }: { active: boolean }) {
         <ul className="idle-game-list">
           {rigs.map((rig, id) => {
             const owned = state.rigs[id];
-            const cost = rigCost(id, owned);
+            const cost = rigCost(id, owned, state);
             const milestone = nextMilestone(owned);
+            if (id > 0 && state.rigs[id - 1] === 0 && owned === 0) return null;
             return (
               <li key={rig.name}>
                 <button type="button" disabled={state.money < cost} onClick={() => update(s => buyRig(s, id))}
                   aria-label={`Buy ${rig.name} for $${formatAmount(cost)}`}>
                   <span><strong>{rig.name}</strong> ×{owned}</span>
                   <span>${formatAmount(cost)}</span>
-                  <small>
-                    {formatAmount(rigOutput(id, owned))} m/s{milestone ? ` · ×2 at ${milestone}` : ''}
-                  </small>
+                  <small>{formatAmount(rigOutput(id, owned))} power{milestone ? ` · ×2 at ${milestone}` : ''}</small>
                 </button>
               </li>
             );
@@ -92,46 +110,95 @@ export function DeepDrillGame({ active }: { active: boolean }) {
               </li>
             );
           })}
+          <li className="idle-game-note">
+            Power {formatAmount(power(state))} · planet ×{formatRate(planetBonus(state))} · heat +{formatRate(heatRate(state))}/s in Overdrive
+          </li>
         </ul>
       )}
 
-      {tab === 'rebore' && (
-        <div className="deep-drill-rebore">
-          <p>
-            Start the shaft over to earn Cores. Each unspent Core adds 5% to digging. You keep Cores, perks and your record ({formatAmount(state.bestDepth)} m).
-          </p>
-          <button type="button" className="arcade-action" disabled={!reward} onClick={() => update(rebore, true)}>
-            {reward ? `Rebore for ${reward} Cores` : `Reach ${formatAmount(reboreDepth)} m to rebore`}
-          </button>
-          <p className="session-side-game-status">
-            {state.cores} Cores (+{state.cores * 5}%) · {state.rebores} rebores
-          </p>
-          <ul className="idle-game-list">
-            {(Object.keys(perks) as PerkId[]).map(id => {
-              const level = state.perks[id];
-              const maxed = level >= perks[id].max;
-              const cost = perks[id].cost(level);
-              return (
-                <li key={id}>
-                  <button type="button" disabled={maxed || state.cores < cost} onClick={() => update(s => buyPerk(s, id), true)}
-                    aria-label={maxed ? `${perks[id].name}, maxed` : `Buy ${perks[id].name} for ${cost} Cores`}>
-                    <span><strong>{perks[id].name}</strong> {perks[id].max > 1 ? `${level}/${perks[id].max}` : level ? 'owned' : ''}</span>
-                    <span>{maxed ? 'Max' : `${cost} Cores`}</span>
-                    <small>{perkDetail(id, state)}</small>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+      {tab === 'rebore' && <ReboreTab state={state} update={update} />}
+      {tab === 'planets' && <PlanetsTab state={state} update={update} />}
+    </div>
+  );
+}
+
+type Update = (change: (current: DrillState) => DrillState, persist?: boolean) => void;
+
+function ReboreTab({ state, update }: { state: DrillState; update: Update }) {
+  const reward = reboreReward(state);
+  return (
+    <div className="idle-game-prestige">
+      <p>Start this shaft over for Cores. Every unspent Core adds 5% power, and deeper rebores pay far more. Spending Cores on perks lowers that bonus.</p>
+      <button type="button" className="arcade-action" disabled={!reward} onClick={() => update(rebore, true)}>
+        {reward ? `Rebore for ${formatAmount(reward)} Cores` : `Reach ${formatAmount(reboreDepth)} m to rebore`}
+      </button>
+      <p className="session-side-game-status">
+        {formatAmount(state.cores)} Cores (+{formatAmount(state.cores * 5)}%) · {state.rebores} rebores here
+      </p>
+      <ul className="idle-game-list">
+        {(Object.keys(perks) as PerkId[]).map(id => {
+          const level = state.perks[id];
+          const maxed = level >= perks[id].max;
+          const cost = perks[id].cost(level);
+          return (
+            <li key={id}>
+              <button type="button" disabled={maxed || state.cores < cost} onClick={() => update(s => buyPerk(s, id), true)}
+                aria-label={maxed ? `${perks[id].name}, maxed` : `Buy ${perks[id].name} for ${cost} Cores`}>
+                <span><strong>{perks[id].name}</strong> {perks[id].max > 1 ? `${level}/${perks[id].max}` : level ? 'owned' : ''}</span>
+                <span>{maxed ? 'Max' : `${cost} Cores`}</span>
+                <small>{perkDetail(id, state)}</small>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function PlanetsTab({ state, update }: { state: DrillState; update: Update }) {
+  const reward = planetReward(state);
+  const found = foundArtifacts(state);
+  return (
+    <div className="idle-game-prestige">
+      <p>
+        <strong>{planetName(state.planet)}:</strong> {planetRule(state.planet)} Leaving for {planetName(state.planet + 1)} resets everything except Star Shards, relics and artifacts. Its rock is 8× harder. <em>{planetRule(state.planet + 1)}</em>
+      </p>
+      <button type="button" className="arcade-action" disabled={!reward} onClick={() => update(newPlanet, true)}>
+        {reward ? `Fly to ${planetName(state.planet + 1)} for ${reward} Star Shards` : `Reach ${formatAmount(planetDepth)} m on ${planetName(state.planet)} (best ${formatAmount(state.bestDepth)} m)`}
+      </button>
+      <ul className="idle-game-list">
+        {(Object.keys(relics) as RelicId[]).map(id => {
+          const level = state.relics[id];
+          const maxed = level >= relics[id].max;
+          const cost = relics[id].cost(level);
+          return (
+            <li key={id}>
+              <button type="button" disabled={maxed || state.shards < cost} onClick={() => update(s => buyRelic(s, id), true)}
+                aria-label={maxed ? `${relics[id].name}, maxed` : `Buy ${relics[id].name} for ${cost} Star Shards`}>
+                <span><strong>{relics[id].name}</strong> {relics[id].max > 1 ? `${level}/${relics[id].max}` : level ? 'owned' : ''}</span>
+                <span>{maxed ? 'Max' : `${cost} shards`}</span>
+                <small>{relics[id].effect}</small>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="session-side-game-status">Artifacts {found}/{artifacts.length} · record {formatAmount(state.record)} m</p>
+      <ul className="deep-drill-artifacts">
+        {artifacts.map((artifact, i) => (
+          <li key={artifact.name} data-found={i < found} title={i < found ? artifact.effect : `Found at ${formatAmount(artifact.depth)} m`}>
+            {i < found ? <><strong>{artifact.name}</strong> {artifact.effect}</> : `??? at ${formatAmount(artifact.depth)} m`}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 function perkDetail(id: PerkId, state: DrillState) {
   switch (id) {
-    case 'headStart': return `Start with $${formatAmount(headStartMoney(state.perks.headStart))}`;
+    case 'headStart': return `Start with $${formatAmount(Math.max(10, headStartMoney(state.perks.headStart)))}`;
     case 'nightShift': return `Away speed ${Math.round(offlineEfficiency(state) * 100)}%`;
     case 'deepStorage': return `Away for up to ${formatDuration(offlineCapSeconds(state))}`;
     default: return perks[id].effect;
