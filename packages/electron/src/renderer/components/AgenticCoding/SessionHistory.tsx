@@ -67,6 +67,7 @@ import {
   openNewBlitzDialogActionAtom,
   requestSessionQuickOpenActionAtom,
 } from '../../store/actions/sessionHistoryActions';
+import { revealAgentModeActionAtom } from '../../store/actions/revealAgentMode';
 import { worktreeDisplayNameUpdateAtom, worktreePinnedUpdateAtom } from '../../store/atoms/worktrees';
 import { blitzCreatedAtom, blitzDisplayNameUpdateAtom } from '../../store/atoms/blitz';
 import { superLoopListAtom, upsertSuperLoopAtom, removeSuperLoopAtom } from '../../store/atoms/superLoop';
@@ -286,6 +287,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   const dispatchAddSessionToWorktree = useSetAtom(addSessionToWorktreeActionAtom);
   const dispatchOpenNewBlitzDialog = useSetAtom(openNewBlitzDialogActionAtom);
   const dispatchRequestQuickOpen = useSetAtom(requestSessionQuickOpenActionAtom);
+  const dispatchRevealAgentMode = useSetAtom(revealAgentModeActionAtom);
 
   // Adapter callbacks for the existing rendering code that still expects
   // single-arg / multi-arg shapes from the old prop interface.
@@ -295,16 +297,24 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   // `onSessionRename ? () => ... : undefined`, etc.). Without them
   // TypeScript would narrow these to "always defined" and flag every
   // existing guard as a tautology (TS2774).
-  const onSessionSelect: ((sessionId: string) => void) | undefined = useCallback((sessionId: string) => {
+  // Selection without changing the view, for automatic fallbacks.
+  const selectSessionInPlace = useCallback((sessionId: string) => {
     if (browser) return browser.openSession(sessionId);
     void dispatchSelectSession(sessionId);
   }, [browser, dispatchSelectSession]);
+  // The list also stays docked beside other views on wide windows, so a
+  // user's pick brings the agent view forward.
+  const onSessionSelect: ((sessionId: string) => void) | undefined = useCallback((sessionId: string) => {
+    selectSessionInPlace(sessionId);
+    if (!browser) dispatchRevealAgentMode();
+  }, [browser, dispatchRevealAgentMode, selectSessionInPlace]);
   const onChildSessionSelect: ((childSessionId: string, parentId: string, parentType: 'workstream' | 'worktree') => void) | undefined = useCallback(
     (childSessionId: string, parentId: string, parentType: 'workstream' | 'worktree') => {
       if (browser) return browser.openSession(childSessionId);
       void dispatchSelectChildSession({ childSessionId, parentId, parentType });
+      dispatchRevealAgentMode();
     },
-    [browser, dispatchSelectChildSession],
+    [browser, dispatchRevealAgentMode, dispatchSelectChildSession],
   );
   const onSessionDelete: ((sessionId: string) => void) | undefined = useCallback((sessionId: string) => {
     void dispatchDeleteSession(sessionId);
@@ -1018,7 +1028,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     };
   }, []);
 
-  useSessionSelectionFallback(workspacePath, activeSessionId, sessions[0]?.id, onSessionSelect);
+  useSessionSelectionFallback(workspacePath, activeSessionId, sessions[0]?.id, selectSessionInPlace);
 
   // Function to trigger content search (database query for message content)
   const searchMessageContents = () => {

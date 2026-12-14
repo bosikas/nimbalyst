@@ -64,6 +64,8 @@ import {
   type AgentModePanelState,
   type AgentModeRef,
 } from './components/AgentMode';
+import { SessionSidebarColumn, useIsWideWindow } from './components/AgentMode/SessionSidebarColumn';
+import { shouldShowSessionSidebar } from './components/AgentMode/sessionSidebarVisibility';
 import { ChatSidebar, type ChatSidebarRef } from './components/ChatSidebar';
 import EditorMode, { type EditorModeRef } from './components/EditorMode/EditorMode';
 import { TabsProvider } from './contexts/TabsContext';
@@ -723,6 +725,13 @@ export default function App() {
   const setActiveMode = useSetAtom(setWindowModeAtom);
   const toggleAgentCollapsed = useSetAtom(toggleSessionHistoryCollapsedAtom);
   const agentHistoryCollapsed = useAtomValue(sessionHistoryCollapsedAtom);
+  const isWideWindow = useIsWideWindow();
+  const showSessionSidebar = shouldShowSessionSidebar({
+    collapsed: agentHistoryCollapsed,
+    activeMode,
+    fullscreenPanelActive: isFullscreenPanelActive,
+    wideWindow: isWideWindow,
+  });
   const toggleTrackerCollapsed = useSetAtom(toggleTrackerSidebarCollapsedAtom);
   const trackerSidebarCollapsed = useAtomValue(trackerSidebarCollapsedAtom);
   const filesSidebarCollapsed = useAtomValue(sidebarCollapsedAtomFamily(workspacePath || ''));
@@ -3032,6 +3041,8 @@ export default function App() {
         />
         {/* Top: Main content (sidebar + editor/agent + AI chat) */}
         <div data-layout="top-content-row" className="flex-1 flex flex-row min-h-0">
+          {/* Left: the workspace's session list (agent view, or any view on a wide window) */}
+          {workspacePath && <SessionSidebarColumn visible={showSessionSidebar} />}
           {/* Center: Editor/Agent/Settings area */}
           <div data-layout="center-content-wrapper" className="flex-1 flex flex-col overflow-hidden min-h-0">
             {/* Files Mode - always mounted, visibility controlled by display */}

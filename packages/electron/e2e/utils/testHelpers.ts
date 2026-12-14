@@ -124,6 +124,9 @@ export const PLAYWRIGHT_TEST_SELECTORS = {
   // Agent mode container
   agentMode: '.agent-mode',
 
+  // Session list column. It sits beside the agent view, not inside it.
+  sessionSidebar: '.session-sidebar-column',
+
   // All session items in sidebar (any type - regular, worktree, workstream)
   anySessionItem: '.session-list-item',
 
@@ -422,16 +425,16 @@ export async function selectFirstSession(page: Page): Promise<void> {
  * Scopes to session-history sidebar to avoid clicking chat mode button
  */
 export async function createNewAgentSession(page: Page): Promise<void> {
-  // Scope to agent mode to avoid clicking Files mode elements
-  const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-  const agentSidebar = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
+  // Scope to the session list column to avoid clicking Files mode elements
+  const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+  const agentSidebar = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
   const newSessionButton = agentSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewButton);
   await newSessionButton.click({ timeout: 5000 });
 
   // The button may open a dropdown if multiple options are available.
   // If a dropdown appeared, click "New Session" inside it.
-  const dropdown = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewMenu);
-  const newSessionItem = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.newSessionButton);
+  const dropdown = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewMenu);
+  const newSessionItem = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.newSessionButton);
   if (await dropdown.isVisible({ timeout: 300 }).catch(() => false)) {
     await newSessionItem.click({ timeout: 2000 });
   }

@@ -156,8 +156,8 @@ test.describe('Mockup Diff', () => {
     const frameBox = await mockupFrame.boundingBox();
     expect(frameBox).not.toBeNull();
 
-    const historyPanel = agentMode.locator('.resizable-panel-left');
-    const historyHandle = agentMode.getByTestId('agent-history-resize-handle');
+    const historyPanel = page.locator('.session-sidebar-column');
+    const historyHandle = page.locator('.session-sidebar-column + [data-testid="agent-history-resize-handle"]');
     const historyHandleBox = await historyHandle.boundingBox();
     const initialHistoryWidth = (await historyPanel.boundingBox())!.width;
     expect(historyHandleBox).not.toBeNull();

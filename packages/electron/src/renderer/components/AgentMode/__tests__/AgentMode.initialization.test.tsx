@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { store } from '@nimbalyst/runtime/store';
@@ -45,11 +45,9 @@ vi.mock('../../../store/listeners/deepLinkListeners', () => ({ initDeepLinkListe
 vi.mock('../../../store/listeners/trayListeners', async () => ({
   initTrayListeners: () => () => {}, trayNewSessionRequestAtom: (await import('jotai')).atom(null),
 }));
-vi.mock('../../AgenticCoding/SessionHistory', () => ({ SessionHistory: () => null }));
 vi.mock('../../TrackerMode/SessionKanbanBoard', () => ({ SessionKanbanBoard: () => null }));
 vi.mock('../../BlitzDialog/BlitzDialog', () => ({ BlitzDialog: () => null }));
 vi.mock('../../MetaAgentMode/MetaAgentMode', () => ({ MetaAgentMode: () => null }));
-vi.mock('../../AgenticCoding/ResizablePanel', () => ({ ResizablePanel: ({ rightPanel }: { rightPanel: React.ReactNode }) => rightPanel }));
 vi.mock('../AgentWorkstreamPanel', () => ({
   AgentWorkstreamPanel: ({ workspacePath, workstreamId }: { workspacePath: string; workstreamId: string }) => {
     // GitOperationsPanel clears saved staging in a passive effect when restored

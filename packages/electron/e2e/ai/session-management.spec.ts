@@ -82,12 +82,11 @@ test.describe('Agent Mode UI', () => {
     await switchToAgentMode(page);
 
     // Session from Files mode should be auto-selected
-    // Scope to .agent-mode to avoid strict mode violation (Files mode also has a chat input)
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
     const chatInput = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentChatInput);
     await expect(chatInput).toBeVisible({ timeout: 2000 });
 
-    const sessionHistory = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
+    const sessionHistory = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
     await expect(sessionHistory).toBeVisible({ timeout: 2000 });
   });
 
@@ -106,8 +105,8 @@ test.describe('Agent Mode UI', () => {
   test('should create multiple sessions and show them in history', async () => {
     await createNewAgentSession(page);
 
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    const sessionItems = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    const sessionItems = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
     // Wait for at least 2 session items to appear in the DOM
     await sessionItems.nth(1).waitFor({ state: 'attached', timeout: 3000 });
     const sessionCount = await sessionItems.count();
@@ -115,8 +114,8 @@ test.describe('Agent Mode UI', () => {
   });
 
   test('should switch between sessions via sidebar', async () => {
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    const sessionItems = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    const sessionItems = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
     await sessionItems.nth(1).waitFor({ state: 'attached', timeout: 3000 });
     const sessionCount = await sessionItems.count();
     expect(sessionCount).toBeGreaterThanOrEqual(2);
@@ -129,10 +128,10 @@ test.describe('Agent Mode UI', () => {
   });
 
   test('should show all agent mode interface elements', async () => {
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
     const chatInput = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentChatInput);
-    const sessionHistory = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
-    const newSessionButton = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewButton);
+    const sessionHistory = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
+    const newSessionButton = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewButton);
 
     await expect(chatInput).toBeVisible({ timeout: 2000 });
     await expect(sessionHistory).toBeVisible({ timeout: 2000 });
@@ -175,8 +174,8 @@ test.describe('Concurrent Sessions', () => {
   test('should support multiple concurrent sessions without conflicts', async () => {
     await switchToAgentMode(page);
 
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    const sessionItems = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    const sessionItems = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
 
     // Wait for the initial auto-created session to appear
     await sessionItems.first().waitFor({ state: 'attached', timeout: 3000 });
@@ -195,8 +194,8 @@ test.describe('Concurrent Sessions', () => {
   test('should isolate sessions from each other', async () => {
     await switchToAgentMode(page);
 
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    const sessionHistory = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    const sessionHistory = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
     const sessionItems = sessionHistory.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
 
     await createNewAgentSession(page);
@@ -233,9 +232,9 @@ test.describe('Concurrent Sessions', () => {
   test('should support rapid session switching', async () => {
     await switchToAgentMode(page);
 
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    const sessionHistory = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
-    const sessionItems = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    const sessionHistory = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistory);
+    const sessionItems = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
 
     // Get initial session count (from previous tests in serial mode)
     const initialCount = await sessionItems.count();
@@ -333,11 +332,11 @@ test.describe('Cross-Mode Session Visibility', () => {
     await switchToAgentMode(page);
     await page.waitForTimeout(1000);
 
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    await agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryList).waitFor({ state: 'visible', timeout: 2000 });
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    await sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryList).waitFor({ state: 'visible', timeout: 2000 });
 
     // Check the session appears in agent-mode history
-    const sessionItems = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
+    const sessionItems = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.anySessionItem);
     await sessionItems.nth(1).waitFor({ state: 'attached', timeout: 3000 });
     const sessionCount = await sessionItems.count();
     expect(sessionCount).toBeGreaterThanOrEqual(2);
@@ -388,8 +387,8 @@ test.describe('Session Status Indicators', () => {
     const logs: string[] = [];
     page.on('console', msg => logs.push(msg.text()));
 
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    const newSessionButton = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewButton);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    const newSessionButton = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewButton);
     if (await newSessionButton.isVisible()) {
       await newSessionButton.click();
       await page.waitForTimeout(300);
@@ -525,6 +524,7 @@ test.describe('Child Session Persistence', () => {
 
     // Create a fresh session
     const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
     await createNewAgentSession(page);
     await page.waitForTimeout(1000);
 
@@ -546,7 +546,7 @@ test.describe('Child Session Persistence', () => {
     await expect(sessionTabs).toHaveCount(3, { timeout: 5000 });
 
     // Verify children appear in sidebar
-    const workstreamChildren = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryList).locator(PLAYWRIGHT_TEST_SELECTORS.workstreamChildItem);
+    const workstreamChildren = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryList).locator(PLAYWRIGHT_TEST_SELECTORS.workstreamChildItem);
     await expect(workstreamChildren).toHaveCount(3, { timeout: 5000 });
 
     // Select the second tab

@@ -335,8 +335,8 @@ test.describe('File Mention Typeahead', () => {
     await dismissAPIKeyDialog(page);
 
     // Create a new session to get a clean input
-    const agentMode = page.locator(PLAYWRIGHT_TEST_SELECTORS.agentMode);
-    const newSessionButton = agentMode.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewButton);
+    const sessionSidebar = page.locator(PLAYWRIGHT_TEST_SELECTORS.sessionSidebar);
+    const newSessionButton = sessionSidebar.locator(PLAYWRIGHT_TEST_SELECTORS.sessionHistoryNewButton);
     if (await newSessionButton.isVisible().catch(() => false)) {
       await newSessionButton.click();
       await page.waitForTimeout(500);

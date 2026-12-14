@@ -14,9 +14,6 @@
 import React, { forwardRef, useImperativeHandle, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { moveWorkstreamEditorAtom } from '../../store/atoms/agentFileViewer';
-import { ResizablePanel } from '../AgenticCoding/ResizablePanel';
-import { SessionHistory } from '../AgenticCoding/SessionHistory';
-import { SessionExtensionShortcuts } from './SessionExtensionShortcuts';
 import { SessionKanbanBoard } from '../TrackerMode/SessionKanbanBoard';
 import { useSuperLoopInit } from '../../hooks/useSuperLoop';
 import { AgentWorkstreamPanel, type AgentWorkstreamPanelRef } from './AgentWorkstreamPanel';
@@ -25,9 +22,6 @@ import { sessionRegistryAtom, selectedActiveSessionIdAtom, workstreamSessionsAto
 import {
   selectedWorkstreamAtom,
   setSelectedWorkstreamAtom,
-  sessionHistoryWidthAtom,
-  sessionHistoryCollapsedAtom,
-  setSessionHistoryWidthAtom,
   initSessionList,
   initAgentModeLayout,
   initSessionEditors,
@@ -150,9 +144,7 @@ export const AgentMode = forwardRef<AgentModeRef, AgentModeProps>(function Agent
   // Keep Super Loop listeners active even when session history is collapsed/hidden.
   useSuperLoopInit(workspacePath);
 
-  // Layout state from atoms
-  const historyWidth = useAtomValue(sessionHistoryWidthAtom);
-  const historyCollapsed = useAtomValue(sessionHistoryCollapsedAtom);
+  // The session list itself is SessionSidebarColumn, owned by App.
   const toggleHistoryCollapsed = useSetAtom(toggleSessionHistoryCollapsedAtom);
 
   // Selection state
@@ -189,8 +181,6 @@ export const AgentMode = forwardRef<AgentModeRef, AgentModeProps>(function Agent
     selectedWorkstreamId,
   ]);
 
-  // Layout setters
-  const setHistoryWidth = useSetAtom(setSessionHistoryWidthAtom);
   const addSession = useSetAtom(addSessionFullAtom);
 
   // Default model for blitz analysis sessions (still needed in handleBlitzCreated below)
@@ -631,16 +621,6 @@ export const AgentMode = forwardRef<AgentModeRef, AgentModeProps>(function Agent
     </div>
   );
 
-  // Content for the left side (session history). SessionHistory now reads
-  // workspace path, active session, layout preferences, and all handlers
-  // directly from atoms; no props are required.
-  const leftContent = (
-    <>
-      <SessionHistory />
-      <SessionExtensionShortcuts />
-    </>
-  );
-
   const viewMode = useAtomValue(viewModeAtom);
 
   const kanbanContent = (
@@ -652,15 +632,9 @@ export const AgentMode = forwardRef<AgentModeRef, AgentModeProps>(function Agent
 
   return (
     <div className="agent-mode flex flex-row h-full w-full overflow-hidden">
-      <ResizablePanel
-        leftPanel={leftContent}
-        rightPanel={viewMode === 'kanban' ? kanbanContent : rightContent}
-        leftWidth={historyWidth}
-        minWidth={200}
-        maxWidth={500}
-        onWidthChange={(width) => setHistoryWidth(width)}
-        collapsed={historyCollapsed}
-      />
+      <div className="agent-mode-content flex-1 flex flex-col overflow-hidden bg-nim">
+        {viewMode === 'kanban' ? kanbanContent : rightContent}
+      </div>
       <BlitzDialog
         isOpen={blitzDialogOpen}
         onClose={() => setBlitzDialogOpen(false)}
