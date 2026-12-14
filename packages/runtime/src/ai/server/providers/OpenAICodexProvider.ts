@@ -1276,6 +1276,8 @@ export class OpenAICodexProvider extends BaseAgentProvider {
 
       const resolvedModel = await this.getConfiguredModel();
 
+      const configured = selection.mcpServers || permissionDecision.permissionMode === 'bypass-all'
+        ? readCodexConfigMcpServerNames(selection.codexSourceHome) : [];
       const sessionOptions = {
         workspacePath,
         model: resolvedModel,
@@ -1294,9 +1296,11 @@ export class OpenAICodexProvider extends BaseAgentProvider {
           abortSignal: abortController.signal,
           agentVerified: permissionDecision.agentVerified === true,
           codexConfigOverrides: {
-            ...this.buildCodexConfigOverrides(mcpServers, codexServersOutsideAllowlist(
-              selection.mcpServers ? readCodexConfigMcpServerNames(selection.codexSourceHome) : [], selection.mcpServers,
-            ), workspacePath, permissionDecision.permissionMode),
+            ...this.buildCodexConfigOverrides(
+              mcpServers, codexServersOutsideAllowlist(configured, selection.mcpServers),
+              workspacePath, permissionDecision.permissionMode,
+              { configured, agentVerified: permissionDecision.agentVerified, readOnly: selection.readOnly },
+            ),
             // Skipping default instructions skips AGENTS.md and Codex memories.
             ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0, 'features.memories': false } : {}),
             ...(nativeMultiAgent !== undefined ? {
@@ -2257,6 +2261,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     disabledConfigServers: readonly string[] = [],
     workspacePath?: string,
     mode?: PermissionMode,
+    options: { configured?: readonly string[]; agentVerified?: boolean; readOnly?: boolean } = {},
   ): Record<string, unknown> | undefined {
     const codexMcpServers: Record<string, Record<string, unknown>> = {};
     const usedServerNames = new Set<string>();
@@ -2281,6 +2286,15 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     // An MCP allowlist also switches off the servers Codex loads from its own config.toml.
     for (const name of disabledConfigServers) {
       codexMcpServers[name] ??= { enabled: false };
+    }
+
+    // Let Codex skip tool consent, never auto-answer an MCP server's own forms.
+    // Per-tool settings and disabled servers still take precedence over this default.
+    if (this.transport === 'app-server' && mode === 'bypass-all' && !options.agentVerified && !options.readOnly) {
+      for (const name of options.configured ?? []) codexMcpServers[name] ??= {};
+      for (const server of Object.values(codexMcpServers)) {
+        if (server.enabled !== false) server.default_tools_approval_mode = 'approve';
+      }
     }
 
     const configOverrides: Record<string, unknown> = {

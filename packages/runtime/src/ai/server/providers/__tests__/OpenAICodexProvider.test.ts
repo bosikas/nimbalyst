@@ -35,6 +35,24 @@ function createAsyncEventStream(events: any[]): AsyncIterable<any> {
 registerSessionStoreFixture();
 
 describe('OpenAICodexProvider', () => {
+  it('uses native MCP approval defaults only for Allow everything and keeps excluded servers disabled', () => {
+    const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
+    const servers = (mode: string, restrictions = {}) => provider.buildCodexConfigOverrides({
+      local: { command: 'server' }, remote: { type: 'http', url: 'https://example.test/mcp' },
+    }, ['excluded'], process.cwd(), mode, { configured: ['native', 'excluded'], ...restrictions }).mcp_servers;
+    const trusted = servers('bypass-all');
+    for (const name of ['local', 'remote', 'native']) {
+      expect(trusted[name].default_tools_approval_mode).toBe('approve');
+    }
+    expect(trusted.excluded).toEqual({ enabled: false });
+    for (const restricted of [servers('ask'), servers('allow-all'), servers('bypass-all', { agentVerified: true }),
+      servers('bypass-all', { readOnly: true })]) {
+      expect(restricted.local.default_tools_approval_mode).toBeUndefined();
+      expect(restricted.remote.default_tools_approval_mode).toBeUndefined();
+      expect(restricted.native).toBeUndefined();
+    }
+  });
+
   it('preapproves only the host AWM report even in ask mode', async () => {
     configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null, extensionMcpServerNamesLoader: () => ['awm'] });
     try {
