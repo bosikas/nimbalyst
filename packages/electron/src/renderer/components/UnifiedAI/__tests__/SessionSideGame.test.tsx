@@ -232,6 +232,56 @@ describe('Dice Heist', () => {
   });
 });
 
+describe('Deep Drill', () => {
+  const now = Date.UTC(2026, 11, 14, 12);
+  let saved: unknown;
+  const invoke = vi.fn(async (channel: string, _key: string, value?: unknown) => {
+    if (channel === 'app-settings:get') return saved;
+    saved = value;
+    return undefined;
+  });
+
+  async function openDrill(progress: unknown) {
+    saved = progress;
+    invoke.mockClear();
+    vi.useFakeTimers({ now });
+    vi.stubGlobal('electronAPI', { invoke });
+    openGame();
+    chooseGame('deepDrill');
+    await act(async () => {});
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('digs by hand, buys a rig and keeps digging between saves', async () => {
+    await openDrill(undefined);
+    for (let i = 0; i < 10; i++) pick('Dig +1 m');
+    pick('Buy Hand drill for $10');
+    expect(screen.getByRole('status').textContent).toBe('$0 · 0.2 m/s · $0.2/s');
+    for (let i = 0; i < 20; i++) act(() => vi.advanceTimersByTime(250));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide game' }));
+    expect(saved).toMatchObject({ rigs: [1, 0, 0, 0, 0], depth: expect.closeTo(11, 5), money: expect.closeTo(1, 5) });
+  });
+
+  it('pays capped time away, then trades depth for Cores on a rebore', async () => {
+    await openDrill({ rigs: [10], savedAt: now - 10 * 3600 * 1000 });
+    expect(screen.getByRole('note').textContent).toContain('While you were away (4 h): +28.8K m, +$98.2K');
+    expect(screen.getByRole('status').textContent).toBe('$98.2K · 4 m/s · $16/s');
+    pick('Buy Auger for $120');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide game' }));
+    expect(saved).toMatchObject({ rigs: [10, 1, 0, 0, 0], money: 98088, depth: 28800 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    pick('Rebore');
+    pick('Rebore for 26 Cores');
+    expect(saved).toMatchObject({ rigs: [0, 0, 0, 0, 0], money: 0, depth: 0, bestDepth: 28800, cores: 26, rebores: 1 });
+    pick('Buy Head start for 3 Cores');
+    expect(screen.getByText('23 Cores (+115%) · 1 rebores')).toBeDefined();
+    pick('Rigs');
+    expect(screen.getByRole('button', { name: 'Buy Hand drill for $10' })).toHaveProperty('disabled', true);
+  });
+});
+
 describe('Echo Orbit', () => {
   it('replays interrupted flashes, checks the order, then adds a beat and keeps the best on a miss', () => {
     const advance = simulateFrames();
