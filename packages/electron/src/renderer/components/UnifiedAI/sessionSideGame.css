@@ -666,3 +666,86 @@
     from { transform: scale(0.88) rotate(-4deg); }
   }
 }
+
+.little-automaton-game { display: grid; gap: 6px; }
+
+.little-automaton-garden {
+  display: grid;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid var(--nim-border);
+  border-radius: 8px;
+  background: var(--nim-bg-secondary);
+}
+
+.little-automaton-garden span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--nim-warning) 18%, var(--nim-bg-tertiary));
+  transition: border-color 120ms;
+}
+
+.little-automaton-garden span[data-robot="true"] { border-color: var(--nim-primary); }
+
+.little-automaton-garden i {
+  inline-size: 55%;
+  aspect-ratio: 1;
+  border-radius: 50% 50% 45% 45%;
+  background: var(--nim-success);
+  transition: scale 200ms;
+}
+
+.little-automaton-garden span[data-crop="carrot"] i { border-radius: 50% 50% 50% 50% / 30% 30% 70% 70%; }
+.little-automaton-garden span[data-crop="pumpkin"] i { border-radius: 45%; inline-size: 70%; }
+.little-automaton-garden span[data-ripe="true"][data-crop="radish"] i { background: var(--nim-error); }
+.little-automaton-garden span[data-ripe="true"][data-crop="carrot"] i { background: var(--nim-warning); }
+.little-automaton-garden span[data-ripe="true"][data-crop="pumpkin"] i { background: color-mix(in srgb, var(--nim-warning) 60%, var(--nim-error)); }
+
+.little-automaton-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.little-automaton-heading button:enabled:hover { color: var(--nim-text); }
+.little-automaton-heading button:disabled { opacity: 0.5; cursor: default; }
+
+.little-automaton-program {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.little-automaton-empty { color: var(--nim-text-muted); line-height: 1.4; }
+
+.little-automaton-program button,
+.little-automaton-palette button {
+  padding: 3px 7px;
+  border: 1px solid var(--nim-border);
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.little-automaton-program button { display: flex; gap: 4px; align-items: baseline; background: var(--nim-bg); }
+.little-automaton-program small { color: var(--nim-text-faint); font-variant-numeric: tabular-nums; }
+.little-automaton-program button[data-current="true"] { border-color: var(--nim-primary); color: var(--nim-text); }
+.little-automaton-program button:hover { border-color: var(--nim-error); text-decoration: line-through; }
+
+.little-automaton-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block-start: 6px;
+  border-block-start: 1px dashed var(--nim-border);
+}
+
+.little-automaton-palette button { background: var(--nim-bg-secondary); }
+.little-automaton-palette button:enabled:hover { border-color: var(--nim-primary); color: var(--nim-text); }
+.little-automaton-palette button:disabled { opacity: 0.5; cursor: default; }

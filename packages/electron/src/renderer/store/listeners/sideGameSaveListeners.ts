@@ -10,8 +10,9 @@ import { store } from '@nimbalyst/runtime/store';
 import { sideGameRemoteSavesAtom } from '../atoms/sideGames';
 import { deepDrillSettingsKey } from '../../components/UnifiedAI/sideGames/deepDrill';
 import { spireSiegeSettingsKey } from '../../components/UnifiedAI/sideGames/spireSiege';
+import { littleAutomatonSettingsKey } from '../../components/UnifiedAI/sideGames/littleAutomaton';
 
-const saveKeys = new Set([deepDrillSettingsKey, spireSiegeSettingsKey]);
+const saveKeys = new Set([deepDrillSettingsKey, spireSiegeSettingsKey, littleAutomatonSettingsKey]);
 let listenerRegistered = false;
 
 /** Subscribe once to `app-settings:changed`. Later calls are no-ops. */

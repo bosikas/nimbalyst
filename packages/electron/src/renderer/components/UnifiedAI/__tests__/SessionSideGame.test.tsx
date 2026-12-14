@@ -348,6 +348,54 @@ describe('Spire Siege', () => {
   });
 });
 
+describe('Little Automaton', () => {
+  const now = Date.UTC(2026, 11, 14, 12);
+  let saved: unknown;
+  const invoke = vi.fn(async (channel: string, _key: string, value?: unknown) => {
+    if (channel === 'app-settings:get') return saved;
+    saved = value;
+    return undefined;
+  });
+
+  async function openAutomaton(progress: unknown) {
+    saved = progress;
+    vi.useFakeTimers({ now });
+    vi.stubGlobal('electronAPI', { invoke });
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    openGame();
+    chooseGame('littleAutomaton');
+    await act(async () => {});
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('runs the program the player builds and sells a ripe crop', async () => {
+    await openAutomaton(undefined);
+    pick('Add Plant radish');
+    pick('Add Harvest');
+    pick('Add Move →');
+    pick('Remove step 3, Move →');
+    expect(screen.getByRole('status').textContent).toBe('0 coins · earns ~10/min');
+    for (let i = 0; i < 20; i++) act(() => vi.advanceTimersByTime(250));
+    expect(screen.getByRole('status').textContent).toBe('0 coins · earns ~10/min');
+    for (let i = 0; i < 8; i++) act(() => vi.advanceTimersByTime(250));
+    expect(screen.getByRole('status').textContent).toBe('1 coins · earns ~10/min');
+    expect(saved).toMatchObject({ program: ['plantRadish', 'harvest'] });
+  });
+
+  it('pays half the program rate while away and spends coins on new tiles and land', async () => {
+    await openAutomaton({ coins: 100, program: ['plantRadish', 'harvest'], savedAt: now - 3600 * 1000 });
+    expect(screen.getByRole('note').textContent).toContain('While you were away (1 h): +300 coins');
+    pick('Shop');
+    pick('Unlock If ripe for 40 coins');
+    pick('Buy Bigger garden for 200 coins');
+    expect(screen.getByRole('status').textContent).toBe('160 coins · earns ~10/min');
+    expect(screen.getByRole('img', { name: 'Garden, 0 of 16 cells planted' })).toBeDefined();
+    pick('Program');
+    expect(screen.getByRole('button', { name: 'Add If ripe' })).toBeDefined();
+  });
+});
+
 describe('Idle game sync', () => {
   const now = Date.UTC(2026, 11, 14, 12);
   let saved: unknown;

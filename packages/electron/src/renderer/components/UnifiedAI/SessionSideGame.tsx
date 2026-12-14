@@ -11,6 +11,7 @@ import { DiceHeistGame } from './sideGames/DiceHeistGame';
 import { PollenDashGame } from './sideGames/PollenDashGame';
 import { DeepDrillGame } from './sideGames/DeepDrillGame';
 import { SpireSiegeGame } from './sideGames/SpireSiegeGame';
+import { LittleAutomatonGame } from './sideGames/LittleAutomatonGame';
 import { sideGameOpenAtom, sideGameSelectedAtom } from '../../store/atoms/sideGames';
 import './sessionSideGame.css';
 
@@ -25,6 +26,7 @@ const games = {
   diceHeist: { label: 'Dice Heist', Component: DiceHeistGame },
   deepDrill: { label: 'Deep Drill', Component: DeepDrillGame },
   spireSiege: { label: 'Spire Siege', Component: SpireSiegeGame },
+  littleAutomaton: { label: 'Little Automaton', Component: LittleAutomatonGame },
 };
 type GameId = keyof typeof games;
 const gameIds = Object.keys(games) as GameId[];
