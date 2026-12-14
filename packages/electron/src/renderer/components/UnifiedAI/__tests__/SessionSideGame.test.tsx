@@ -267,6 +267,9 @@ describe('Deep Drill', () => {
 
   it('digs by hand, buys a rig and keeps digging between saves', async () => {
     await openDrill(undefined);
+    expect(screen.queryByText(/Buy rigs to dig deeper/)).toBeNull();
+    pick('How to play');
+    expect(screen.getByText(/Buy rigs to dig deeper/)).toBeDefined();
     for (let i = 0; i < 10; i++) pick('Dig +1 m');
     pick('Buy Hand drill for $10');
     expect(screen.getByRole('status').textContent).toBe('$0 · 0.2 m/s · $0.2/s');
@@ -277,7 +280,7 @@ describe('Deep Drill', () => {
 
   it('pays capped time away, then trades depth for Cores on a rebore', async () => {
     await openDrill({ rigs: [10], savedAt: now - 10 * 3600 * 1000 });
-    expect(screen.getByRole('note').textContent).toContain('While you were away (4 h): +28.8K m, +$98.2K');
+    expect(screen.getByRole('note').textContent).toContain('Away 4 h: +28.8K m, +$98.2K');
     expect(screen.getByRole('status').textContent).toBe('$98.2K · 4 m/s · $16/s');
     pick('Buy Auger for $120');
     fireEvent.click(screen.getByRole('button', { name: 'Hide game' }));
@@ -340,7 +343,7 @@ describe('Spire Siege', () => {
 
   it('farms gold while away and ascends for Embers that boost damage', async () => {
     await openSpire({ floor: 24, highest: 24, heroes: [0, 0, 0, 0, 10], savedAt: now - 3600 * 1000 });
-    expect(screen.getByRole('note').textContent).toContain('While you were away (1 h): 2.45K monsters, +25.2M gold');
+    expect(screen.getByRole('note').textContent).toContain('Away 1 h: +25.2M gold from 2.45K kills');
     pick('Ascend');
     pick('Ascend for 7 Embers');
     expect(saved).toMatchObject({ floor: 1, highest: 1, heroes: [0, 0, 0, 0, 0], gold: 0, embers: 7, ascensions: 1 });
@@ -385,7 +388,7 @@ describe('Little Automaton', () => {
 
   it('pays half the program rate while away and spends coins on new tiles and land', async () => {
     await openAutomaton({ coins: 100, program: ['plantRadish', 'harvest'], savedAt: now - 3600 * 1000 });
-    expect(screen.getByRole('note').textContent).toContain('While you were away (1 h): +300 coins');
+    expect(screen.getByRole('note').textContent).toContain('Away 1 h: +300 coins');
     pick('Shop');
     pick('Unlock If ripe for 40 coins');
     pick('Buy Bigger garden for 200 coins');

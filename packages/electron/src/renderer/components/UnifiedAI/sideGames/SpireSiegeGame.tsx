@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useIdleGame } from './useIdleGame';
-import { formatAmount, formatDuration } from './deepDrill';
+import { IdleAway, IdleHelp } from './IdleParts';
+import { formatAmount } from './deepDrill';
 import {
   advance, ascend, ascendFloor, ascendReward, bossSeconds, heroCost, heroDps, heroes, hireHero,
   isBoss, killsPerFloor, loadSpire, monsterHp, monsterName, nextHeroMilestone, setPushing,
@@ -26,17 +27,15 @@ export function SpireSiegeGame({ active }: { active: boolean }) {
 
   return (
     <div className="spire-siege-game">
-      <p className="arcade-help">
+      <IdleHelp>
         Hire heroes to fight on their own and tap the monster to help. Every fifth floor is a boss with {bossSeconds} seconds on the clock. Heroes keep farming at half speed while you are away.
-      </p>
-      {away && (
-        <div className="idle-game-away" role="note">
-          <span>While you were away ({formatDuration(away.seconds)}): {formatAmount(away.kills)} monsters, +{formatAmount(away.gold)} gold</span>
-          <button type="button" aria-label="Dismiss" onClick={dismissAway}>×</button>
-        </div>
-      )}
+      </IdleHelp>
+      {away && <IdleAway seconds={away.seconds} earned={`+${formatAmount(away.gold)} gold from ${formatAmount(away.kills)} kills`} onDismiss={dismissAway} />}
       <div className="spire-siege-arena" data-boss={boss}>
-        <span className="spire-siege-floor">Floor {state.floor}{boss ? ' · Boss' : ''}</span>
+        <div className="spire-siege-title">
+          <span className="spire-siege-floor">Floor {state.floor}{boss ? ' · Boss' : ''}</span>
+          <strong>{name}</strong>
+        </div>
         <button type="button" className="spire-siege-monster" aria-label={`Attack ${name} for ${formatAmount(tapDamage(state))}`}
           onClick={() => {
             setHits(count => count + 1);
@@ -51,7 +50,6 @@ export function SpireSiegeGame({ active }: { active: boolean }) {
             <circle cx="52" cy="37" r="2.5" fill="var(--nim-text)" />
           </svg>
         </button>
-        <strong>{name}</strong>
         <div className="spire-siege-bar" role="meter" aria-label="Monster health"
           aria-valuemin={0} aria-valuemax={maxHp} aria-valuenow={Math.ceil(state.hp)}>
           <span style={{ inlineSize: `${100 * state.hp / maxHp}%` }} />

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useIdleGame } from './useIdleGame';
+import { IdleAway, IdleHelp } from './IdleParts';
 import {
   advance, buyPerk, buyRig, buyUpgrade, deepDrillSettingsKey, depthRate, digOnce, digPower,
   formatAmount, formatDuration, headStartMoney, loadDrill, nextMilestone, offlineCapSeconds,
@@ -23,15 +24,10 @@ export function DeepDrillGame({ active }: { active: boolean }) {
 
   return (
     <div className="deep-drill-game">
-      <p className="arcade-help">
+      <IdleHelp>
         Buy rigs to dig deeper and earn ore. Deeper rock pays more. The mine keeps digging at reduced speed while you are away.
-      </p>
-      {away && (
-        <div className="idle-game-away" role="note">
-          <span>While you were away ({formatDuration(away.seconds)}): +{formatAmount(away.depth)} m, +${formatAmount(away.money)}</span>
-          <button type="button" aria-label="Dismiss" onClick={dismissAway}>×</button>
-        </div>
-      )}
+      </IdleHelp>
+      {away && <IdleAway seconds={away.seconds} earned={`+${formatAmount(away.depth)} m, +$${formatAmount(away.money)}`} onDismiss={dismissAway} />}
       <div className="deep-drill-shaft" data-zone={zones.indexOf(zone)}>
         <strong aria-label={`Depth ${formatAmount(state.depth)} metres`}>{formatAmount(state.depth)} m</strong>
         <span>{zone.name}{nextZone ? ` · ${nextZone.name} at ${formatAmount(nextZone.from)} m` : ''}</span>

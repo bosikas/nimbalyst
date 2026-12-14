@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- The chat game panel can grow wider on large windows, and the idle games fold their instructions behind How to play so their controls fit without scrolling.
 - Little Automaton joins the chat game panel: build a looping program from instruction tiles and a robot farms a garden with it, earning even while you are away.
 - The chat game panel stays open on your chosen game when you switch sessions, and Deep Drill and Spire Siege progress stays in step across open windows.
 - Spire Siege joins the chat game panel: an idle battler where heroes climb a spire of monsters and timed bosses, keep farming while you are away, and ascend for permanent Embers.

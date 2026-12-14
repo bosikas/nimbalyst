@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useIdleGame } from './useIdleGame';
-import { formatAmount, formatDuration } from './deepDrill';
+import { IdleAway, IdleHelp } from './IdleParts';
+import { formatAmount } from './deepDrill';
 import {
   addInstruction, advance, buyUpgrade, clearProgram, crops, gridSize, instructionHelp, instructions,
   littleAutomatonSettingsKey, loadAutomaton, programRate, programSlots, removeInstruction, stepsPerSecond,
@@ -28,15 +29,10 @@ export function LittleAutomatonGame({ active }: { active: boolean }) {
 
   return (
     <div className="little-automaton-game">
-      <p className="arcade-help">
+      <IdleHelp>
         Build a program from the tiles below. The robot runs it in a loop: plant, wait for crops to ripen, harvest and sell. Better programs earn more, even while you are away.
-      </p>
-      {away && (
-        <div className="idle-game-away" role="note">
-          <span>While you were away ({formatDuration(away.seconds)}): +{formatAmount(away.coins)} coins</span>
-          <button type="button" aria-label="Dismiss" onClick={dismissAway}>×</button>
-        </div>
-      )}
+      </IdleHelp>
+      {away && <IdleAway seconds={away.seconds} earned={`+${formatAmount(away.coins)} coins`} onDismiss={dismissAway} />}
       <div className="little-automaton-garden" style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }}
         role="img" aria-label={`Garden, ${state.cells.filter(cell => cell.crop).length} of ${state.cells.length} cells planted`}>
         {state.cells.map((cell, i) => (
