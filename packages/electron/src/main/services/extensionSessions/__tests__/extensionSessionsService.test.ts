@@ -58,6 +58,7 @@ const owner = (extensionId: string, key = 'ada', extra: Record<string, unknown> 
 });
 
 const queue = {
+  interruptCurrentTurn: vi.fn(async (_id: string) => ({ success: true })),
   queuePromptForSession: vi.fn(async () => ({ id: 'q-1', prompt: 'p', createdAt: 1 })),
   triggerQueuedPromptProcessingForSession: vi.fn(async () => true),
 };
@@ -107,9 +108,20 @@ describe('extension session broker scoping', () => {
     })).rejects.toThrow(/unavailable/);
     expect(queue.queuePromptForSession).not.toHaveBeenCalled();
   });
+  it('interrupts only an owned provider session and returns the host result', async () => {
+    const interrupt = (sessionId: string) => dispatchExtensionSessionsOp(scope, 'interruptCurrentTurn', { sessionId });
+    await expect(interrupt('mine-ws')).rejects.toThrow(/workstream/i);
+    expect(queue.interruptCurrentTurn).not.toHaveBeenCalled();
+    await expect(interrupt('mine')).resolves.toEqual({ success: true });
+    expect(queue.interruptCurrentTurn).toHaveBeenCalledWith('mine');
+    queue.interruptCurrentTurn.mockResolvedValueOnce({ success: false });
+    await expect(interrupt('mine')).resolves.toEqual({ success: false });
+  });
+
   it('refuses every per-session op on sessions this extension does not own in this workspace', async () => {
     for (const sessionId of ['theirs', 'plain', 'mine-elsewhere', 'missing']) {
       for (const [op, args] of [
+        ['interruptCurrentTurn', { sessionId }],
         ['sendPrompt', { sessionId, prompt: 'go' }],
         ['getStatus', { sessionId }],
         ['setAutoArchive', { sessionId, minutes: 30 }],

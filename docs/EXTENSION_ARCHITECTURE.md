@@ -694,6 +694,7 @@ Requires the `ai-sessions` permission (declared in the module's `permissions`). 
 
 | Method | Notes |
 | --- | --- |
+| `interruptCurrentTurn(sessionId)` | Requests provider cancellation for a session owned by this extension in this workspace. Check for method availability on older hosts. Wait for settlement before releasing the session, including when a commit defers interruption. |
 | `create({ ownerKey, name, provider, model, prompt?, effortLevel?, directive?, workstreamId?, createdBySessionId?, ownerMetadata?, routeChildUpdatesToOwner? })` | `directive` is stored as `metadata.sessionDirective` (appended to the system prompt, frozen at the first turn). It is rejected for providers that never read it: the chat providers (`claude`, `openai`, `lmstudio`), `claude-code-cli`, and extension-contributed agents (`providerAppliesSessionDirective` in `runtime/src/ai/server/agentCapabilities.ts`). `prompt` is queued and dispatched immediately. |
 | `createWorkstream({ ownerKey, name })` | An ordinary `session_type='workstream'` container, owned. |
 | `sendPrompt(sessionId, prompt)` | Queued through the normal prompt queue; delivered when the session is idle. |

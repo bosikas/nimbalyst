@@ -466,6 +466,7 @@ function buildSessionsService(
     createWorkstream: (options) => call('createWorkstream', options),
     wake: (token, prompt) => call('wake', { token, prompt }),
     revokeWake: (token) => call('revokeWake', { token }),
+    interruptCurrentTurn: (sessionId) => call('interruptCurrentTurn', { sessionId }),
     sendPrompt: (sessionId, prompt) => call('sendPrompt', { sessionId, prompt }),
     sendClaimOnlyPrompt: (sessionId, request) => call('sendClaimOnlyPrompt', { ...request, sessionId }),
     getStatus: (sessionId) => call('getStatus', { sessionId }),

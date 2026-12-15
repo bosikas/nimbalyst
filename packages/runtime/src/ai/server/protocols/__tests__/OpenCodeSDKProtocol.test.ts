@@ -20,7 +20,7 @@ import { createOpencodeClient } from '@opencode-ai/sdk/client';
 vi.mock('child_process', () => {
   const spawn = vi.fn(() => {
     const proc = new EventEmitter() as any;
-    proc.kill = vi.fn();
+    proc.kill = vi.fn(() => setImmediate(() => proc.emit('exit', null, 'SIGTERM')));
     proc.stdin = null;
     proc.stdout = new EventEmitter();
     proc.stderr = new EventEmitter();
@@ -218,11 +218,15 @@ describe('OpenCodeSDKProtocol', () => {
       mcpServers: { 'nimbalyst-awm': { type: 'sse', url: 'http://localhost/awm' } },
     });
     const server = vi.mocked(spawn).mock.results.at(-1)?.value;
-    const events = [];
-    for await (const event of protocol.sendMessage(session, { content: 'test' })) {
-      if (event.type === 'error') expect(server.kill).toHaveBeenCalledWith('SIGTERM');
-      events.push(event);
-    }
+    vi.mocked(server.kill).mockImplementation(() => true);
+    const events: unknown[] = [];
+    const drain = (async () => {
+      for await (const event of protocol.sendMessage(session, { content: 'test' })) events.push(event);
+    })();
+    await vi.waitFor(() => expect(server.kill).toHaveBeenCalledWith('SIGTERM'));
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'error' }));
+    server.emit('exit', null, 'SIGTERM');
+    await drain;
     expect(events).toContainEqual({ type: 'error', error: 'fetch failed' });
     protocol.cleanupSession(session);
     expect(server.kill).toHaveBeenCalledOnce();

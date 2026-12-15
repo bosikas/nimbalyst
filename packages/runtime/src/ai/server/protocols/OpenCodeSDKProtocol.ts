@@ -240,7 +240,7 @@ async function projectPluginConfig(root: string, inline?: string): Promise<strin
 /** Ordinary sessions share a server. Workers have session-bound MCP registrations. */
 export class OpenCodeServerManager {
   private static instance: OpenCodeServerManager | null = null;
-  private static readonly active = new Set<OpenCodeServerManager>();
+  private static readonly active = new Map<ChildProcess, OpenCodeServerManager>();
 
   /**
    * Test hook: overrides the startup health-check deadline (ms). Leave null in
@@ -249,6 +249,13 @@ export class OpenCodeServerManager {
   static startupTimeoutOverrideMs: number | null = null;
 
   private serverProcess: ChildProcess | null = null;
+  private serverExit = Promise.resolve();
+
+  /** Capture the current child, even if cleanup drops its reference during a turn. */
+  get exitPromise(): Promise<void> {
+    return this.serverExit;
+  }
+
   private port: number = 0;
   private sessionCount = 0;
   /**
@@ -271,9 +278,9 @@ export class OpenCodeServerManager {
     if (!processCleanupRegistered) {
       processCleanupRegistered = true;
       process.once('exit', () => {
-        for (const manager of OpenCodeServerManager.active) {
+        for (const child of OpenCodeServerManager.active.keys()) {
           try {
-            manager.serverProcess?.kill('SIGKILL');
+            child.kill('SIGKILL');
           } catch {
             // best-effort; process is exiting anyway
           }
@@ -296,7 +303,7 @@ export class OpenCodeServerManager {
 
   /** Test-only: tear down and drop the singleton so each test starts clean. */
   static resetForTests(): void {
-    for (const manager of OpenCodeServerManager.active) manager.killServerProcess();
+    for (const manager of OpenCodeServerManager.active.values()) manager.killServerProcess();
     OpenCodeServerManager.instance = null;
   }
 
@@ -385,7 +392,6 @@ export class OpenCodeServerManager {
       const inline = await projectPluginConfig(this.workspacePath, serverEnv.OPENCODE_CONFIG_CONTENT);
       if (inline) serverEnv.OPENCODE_CONFIG_CONTENT = inline;
     }
-    OpenCodeServerManager.active.add(this);
     this.lastSpawnError = null;
     this.stderrTail = [];
 
@@ -399,6 +405,18 @@ export class OpenCodeServerManager {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
+    const child = this.serverProcess;
+    // Keep retiring children in the host exit hook through the SIGTERM grace period.
+    OpenCodeServerManager.active.set(child, this);
+    this.serverExit = new Promise<void>(resolve => {
+      const finish = () => {
+        OpenCodeServerManager.active.delete(child);
+        resolve();
+      };
+      child.once('exit', finish);
+      // A failed spawn never emits exit.
+      child.once('error', () => { if (!child.pid) finish(); });
+    });
     this.serverProcess.on('error', (error) => {
       console.error('[OPENCODE-PROTOCOL] Server process error:', error.message);
       // Record the spawn error so waitForReady bails out immediately (e.g. a
@@ -410,6 +428,7 @@ export class OpenCodeServerManager {
 
     this.serverProcess.on('exit', (code, signal) => {
       console.log(`[OPENCODE-PROTOCOL] Server exited: code=${code}, signal=${signal}`);
+      if (this.serverProcess !== child) return;
       this.serverProcess = null;
       this.ready = false;
       this.readyPromise = null;
@@ -504,7 +523,6 @@ export class OpenCodeServerManager {
    * clear all manager state. Safe to call when no server is running.
    */
   private killServerProcess(): void {
-    OpenCodeServerManager.active.delete(this);
     const proc = this.serverProcess;
     this.serverProcess = null;
     this.ready = false;
@@ -1022,10 +1040,16 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     const streamSignal = turnSignal
       ? AbortSignal.any([turnSignal, streamController.signal])
       : streamController.signal;
-    const subscription = await client.event.subscribe({
-      query: { directory: sessionOptions?.workspacePath },
-      signal: streamSignal,
-    });
+    const worker = awmWorker ? this.serverRefsBySessionId.get(sessionId) : undefined;
+    const workerExit = worker?.baseUrl === baseUrl ? worker.exitPromise : undefined;
+    const retireWorker = async () => {
+      if (!worker || !workerExit) return;
+      if (this.serverRefsBySessionId.get(sessionId) === worker && worker.baseUrl === baseUrl) {
+        this.cleanupSession(session);
+      }
+      // A signal is only a request. A stalled child may need the SIGKILL fallback.
+      await workerExit;
+    };
 
     let fullText = '';
     const usageByMessageId = new Map<string, OpenCodeUsageSnapshot>();
@@ -1035,6 +1059,10 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     const turnText = new OpenCodeTurnText();
 
     try {
+      const subscription = await client.event.subscribe({
+        query: { directory: sessionOptions?.workspacePath },
+        signal: streamSignal,
+      });
       const modelSelector = parseOpenCodeModelId(sessionOptions?.model);
 
       // Send the prompt (non-blocking -- events arrive via SSE). Omit `model`
@@ -1216,6 +1244,11 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
 
           if (protocolEvent.type === 'complete') break events;
 
+          if (worker && protocolEvent.type === 'error') {
+            await retireWorker();
+            yield protocolEvent;
+            return;
+          }
           yield protocolEvent;
         }
       }
@@ -1223,9 +1256,13 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       // Wait for prompt to complete if it hasn't already
       const response = await promptPromise as { data?: { info?: Record<string, unknown>; parts?: Record<string, unknown>[] } } | undefined;
       const reply = response?.data;
-      if (turnSignal?.aborted || this.aborted.has(sessionId)) return;
+      if (turnSignal?.aborted || this.aborted.has(sessionId)) {
+        await retireWorker();
+        return;
+      }
       if (promptFailure) throw promptFailure.error;
       if (reply?.info?.error) {
+        await retireWorker();
         yield* this.parseSSEEvent({ type: 'session.error', properties: { error: reply.info.error } }, sessionId);
         return;
       }
@@ -1273,9 +1310,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       // A broken HTTP connection need not stop the native agent. Retire
       // only this turn's dedicated AWM server before exposing the failure:
       // the scheduler can immediately assign another writer to the checkout.
-      if (awmWorker && this.serverRefsBySessionId.get(sessionId)?.baseUrl === baseUrl) {
-        this.cleanupSession(session);
-      }
+      await retireWorker();
 
       if (!isAbort) {
         yield {
@@ -1285,6 +1320,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       }
     } finally {
       streamController.abort();
+      if (turnSignal?.aborted || this.aborted.has(sessionId)) await retireWorker();
       this.aborted.delete(sessionId);
     }
   }

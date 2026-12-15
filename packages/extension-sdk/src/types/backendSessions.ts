@@ -341,6 +341,8 @@ export interface BackendSessionsService {
   revokeWake(token: string): Promise<void>;
   create(options: CreateOwnedSessionOptions): Promise<{ sessionId: string; queuedPromptId: string | null }>;
   createWorkstream(options: CreateOwnedWorkstreamOptions): Promise<{ workstreamId: string }>;
+  /** Request a provider interrupt for an owned session. Wait for settlement before reusing it. */
+  interruptCurrentTurn?(sessionId: string): Promise<{ success: boolean; error?: string; deferred?: 'commit-in-flight' }>;
   /** Queue a prompt; it is delivered when the session is idle. */
   sendPrompt(sessionId: string, prompt: string): Promise<{ queuedPromptId: string }>;
   /**

@@ -65,6 +65,7 @@ export interface ExtensionSessionScope {
 
 /** The slice of AIService this service drives. Injected at startup. */
 export interface ExtensionSessionsQueue {
+  interruptCurrentTurn(sessionId: string): Promise<{ success: boolean; error?: string; deferred?: 'commit-in-flight' }>;
   queuePromptForSession(
     sessionId: string,
     prompt: string,
@@ -202,6 +203,13 @@ export async function dispatchExtensionSessionsOp(
       return createOwnedSession(scope, args as unknown as CreateOwnedSessionOptions);
     case 'createWorkstream':
       return createOwnedWorkstream(scope, args as unknown as CreateOwnedWorkstreamOptions);
+    case 'interruptCurrentTurn': {
+      const sessionId = requireString(args, 'sessionId');
+      const { session } = await requireOwned(scope, sessionId);
+      if (session.sessionType === 'workstream') throw new Error(`${sessionId} is a workstream container`);
+      if (!queue) throw new Error('Extension session service is unavailable');
+      return queue.interruptCurrentTurn(sessionId);
+    }
     case 'sendPrompt':
       return sendPrompt(scope, requireString(args, 'sessionId'), requireString(args, 'prompt'));
     case 'sendClaimOnlyPrompt':
