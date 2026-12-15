@@ -208,6 +208,26 @@ describe('OpenCodeSDKProtocol', () => {
     }
   });
 
+  it('retires the failed worker server before AWM can hand the same checkout to a replacement', async () => {
+    const { spawn } = await import('child_process');
+    const sdk = createMockSdkModule([]);
+    sdk.promptFn.mockRejectedValueOnce(new TypeError('fetch failed'));
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test',
+      raw: { skipDefaultInstructions: true },
+      mcpServers: { 'nimbalyst-awm': { type: 'sse', url: 'http://localhost/awm' } },
+    });
+    const server = vi.mocked(spawn).mock.results.at(-1)?.value;
+    const events = [];
+    for await (const event of protocol.sendMessage(session, { content: 'test' })) {
+      if (event.type === 'error') expect(server.kill).toHaveBeenCalledWith('SIGTERM');
+      events.push(event);
+    }
+    expect(events).toContainEqual({ type: 'error', error: 'fetch failed' });
+    protocol.cleanupSession(session);
+    expect(server.kill).toHaveBeenCalledOnce();
+  });
+
   it('emits a raw_event for every SSE event', async () => {
     const sseEvents: OpenCodeSSEEvent[] = [
       { type: 'unknown.custom', properties: { foo: 'bar' } },

@@ -1270,6 +1270,13 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       const errorMessage = error instanceof Error ? error.message : String(error);
       const isAbort = turnSignal?.aborted || this.aborted.has(sessionId) || /abort|cancel/i.test(errorMessage);
 
+      // A broken HTTP connection need not stop the native agent. Retire
+      // only this turn's dedicated AWM server before exposing the failure:
+      // the scheduler can immediately assign another writer to the checkout.
+      if (awmWorker && this.serverRefsBySessionId.get(sessionId)?.baseUrl === baseUrl) {
+        this.cleanupSession(session);
+      }
+
       if (!isAbort) {
         yield {
           type: 'error',
