@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
-import { promises as fs } from 'fs';
+import { existsSync, promises as fs } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { tmpdir } from 'os';
@@ -129,6 +129,69 @@ describe('OpenCodeSDKProtocol', () => {
     mockFetch.mockResolvedValue({ ok: true });
     OpenCodeProvider.resetCachedSdkSlashCommandsForTests();
   });
+
+  it('reports a truncated response even when Node describes it as aborted', async () => {
+    const sdk = createMockSdkModule([]);
+    sdk.promptFn.mockRejectedValueOnce(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    const events = [];
+    for await (const event of protocol.sendMessage(session, { content: 'test' })) events.push(event);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'error' }));
+    expect(events.some(event => event.type === 'complete')).toBe(false);
+  });
+
+  it('drains a finished reply within a single wait budget despite unrelated traffic', async () => {
+    const sdk = createMockSdkModule([]);
+    sdk.promptFn.mockResolvedValue({ data: { parts: [{ id: 'answer', type: 'text', text: 'Ready' }] } });
+    let reads = 0;
+    sdk.subscribeFn.mockResolvedValue({ stream: {
+      async *[Symbol.asyncIterator]() {
+        while (reads < 12) {
+          reads++;
+          await new Promise(resolve => setTimeout(resolve, 50));
+          yield { type: 'session.status', properties: { sessionID: 'other' } };
+        }
+      },
+    } });
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    const events = [];
+    for await (const event of protocol.sendMessage(session, { content: 'test' })) events.push(event);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'complete', content: 'Ready' }));
+    expect(reads).toBeLessThan(12);
+  });
+
+  it('cancels command discovery and lets the next turn refresh its catalog', async () => {
+    const sdk = createMockSdkModule([], [{ name: 'review', template: 'Review' }]);
+    const controller = new AbortController();
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const options = { workspacePath: '/tmp/test', raw: { abortSignal: controller.signal } };
+    const session = await protocol.createSession(options);
+    sdk.mockClient.command.list = vi.fn(sdk.mockClient.command.list).mockImplementationOnce(async options => {
+      controller.abort();
+      options?.signal?.throwIfAborted();
+      return { data: [] };
+    });
+    await expect(protocol.listSlashCommands(session)).rejects.toMatchObject({ name: 'AbortError' });
+    const next = await protocol.resumeSession(session.id, { workspacePath: options.workspacePath });
+    await expect(protocol.listSlashCommands(next)).resolves.toEqual(['review']);
+  });
+
+  it.runIf(process.platform === 'linux' && existsSync('/usr/bin/setpriv'))(
+    'ties the native server lifetime to the Linux host', async () => {
+      const { spawn } = await import('child_process');
+      const protocol = new OpenCodeSDKProtocol(createMockSdkModule([]).loadSdkModule);
+      const session = await protocol.createSession({ workspacePath: '/tmp/test', raw: { skipDefaultInstructions: true } });
+      try {
+        const [file, args] = vi.mocked(spawn).mock.calls.at(-1)!;
+        expect(file).toBe('/usr/bin/setpriv');
+        expect(args.slice(0, 5)).toEqual(['--pdeathsig', 'KILL', '--', 'opencode', 'serve']);
+      } finally {
+        protocol.cleanupSession(session);
+      }
+    },
+  );
 
   it('finishes from the synchronous reply when the event stream never sends idle', async () => {
     const sdk = createMockSdkModule([]);
@@ -725,7 +788,7 @@ describe('OpenCodeSDKProtocol', () => {
     expect(OpenCodeProvider.getCachedSdkSlashCommands('/another/project')).toEqual([]);
     expect(new OpenCodeProvider().getSlashCommands()).toEqual([]);
     expect(commandListFn).toHaveBeenCalledTimes(1);
-    expect(commandListFn).toHaveBeenCalledWith({ query: { directory: workspacePath } });
+    expect(commandListFn).toHaveBeenCalledWith({ query: { directory: workspacePath }, signal: expect.any(AbortSignal) });
   });
 
   it('compacts a default-model session with its observed assistant model', async () => {

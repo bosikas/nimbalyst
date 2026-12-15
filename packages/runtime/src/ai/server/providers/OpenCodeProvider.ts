@@ -434,8 +434,15 @@ export class OpenCodeProvider extends BaseAgentProvider {
         this.slashCommandsByWorkspace.set(workspacePath, slashCommands);
         OpenCodeProvider.cachedSdkSlashCommands.set(workspacePath, slashCommands);
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        console.warn('[OPENCODE] Failed to load slash commands:', detail);
+        if (!abortController.signal.aborted) {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.warn('[OPENCODE] Failed to load slash commands:', detail);
+        }
+      }
+      if (abortController.signal.aborted) {
+        this.protocol.cleanupSession(session);
+        if (sessionId && this.liveProtocolSessions.get(sessionId) === session) this.liveProtocolSessions.delete(sessionId);
+        return;
       }
 
       // Store initialization data for analytics
@@ -571,9 +578,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
 
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      const isAbort = abortController.signal.aborted || /abort|cancel/i.test(errorMessage);
-
-      if (!isAbort) {
+      if (!abortController.signal.aborted) {
         console.error('[OPENCODE] Error in sendMessage:', errorMessage);
         yield { type: 'error', error: errorMessage };
       }

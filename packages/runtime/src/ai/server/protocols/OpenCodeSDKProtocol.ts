@@ -17,7 +17,7 @@
  */
 
 import { ChildProcess, spawn } from 'child_process';
-import { promises as fs } from 'fs';
+import { existsSync, promises as fs } from 'fs';
 import { openCodePromptFetch } from './openCodePromptFetch';
 import { dirname, isAbsolute, join } from 'path';
 import { pathToFileURL } from 'url';
@@ -69,6 +69,7 @@ export interface OpenCodeClientLike {
   };
   command: {
     list: (options?: {
+      signal?: AbortSignal;
       query?: { directory?: string };
     }) => Promise<{ data?: Command[]; error?: unknown }>;
   };
@@ -164,26 +165,29 @@ const WORKER_PATH_GUIDANCE = 'Use paths relative to the current worktree. Do not
 // after cancellation. Do not let its pending read hold up the prompt queue.
 async function* readTurnEvents(stream: AsyncIterable<OpenCodeSSEEvent>, signal: AbortSignal, prompt: Promise<unknown>) {
   const iterator = stream[Symbol.asyncIterator]();
-  let replied = false;
+  let repliedAt: number | undefined;
+  let remainingMs = 250;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let wake: (() => void) | undefined;
   const stop = () => wake?.();
-  // session.prompt resolves with the final assistant message. Allow queued
-  // SSE events to drain, bounding only the wait for the next event, never
-  // the time the consumer spends persisting a transcript or handling tools.
+  // The final snapshot can recover missing text. Share one drain budget
+  // across all reads, including other sessions' events, but exclude the
+  // consumer's time spent persisting events or responding to tools.
   void prompt.then(() => {
-    replied = true;
-    if (wake) timer = setTimeout(stop, 250);
+    repliedAt = performance.now();
+    if (wake) timer = setTimeout(stop, remainingMs);
   });
   signal.addEventListener('abort', stop, { once: true });
   try {
-    while (!signal.aborted) {
+    while (!signal.aborted && remainingMs > 0) {
+      const started = performance.now();
       const stopped = new Promise<undefined>(resolve => { wake = () => resolve(undefined); });
-      if (replied) timer = setTimeout(stop, 250);
+      if (repliedAt !== undefined) timer = setTimeout(stop, remainingMs);
       const next = await Promise.race([iterator.next(), stopped]);
       clearTimeout(timer);
       wake = undefined;
       if (!next || next.done) return;
+      if (repliedAt !== undefined) remainingMs -= performance.now() - Math.max(started, repliedAt);
       yield next.value;
     }
   } finally {
@@ -395,7 +399,11 @@ export class OpenCodeServerManager {
     this.lastSpawnError = null;
     this.stderrTail = [];
 
-    this.serverProcess = spawn('opencode', [
+    // A crash bypasses the exit hook. On Linux setpriv execs the native
+    // CLI in place so the kernel also stops a frozen worker on host death.
+    const setpriv = process.platform === 'linux' && existsSync('/usr/bin/setpriv');
+    this.serverProcess = spawn(setpriv ? '/usr/bin/setpriv' : 'opencode', [
+      ...(setpriv ? ['--pdeathsig', 'KILL', '--', 'opencode'] : []),
       'serve',
       '--port', String(this.port),
       '--hostname', '127.0.0.1',
@@ -471,6 +479,9 @@ export class OpenCodeServerManager {
     while (Date.now() - startTime < timeoutMs) {
       // A spawn error (e.g. ENOENT) means the process will never become healthy;
       // fail fast instead of polling a dead port until the deadline.
+      if (!this.serverProcess && !this.lastSpawnError) {
+        throw new Error('OpenCode exited before becoming ready');
+      }
       if (this.lastSpawnError) {
         throw this.lastSpawnError;
       }
@@ -878,7 +889,11 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
 
   private async fetchSlashCommands(session: ProtocolSession, directory: string | undefined): Promise<string[]> {
     const client = await this.getActiveSessionClient(session);
-    const result = await client.command.list({ query: { directory } });
+    const turn = (session.raw?.options as SessionOptions | undefined)?.raw?.abortSignal as AbortSignal | undefined;
+    const timeout = AbortSignal.timeout(5_000);
+    const signal = turn ? AbortSignal.any([turn, timeout]) : timeout;
+    const result = await client.command.list({ query: { directory }, signal });
+    signal.throwIfAborted();
     if (!Array.isArray(result.data)) {
       throw new Error('[OpenCode] command.list did not return a command catalog.');
     }
@@ -1139,7 +1154,6 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
 
         // Check abort
         if (this.aborted.has(sessionId)) {
-          this.aborted.delete(sessionId);
           throw new Error('Operation cancelled');
         }
 
@@ -1305,7 +1319,9 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      const isAbort = turnSignal?.aborted || this.aborted.has(sessionId) || /abort|cancel/i.test(errorMessage);
+      // Node reports a truncated HTTP body as "aborted" (ECONNRESET).
+      // Only a local cancellation should suppress the terminal error.
+      const isAbort = turnSignal?.aborted || this.aborted.has(sessionId);
 
       // A broken HTTP connection need not stop the native agent. Retire
       // only this turn's dedicated AWM server before exposing the failure:
@@ -1315,7 +1331,9 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       if (!isAbort) {
         yield {
           type: 'error',
-          error: errorMessage,
+          error: (error as NodeJS.ErrnoException | null)?.code === 'ECONNRESET'
+            ? 'The OpenCode connection closed before the reply finished.'
+            : errorMessage,
         };
       }
     } finally {

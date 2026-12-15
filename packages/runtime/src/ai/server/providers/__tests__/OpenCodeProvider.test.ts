@@ -699,6 +699,21 @@ describe('OpenCodeProvider', () => {
     }));
   });
 
+  it('does not send a prompt after cancellation during command discovery', async () => {
+    const protocol = createMockProtocol();
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:default' });
+    protocol.listSlashCommands = async () => {
+      provider.abort();
+      throw new DOMException('Cancelled', 'AbortError');
+    };
+    const chunks = [];
+    for await (const chunk of provider.sendMessage('test', undefined, 'cancel-setup', [], process.cwd())) chunks.push(chunk);
+    expect(chunks).toEqual([]);
+    expect(protocol.cleanupSession).toHaveBeenCalledOnce();
+    expect(protocol.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('streams text chunks from protocol text events', async () => {
     const protocol = createMockProtocol([
       { type: 'text', content: 'hello from opencode' },
