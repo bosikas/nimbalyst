@@ -169,9 +169,12 @@ async function projectPluginConfig(root: string, inline?: string): Promise<strin
       throw error;
     });
     for (const entry of entries) {
-      if (entry.isFile() && /\.[jt]s$/.test(entry.name)) {
-        plugins.push(pathToFileURL(join(folder, entry.name)).href);
-      }
+      if (!/\.[jt]s$/.test(entry.name)) continue;
+      const file = join(folder, entry.name);
+      // AI-Setup links shared guards into each worktree. A broken link
+      // should stop startup rather than silently dropping the guard.
+      const target = entry.isSymbolicLink() ? await fs.stat(file) : entry;
+      if (target.isFile()) plugins.push(pathToFileURL(file).href);
     }
   }
   if (!plugins.length) return inline;

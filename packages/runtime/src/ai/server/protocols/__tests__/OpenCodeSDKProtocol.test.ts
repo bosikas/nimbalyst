@@ -702,7 +702,11 @@ describe('OpenCodeSDKProtocol', () => {
     const root = await fs.mkdtemp(join(tmpdir(), 'open code-'));
     const plugin = join(root, '.opencode/plugins/guard.js');
     await fs.mkdir(join(root, '.opencode/plugins'), { recursive: true });
-    await fs.writeFile(plugin, 'export const Guard = async () => ({})');
+    // AI-Setup links the shared plugin into each Linux worktree.
+    const shared = join(root, 'shared.js');
+    await fs.writeFile(shared, 'export const Guard = async () => ({})');
+    if (process.platform === 'win32') await fs.copyFile(shared, plugin);
+    else await fs.symlink(shared, plugin);
     const { spawn } = await import('child_process');
     const launches = vi.mocked(spawn).mock.calls;
     const count = launches.length;
