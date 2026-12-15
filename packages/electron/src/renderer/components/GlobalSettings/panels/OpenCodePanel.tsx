@@ -94,7 +94,7 @@ export function OpenCodePanel({
   const [authBusy, setAuthBusy] = useState<'checking' | 'oauth' | 'apikey' | 'logout' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [selectedAuthMethod, setSelectedAuthMethod] = useState<AuthMethod>('oauth');
+  const [selectedAuthMethod, setSelectedAuthMethod] = useState<AuthMethod>('apikey');
   const [pendingApiKey, setPendingApiKey] = useState('');
   const [deviceChallenge, setDeviceChallenge] = useState<OpenCodeDeviceLoginChallenge | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -405,7 +405,7 @@ export function OpenCodePanel({
         </h3>
         <p className="provider-panel-description text-sm leading-relaxed text-[var(--nim-text-muted)]">
           Open source coding agent with multi-model support and OpenCode Go subscription plans.
-          Sign in with your OpenCode account or API key to use curated open coding models and track Go limits.
+          Use a Go API key to run models with OpenCode 1.x and track Go limits.
         </p>
       </div>
 
@@ -440,7 +440,7 @@ export function OpenCodePanel({
               <div className="text-xs mt-2 text-[var(--nim-error)]">
                 {installError}
                 <p className="mt-1 text-[var(--nim-text-muted)]">
-                  Try running manually: <code className="text-[var(--nim-code-text)] bg-[var(--nim-code-bg)] px-1 rounded">npm i -g @opencode/cli</code>
+                  Try running manually: <code className="text-[var(--nim-code-text)] bg-[var(--nim-code-bg)] px-1 rounded">npm i -g opencode-ai</code>
                 </p>
               </div>
             )}
@@ -609,7 +609,7 @@ export function OpenCodePanel({
                     ) : (
                       <>
                         <p className="text-xs leading-relaxed text-[var(--nim-text-muted)] mb-3">
-                          Sign in with your OpenCode Console account to connect OpenCode Go, discover your Go models, and monitor 5-hour, weekly, and monthly limits.
+                          Sign in to monitor your Go limits. OpenCode 1.x needs a Go API key to run models.
                         </p>
                         <div className="flex gap-2">
                           <button
@@ -629,7 +629,7 @@ export function OpenCodePanel({
                           </button>
                         </div>
                         <p className="text-[11px] leading-relaxed text-[var(--nim-text-faint)] mt-2">
-                          Opens your browser to approve the OpenCode device code. Saved to OpenCode&apos;s auth store so both Nimbalyst and the CLI stay signed in.
+                          Approve the device code in your browser. Nimbalyst saves the account in OpenCode&apos;s auth store.
                         </p>
                       </>
                     )}

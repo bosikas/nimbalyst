@@ -622,10 +622,10 @@ export interface OpenCodePresetModel {
 
 export const OPENCODE_PRESET_MODELS: OpenCodePresetModel[] = [
   {
-    id: 'opencode:opencode-go/glm-5.4',
-    name: 'GLM-5.4 (OpenCode Go)',
+    id: 'opencode:opencode-go/glm-5.3',
+    name: 'GLM-5.3 (OpenCode Go)',
     providerID: 'opencode-go',
-    modelID: 'glm-5.4',
+    modelID: 'glm-5.3',
   },
   {
     id: 'opencode:opencode-go/kimi-k3.1-pro',
@@ -634,10 +634,10 @@ export const OPENCODE_PRESET_MODELS: OpenCodePresetModel[] = [
     modelID: 'kimi-k3.1-pro',
   },
   {
-    id: 'opencode:opencode-go/minimax-m4',
-    name: 'MiniMax M4 (OpenCode Go)',
+    id: 'opencode:opencode-go/minimax-m3',
+    name: 'MiniMax M3 (OpenCode Go)',
     providerID: 'opencode-go',
-    modelID: 'minimax-m4',
+    modelID: 'minimax-m3',
   },
   {
     id: 'opencode:opencode-go/deepseek-v4-pro',

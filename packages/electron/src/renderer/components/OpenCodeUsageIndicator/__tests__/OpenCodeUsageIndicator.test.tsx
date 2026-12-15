@@ -99,6 +99,7 @@ describe('OpenCodeUsageIndicator', () => {
     expect(trigger.textContent).toContain('--');
 
     fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Use OpenCode account' }));
     fireEvent.click(screen.getByTestId('opencode-usage-signin-oauth'));
 
     await waitFor(() => {

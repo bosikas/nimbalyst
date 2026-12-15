@@ -18,6 +18,8 @@
 
 import { ChildProcess, spawn } from 'child_process';
 import { promises as fs } from 'fs';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
 import type { Command } from '@opencode-ai/sdk';
 import type { QuestionRequest, SessionPromptData } from '@opencode-ai/sdk/v2/client';
 import type { ChatAttachment } from '../types';
@@ -103,6 +105,35 @@ interface OpenCodeUsageSnapshot {
   modelId?: string;
 }
 
+// One turn receives the echoed user message, incremental assistant deltas
+// and full part snapshots. Only emit each assistant character once.
+class OpenCodeTurnText {
+  private readonly users = new Set<string>();
+  private readonly parts = new Map<string, { type: 'text' | 'reasoning'; length: number }>();
+
+  read(event: OpenCodeSSEEvent): ProtocolEvent | undefined {
+    const props = event.properties ?? {};
+    if (event.type === 'message.updated') {
+      const info = props.info as { id?: string; role?: string } | undefined;
+      if (info?.role === 'user' && info.id) this.users.add(info.id);
+      return;
+    }
+    const isDelta = event.type === 'message.part.delta';
+    if (isDelta ? props.field !== 'text' : event.type !== 'message.part.updated') return;
+    const part = props.part as { id?: string; messageID?: string; type?: string; text?: string } | undefined;
+    if (!isDelta && part?.type !== 'text' && part?.type !== 'reasoning') return;
+    const messageId = part?.messageID ?? props.messageID;
+    if (typeof messageId === 'string' && this.users.has(messageId)) return;
+    const id = part?.id ?? props.partID;
+    const previous = typeof id === 'string' ? this.parts.get(id) : undefined;
+    const type = part?.type === 'reasoning' || previous?.type === 'reasoning' ? 'reasoning' : 'text';
+    const length = previous?.length ?? 0;
+    const content = typeof props.delta === 'string' ? props.delta : part?.text?.slice(length) ?? '';
+    if (typeof id === 'string') this.parts.set(id, { type, length: length + content.length });
+    return content ? { type, content } : undefined;
+  }
+}
+
 /**
  * Factory function type for creating OpenCode SDK clients.
  * Allows dependency injection for testing.
@@ -127,13 +158,31 @@ function isAbortError(error: unknown): boolean {
   return error.name === 'AbortError' || error.name === 'TimeoutError';
 }
 
-/**
- * Singleton manager for the OpenCode server subprocess.
- * Reference-counted: starts on first session, stops when last session ends.
- */
+// OPENCODE_DISABLE_PROJECT_CONFIG also hides tool guards. Restore only
+// OpenCode's local plugin entry points, never project prompts or MCP config.
+async function projectPluginConfig(root: string, inline?: string): Promise<string | undefined> {
+  const plugins: string[] = [];
+  for (const dir of ['plugin', 'plugins']) {
+    const folder = join(root, '.opencode', dir);
+    const entries = await fs.readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const entry of entries) {
+      if (entry.isFile() && /\.[jt]s$/.test(entry.name)) {
+        plugins.push(pathToFileURL(join(folder, entry.name)).href);
+      }
+    }
+  }
+  if (!plugins.length) return inline;
+  const config = inline ? JSON.parse(inline) : {};
+  return JSON.stringify({ ...config, plugin: [...new Set([...(config.plugin ?? []), ...plugins.sort()])] });
+}
+
+/** Ordinary sessions share a server. Workers have session-bound MCP registrations. */
 export class OpenCodeServerManager {
   private static instance: OpenCodeServerManager | null = null;
-  private static replacementInstance: OpenCodeServerManager | null = null;
+  private static readonly active = new Set<OpenCodeServerManager>();
 
   /**
    * Test hook: overrides the startup health-check deadline (ms). Leave null in
@@ -164,9 +213,9 @@ export class OpenCodeServerManager {
     if (!processCleanupRegistered) {
       processCleanupRegistered = true;
       process.once('exit', () => {
-        for (const manager of [OpenCodeServerManager.instance, OpenCodeServerManager.replacementInstance]) {
+        for (const manager of OpenCodeServerManager.active) {
           try {
-            manager?.serverProcess?.kill('SIGKILL');
+            manager.serverProcess?.kill('SIGKILL');
           } catch {
             // best-effort; process is exiting anyway
           }
@@ -177,7 +226,9 @@ export class OpenCodeServerManager {
 
   static getInstance(replaceProjectInstructions = false): OpenCodeServerManager {
     if (replaceProjectInstructions) {
-      return OpenCodeServerManager.replacementInstance ??= new OpenCodeServerManager(true);
+      // POST /mcp replaces a binding for the entire directory. Two workers
+      // using one checkout must never redirect each other's report tools.
+      return new OpenCodeServerManager(true);
     }
     if (!OpenCodeServerManager.instance) {
       OpenCodeServerManager.instance = new OpenCodeServerManager();
@@ -187,10 +238,8 @@ export class OpenCodeServerManager {
 
   /** Test-only: tear down and drop the singleton so each test starts clean. */
   static resetForTests(): void {
-    OpenCodeServerManager.instance?.killServerProcess();
-    OpenCodeServerManager.replacementInstance?.killServerProcess();
+    for (const manager of OpenCodeServerManager.active) manager.killServerProcess();
     OpenCodeServerManager.instance = null;
-    OpenCodeServerManager.replacementInstance = null;
   }
 
   private getStartupTimeoutMs(): number {
@@ -220,7 +269,7 @@ export class OpenCodeServerManager {
    * Ensure the server is running. Spawns it if not already started.
    * Returns when the server is ready to accept connections.
    */
-  async ensureRunning(workspacePath: string, env?: Record<string, string>): Promise<void> {
+  async ensureRunning(workspacePath: string, env?: Record<string, string>, worker = false): Promise<void> {
     this.sessionCount++;
 
     if (this.ready && this.serverProcess) {
@@ -232,7 +281,7 @@ export class OpenCodeServerManager {
     }
 
     this.workspacePath = workspacePath;
-    this.readyPromise = this.startServer(env);
+    this.readyPromise = this.startServer(env, worker);
     return this.readyPromise;
   }
 
@@ -247,7 +296,11 @@ export class OpenCodeServerManager {
     }
   }
 
-  private async startServer(env?: Record<string, string>): Promise<void> {
+  canResume(workspacePath: string, replace: boolean): boolean {
+    return this.replaceProjectInstructions === replace && (!replace || this.workspacePath === workspacePath);
+  }
+
+  private async startServer(env: Record<string, string> | undefined, worker: boolean): Promise<void> {
     this.generation++;
 
     // Find an available port
@@ -267,6 +320,11 @@ export class OpenCodeServerManager {
         : {}),
     };
 
+    if (this.replaceProjectInstructions && worker) {
+      const inline = await projectPluginConfig(this.workspacePath, serverEnv.OPENCODE_CONFIG_CONTENT);
+      if (inline) serverEnv.OPENCODE_CONFIG_CONTENT = inline;
+    }
+    OpenCodeServerManager.active.add(this);
     this.lastSpawnError = null;
     this.stderrTail = [];
 
@@ -385,6 +443,7 @@ export class OpenCodeServerManager {
    * clear all manager state. Safe to call when no server is running.
    */
   private killServerProcess(): void {
+    OpenCodeServerManager.active.delete(this);
     const proc = this.serverProcess;
     this.serverProcess = null;
     this.ready = false;
@@ -643,16 +702,18 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     const serverManager = OpenCodeServerManager.getInstance(options.raw?.skipDefaultInstructions === true);
     let acquisitionOutstanding = true;
     try {
-      await serverManager.ensureRunning(options.workspacePath, options.env);
+      await serverManager.ensureRunning(options.workspacePath, options.env, !!options.mcpServers?.['nimbalyst-awm']);
 
       const client = await this.getClient(serverManager.baseUrl);
       await this.registerMcpServers(client, options);
       const result = await client.session.create({
+        throwOnError: true,
         body: {},
         query: { directory: options.workspacePath },
       });
 
       const sessionId = result.data?.id ?? (result as any).id;
+      if (!sessionId) throw new Error('OpenCode returned no session ID.');
       console.log('[OPENCODE-PROTOCOL] Session created:', sessionId);
       this.retainServerReference(sessionId, serverManager);
       acquisitionOutstanding = false;
@@ -674,10 +735,13 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
    * Resume an existing session
    */
   async resumeSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
-    const serverManager = OpenCodeServerManager.getInstance(options.raw?.skipDefaultInstructions === true);
+    const replace = options.raw?.skipDefaultInstructions === true;
+    const previous = this.serverRefsBySessionId.get(sessionId);
+    const serverManager = previous?.canResume(options.workspacePath, replace)
+      ? previous : OpenCodeServerManager.getInstance(replace);
     let acquisitionOutstanding = true;
     try {
-      await serverManager.ensureRunning(options.workspacePath, options.env);
+      await serverManager.ensureRunning(options.workspacePath, options.env, !!options.mcpServers?.['nimbalyst-awm']);
 
       const client = await this.getClient(serverManager.baseUrl);
       await this.registerMcpServers(client, options);
@@ -802,17 +866,25 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
 
     for (const [name, rawConfig] of Object.entries(options.mcpServers)) {
       const config = this.toOpenCodeMcpConfig(rawConfig as Record<string, unknown>, options.workspacePath);
-      if (!config) continue;
+      const required = name === 'nimbalyst-awm' && options.raw?.skipDefaultInstructions === true;
+      if (!config) {
+        if (required) throw new Error('OpenCode received an invalid AWM report server configuration.');
+        continue;
+      }
 
       try {
-        await client.mcp.add({
+        const response = await client.mcp.add({
+          throwOnError: true,
           body: { name, config },
           query: { directory: options.workspacePath },
-        });
+        }) as { data?: Record<string, { status: string }> };
+        const status = response?.data?.[name]?.status;
+        if (status && status !== 'connected') throw new Error(`Connection status: ${status}`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        // Treat already-registered as a no-op; everything else is logged but
-        // non-fatal so a single bad server doesn't kill the whole session.
+        if (required) {
+          throw new Error(`OpenCode could not connect to the worker report server: ${msg}`);
+        }
         if (/already|exists|conflict/i.test(msg)) continue;
         console.warn(`[OPENCODE-PROTOCOL] Failed to register MCP server "${name}":`, msg);
       }
@@ -895,6 +967,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     let latestUsage: OpenCodeUsageSnapshot | undefined;
     const handledPermissionIds = new Set<string>();
     const handledQuestionIds = new Set<string>();
+    const turnText = new OpenCodeTurnText();
 
     try {
       const modelSelector = parseOpenCodeModelId(sessionOptions?.model);
@@ -965,10 +1038,15 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
           continue;
         }
 
-        // Emit raw event for persistence
+        // A delta carries only its part ID. Keep the known reasoning kind
+        // for transcript batches that start after the initial part snapshot.
+        const textEvent = turnText.read(event);
+        const rawForTranscript = event.type === 'message.part.delta' && textEvent?.type === 'reasoning'
+          ? { ...event, properties: { ...event.properties, partType: 'reasoning' } }
+          : event;
         yield {
           type: 'raw_event',
-          metadata: { rawEvent: event },
+          metadata: { rawEvent: rawForTranscript },
         };
 
         if (event.type === 'question.asked' && eventSessionId === sessionId) {
@@ -1021,7 +1099,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         }
 
         // Parse and yield protocol events
-        const protocolEvents = this.parseSSEEvent(event, sessionId);
+        const protocolEvents = textEvent ? [textEvent] : this.parseSSEEvent(event, sessionId);
         for (const protocolEvent of protocolEvents) {
           if (protocolEvent.type === 'text' && protocolEvent.content) {
             fullText += protocolEvent.content;
@@ -1245,23 +1323,11 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       // Text/reasoning content updates
       case 'message.part.updated': {
         const part = props.part as Record<string, unknown> | undefined;
-        const delta = props.delta as string | undefined;
         if (!part) break;
 
         const partType = part.type as string;
 
-        if (partType === 'text') {
-          // Use delta for incremental text, fall back to full text
-          const content = delta ?? (part.text as string);
-          if (content) {
-            events.push({ type: 'text', content });
-          }
-        } else if (partType === 'reasoning') {
-          const content = delta ?? (part.text as string);
-          if (content) {
-            events.push({ type: 'reasoning', content });
-          }
-        } else if (partType === 'tool') {
+        if (partType === 'tool') {
           // Tool part -- represents a tool call with state transitions
           // Real SDK uses `status` field: pending -> running -> completed | error
           const toolName = part.tool as string || 'unknown';
@@ -1302,19 +1368,6 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
               },
             });
           }
-        }
-        break;
-      }
-
-      // Incremental text/reasoning updates (delta streaming)
-      case 'message.part.delta': {
-        const delta = props.delta as string | undefined;
-        const field = props.field as string | undefined;
-        if (delta && field === 'text') {
-          // Could be text or reasoning -- we need the part type to know.
-          // Default to text since that's most common; reasoning parts are
-          // typically delivered through message.part.updated with full text.
-          events.push({ type: 'text', content: delta });
         }
         break;
       }

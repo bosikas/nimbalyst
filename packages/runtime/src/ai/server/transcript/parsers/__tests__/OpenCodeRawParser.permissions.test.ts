@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { OpenCodeRawParser } from '../OpenCodeRawParser';
 import type { ParseContext } from '../IRawMessageParser';
@@ -26,6 +27,14 @@ function message(event: Record<string, unknown>): RawMessage {
 }
 
 describe('OpenCodeRawParser native permissions', () => {
+  it('keeps reasoning out of the worker reply across transcript batches', async () => {
+    const events = await new OpenCodeRawParser().parseMessage(message({
+      type: 'message.part.delta',
+      properties: { messageID: 'a', partType: 'reasoning', field: 'text', delta: 'thinking' },
+    }), context());
+    expect(events).toMatchObject([{ type: 'assistant_message', text: '', thinking: 'thinking' }]);
+  });
+
   it('projects a live permission.asked request into a durable ToolPermission call', async () => {
     const parser = new OpenCodeRawParser();
     const descriptors = await parser.parseMessage(

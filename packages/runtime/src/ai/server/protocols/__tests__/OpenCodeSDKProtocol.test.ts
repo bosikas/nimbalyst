@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
 import { promises as fs } from 'fs';
 import { join } from 'path';
+import { pathToFileURL } from 'url';
 import { tmpdir } from 'os';
 import { OpenCodeSDKProtocol, OpenCodeServerManager, OpenCodeClientLike, OpenCodeSSEEvent } from '../OpenCodeSDKProtocol';
 import { OpenCodeProvider } from '../../providers/OpenCodeProvider';
@@ -225,6 +226,33 @@ describe('OpenCodeSDKProtocol', () => {
     expect(mockClient.session.abort).toHaveBeenCalledWith({ path: { id: 'oc-session-1' }, query: { directory: '/workspace' } });
     expect(emitted).toContainEqual(expect.objectContaining({ type: 'error', error: expect.stringContaining('OpenCode permission reply failed: connection lost') }));
     expect(emitted.some((event) => event.type === 'complete')).toBe(false);
+  });
+
+  it('keeps prompt echoes, reasoning and repeated snapshots out of the worker answer', async () => {
+    const sessionID = 'oc-session-1';
+    const part = (messageID: string, id: string, type: string, text: string) =>
+      ({ type: 'message.part.updated', properties: { part: { sessionID, messageID, id, type, text } } });
+    const delta = (partID: string, text: string) =>
+      ({ type: 'message.part.delta', properties: { sessionID, messageID: 'a', partID, field: 'text', delta: text } });
+    const { loadSdkModule } = createMockSdkModule([
+      { type: 'message.updated', properties: { info: { sessionID, id: 'u', role: 'user' } } },
+      part('u', 'prompt', 'text', 'report status'),
+      part('a', 'r', 'reasoning', ''),
+      delta('r', 'thinking'),
+      part('a', 'r', 'reasoning', 'thinking'),
+      part('a', 't', 'text', ''),
+      delta('t', 'report'),
+      part('a', 't', 'text', 'report sent'),
+      part('a', 't', 'text', 'report sent'),
+      { type: 'session.idle', properties: { sessionID } },
+    ]);
+    const protocol = new OpenCodeSDKProtocol(loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    const emitted = [];
+    for await (const event of protocol.sendMessage(session, { content: 'report status' })) emitted.push(event);
+    expect(emitted.filter(e => e.type === 'text').map(e => e.content).join('')).toBe('report sent');
+    expect(emitted.filter(e => e.type === 'reasoning').map(e => e.content)).toEqual(['thinking']);
+    expect(emitted.at(-1)).toMatchObject({ type: 'complete', content: 'report sent' });
   });
 
   it('parses text part using delta', async () => {
@@ -633,6 +661,20 @@ describe('OpenCodeSDKProtocol', () => {
     expect(OpenCodeServerManager.getInstance().isRunning).toBe(false);
   });
 
+  it('stops a worker before prompting when OpenCode reports a disconnected AWM server', async () => {
+    const { loadSdkModule, mockClient, createFn } = createMockSdkModule([]);
+    vi.mocked(mockClient.mcp.add).mockResolvedValue({
+      data: { 'nimbalyst-awm': { status: 'failed' } },
+    });
+    const worker = new OpenCodeSDKProtocol(loadSdkModule);
+    await expect(worker.createSession({
+      workspacePath: '/tmp/test',
+      raw: { skipDefaultInstructions: true },
+      mcpServers: { 'nimbalyst-awm': { type: 'sse', url: 'http://localhost/awm' } },
+    })).rejects.toThrow('worker report server');
+    expect(createFn).not.toHaveBeenCalled();
+  });
+
   it('starts a separate server for sessions that replace project instructions', async () => {
     OpenCodeServerManager.resetForTests();
     const { spawn } = await import('child_process');
@@ -652,6 +694,38 @@ describe('OpenCodeSDKProtocol', () => {
     } finally {
       custom.cleanupSession(replacement);
       ordinary.cleanupSession(regular);
+    }
+  });
+
+  it('keeps project guards and isolates worker MCP bindings when replacing instructions', async () => {
+    OpenCodeServerManager.resetForTests();
+    const root = await fs.mkdtemp(join(tmpdir(), 'open code-'));
+    const plugin = join(root, '.opencode/plugins/guard.js');
+    await fs.mkdir(join(root, '.opencode/plugins'), { recursive: true });
+    await fs.writeFile(plugin, 'export const Guard = async () => ({})');
+    const { spawn } = await import('child_process');
+    const launches = vi.mocked(spawn).mock.calls;
+    const count = launches.length;
+    const { loadSdkModule } = createMockSdkModule([]);
+    const workers = [new OpenCodeSDKProtocol(loadSdkModule), new OpenCodeSDKProtocol(loadSdkModule)];
+    const options = { workspacePath: root, raw: { skipDefaultInstructions: true },
+      mcpServers: { 'nimbalyst-awm': { type: 'sse', url: 'http://localhost/awm' } },
+      env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ autoupdate: false }) } };
+    try {
+      const first = await workers[0].createSession(options);
+      await workers[0].resumeSession(first.id, options);
+      await workers[1].createSession(options);
+      expect(launches).toHaveLength(count + 2);
+      for (const launch of launches.slice(count)) {
+        const env = (launch[2] as {env: Record<string, string>}).env;
+        expect(env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe('true');
+        expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT)).toEqual({
+          autoupdate: false, plugin: [pathToFileURL(plugin).href],
+        });
+      }
+    } finally {
+      OpenCodeServerManager.resetForTests();
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
 

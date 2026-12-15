@@ -99,6 +99,7 @@ describe('OpenCodePanel', () => {
 
     renderPanel();
 
+    fireEvent.click(await screen.findByTestId('opencode-auth-method-oauth'));
     const loginBtn = await screen.findByTestId('opencode-login-oauth');
     fireEvent.click(loginBtn);
 
@@ -154,8 +155,7 @@ describe('OpenCodePanel', () => {
 
     renderPanel(store);
 
-    fireEvent.click(await screen.findByTestId('opencode-auth-method-apikey'));
-    fireEvent.change(screen.getByTestId('opencode-apikey-input'), { target: { value: 'oc-live-99' } });
+    fireEvent.change(await screen.findByTestId('opencode-apikey-input'), { target: { value: 'oc-live-99' } });
     fireEvent.click(screen.getByTestId('opencode-login-apikey'));
 
     await waitFor(() => {

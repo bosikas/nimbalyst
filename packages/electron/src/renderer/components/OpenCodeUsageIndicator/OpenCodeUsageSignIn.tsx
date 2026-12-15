@@ -10,7 +10,7 @@ interface OpenCodeUsageSignInProps {
 
 export function OpenCodeUsageSignIn({ onSignedIn }: OpenCodeUsageSignInProps) {
   const keyInputId = useId();
-  const [mode, setMode] = useState<'oauth' | 'apikey'>('oauth');
+  const [mode, setMode] = useState<'oauth' | 'apikey'>('apikey');
   const [challenge, setChallenge] = useState<OpenCodeDeviceLoginChallenge | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -161,7 +161,7 @@ export function OpenCodeUsageSignIn({ onSignedIn }: OpenCodeUsageSignInProps) {
         </div>
       ) : mode === 'oauth' ? (
         <div className="space-y-2">
-          <p>Sign in with your OpenCode account to track Go limits.</p>
+          <p>Sign in to track Go limits. OpenCode 1.x needs a Go API key to run models.</p>
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"

@@ -327,7 +327,7 @@ export class OpenCodeRawParser implements IRawMessageParser {
 
     return [{
       type: 'assistant_message',
-      text: delta,
+      ...(props.partType === 'reasoning' ? { text: '', thinking: delta } : { text: delta }),
       createdAt: msg.createdAt,
     }];
   }

@@ -380,6 +380,9 @@ export class OpenCodeProvider extends BaseAgentProvider {
       // The allowlist also starts opt-in servers the role names (filterMcpServersByAllowlist).
       const allMcpServers = await this.mcpConfigService.getMcpServersConfig({ sessionId, workspacePath: mcpConfigWorkspacePath, allowlist: mcpAllowlist });
       const mcpServers = filterMcpServersByAllowlist(allMcpServers, mcpAllowlist);
+      if (mcpAllowlist?.includes('nimbalyst-awm') && !mcpServers['nimbalyst-awm']) {
+        throw new Error('OpenCode cannot start this worker because the AWM report server is unavailable.');
+      }
       const openCodeToolRules = openCodeSessionToolRules(Object.keys(allMcpServers), mcpAllowlist, readOnly === true);
       const env = OpenCodeProvider.buildOpenCodeEnvironment(this.config?.apiKey);
 

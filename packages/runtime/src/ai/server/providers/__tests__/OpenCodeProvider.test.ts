@@ -112,7 +112,7 @@ function providerListModel(id: string, name: string) {
   };
 }
 
-registerSessionStoreFixture(async id => id === 'reviewer' ? {
+registerSessionStoreFixture(async id => id === 'reviewer' || id === 'worker' ? {
   id,
   provider: 'opencode',
   messages: [],
@@ -121,7 +121,7 @@ registerSessionStoreFixture(async id => id === 'reviewer' ? {
   metadata: {
     instructionSnapshot: { path: 'review.md', content: 'Review the complete diff.' },
     startupSkills: ['pr-review (tools/pr-review/SKILL.md)'],
-    mcpServerAllowlist: ['gopls'],
+    mcpServerAllowlist: id === 'worker' ? ['nimbalyst-awm'] : ['gopls'],
   },
 } : null);
 
@@ -643,6 +643,16 @@ describe('OpenCodeProvider', () => {
     const options = vi.mocked(protocol.createSession).mock.calls[0][0] as { mcpServers: Record<string, unknown> };
     expect(Object.keys(options.mcpServers)).toEqual(['gopls']);
     expect(options.mcpServers.gopls).not.toHaveProperty('optIn');
+  });
+
+  it('does not start a worker when its requested report server is missing', async () => {
+    const protocol = createMockProtocol();
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:opencode-go/deepseek-v4-pro' });
+    const chunks = [];
+    for await (const chunk of provider.sendMessage('Review', undefined, 'worker', [], process.cwd())) chunks.push(chunk);
+    expect(chunks).toContainEqual({ type: 'error', error: expect.stringContaining('AWM report server') });
+    expect(protocol.createSession).not.toHaveBeenCalled();
   });
 
   it('streams text chunks from protocol text events', async () => {

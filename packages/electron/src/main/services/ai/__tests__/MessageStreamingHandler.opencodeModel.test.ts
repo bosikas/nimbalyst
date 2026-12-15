@@ -58,7 +58,7 @@ vi.mock("@nimbalyst/runtime/ai/server/effortLevels", () => ({
 }));
 
 vi.mock("@nimbalyst/runtime/storage/repositories/AISessionsRepository", () => ({
-  AISessionsRepository: { get: vi.fn() },
+  AISessionsRepository: { get: vi.fn(), updateMetadata: vi.fn(async () => {}) },
 }));
 
 vi.mock("@nimbalyst/runtime/ai/modelConstants", () => ({
@@ -143,6 +143,7 @@ vi.mock("../../../HistoryManager", () => ({
 }));
 
 vi.mock("../../../file/WorkspaceEventBus", () => ({
+  drainWorkspaceEvents: vi.fn(async () => {}),
   addGitignoreBypass: vi.fn(),
 }));
 
@@ -188,6 +189,7 @@ vi.mock("../../MetaAgentService", () => ({
 vi.mock("../wikiSkillAvailability", () => ({ isWikiSkillAvailable: () => false }));
 
 vi.mock("../../../utils/store", () => ({
+  getWorktreePolicy: vi.fn(() => ({ isolateNewTasks: false, lockWriters: true, parallelReaders: true })),
   getDefaultEffortLevel: vi.fn(() => undefined),
   getDefaultThinkingMode: vi.fn(() => undefined),
   getAppSetting: vi.fn(() => undefined),
@@ -252,7 +254,7 @@ function openCodeSession(overrides: Record<string, unknown> = {}) {
     model: "opencode:anthropic/claude-sonnet-4",
     providerConfig: {},
     messages: [{ role: "assistant", content: "Existing turn", timestamp: 1 }],
-    workspacePath: "/workspace",
+    workspacePath: process.cwd(),
     ...overrides,
   };
 }
