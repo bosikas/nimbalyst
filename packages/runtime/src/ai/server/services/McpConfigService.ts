@@ -145,6 +145,12 @@ export class McpConfigService {
 
   private static readonly awmEndpoints = new WeakSet<object>();
 
+  private static readonly hostEndpoints = new WeakSet<object>();
+
+  static isBuiltinHost(config: unknown): boolean {
+    return typeof config === 'object' && config !== null && this.hostEndpoints.has(config);
+  }
+
   static isBuiltinAwm(config: unknown): boolean {
     return typeof config === 'object' && config !== null && this.awmEndpoints.has(config);
   }
@@ -271,6 +277,8 @@ export class McpConfigService {
           (excludeSettings ? '&hostExcludeSettings=1' : ''),
         ...(authHeaders ? { headers: { ...authHeaders } } : {}),
       };
+
+      McpConfigService.hostEndpoints.add(config[MCP_HOST]);
 
       // nimbalyst-situational (deferred) — voice + collab-doc + feedback tools on
       // `/mcp/situational` (MCP consolidation Phase 6). Deferred, so it never

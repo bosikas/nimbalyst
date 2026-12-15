@@ -2270,12 +2270,21 @@ export class OpenAICodexProvider extends BaseAgentProvider {
       const converted = this.convertServerConfigToCodex(serverConfig as Record<string, unknown>, workspacePath);
       if (converted) {
         const codexServerName = this.toCodexServerName(serverName, usedServerNames);
-        const routine = this.transport === 'app-server' && (mode === 'allow-all' || mode === 'bypass-all')
-          && serverName === 'nimbalyst' && McpConfigService.isBuiltinCore(serverConfig);
-        // AWM validates the caller, turn and assignment token on receipt.
-        const report = this.transport === 'app-server' && serverName === 'nimbalyst-awm'
-          && McpConfigService.isBuiltinAwm(serverConfig);
-        const approved = report ? ['awm_report'] : routine ? routineCoreTools : [];
+        const approved: string[] = [];
+        if (this.transport === 'app-server') {
+          // Read-only workflows cannot prompt. Keep consent scoped to the original
+          // host endpoints and leave the filesystem sandbox unchanged.
+          if (serverName === 'nimbalyst' && McpConfigService.isBuiltinCore(serverConfig)) {
+            if (mode === 'allow-all' || mode === 'bypass-all') approved.push(...routineCoreTools);
+            else if (options.readOnly) approved.push('update_session_meta', 'update_session_summary');
+          } else if (serverName === 'nimbalyst-host' && options.readOnly && McpConfigService.isBuiltinHost(serverConfig)) {
+            approved.push('read_workflow_skill', 'record_workflow_checkpoint');
+          } else if (serverName === 'nimbalyst-awm' && McpConfigService.isBuiltinAwm(serverConfig)) {
+            // AWM validates the caller, turn and assignment token on receipt.
+            approved.push('awm_report');
+            if (options.readOnly) approved.push('awm_manager_read_memory', 'awm_manager_write_memory', 'awm_manager_propose');
+          }
+        }
         codexMcpServers[codexServerName] = {
           ...converted,
           ...codexToolExposure(serverName, serverConfig as Record<string, unknown>),

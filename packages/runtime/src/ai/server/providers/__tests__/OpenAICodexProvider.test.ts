@@ -53,6 +53,30 @@ describe('OpenAICodexProvider', () => {
     }
   });
 
+  it('allows workflow calls only on original read-only session endpoints', async () => {
+    configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null, extensionMcpServerNamesLoader: () => ['awm'] });
+    try {
+      const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
+      const servers = await provider.mcpConfigService.getMcpServersConfig({ workspacePath: process.cwd() });
+      const config = (name: string, endpoint: unknown, readOnly = true) =>
+        provider.buildCodexConfigOverrides({ [name]: endpoint }, [], process.cwd(), 'ask', { readOnly }).mcp_servers[name];
+      for (const [name, names] of Object.entries({
+        nimbalyst: ['update_session_meta', 'update_session_summary'],
+        'nimbalyst-host': ['read_workflow_skill', 'record_workflow_checkpoint'],
+        'nimbalyst-awm': ['awm_report', 'awm_manager_read_memory', 'awm_manager_write_memory', 'awm_manager_propose'],
+      })) {
+        const endpoint = servers[name];
+        const server = config(name, endpoint);
+        expect(server.tools).toEqual(Object.fromEntries(names.map(tool => [tool, { approval_mode: 'approve' }])));
+        expect(server.default_tools_approval_mode).toBeUndefined();
+        expect(config(name, { ...endpoint }).tools).toBeUndefined();
+        expect(config(name, endpoint, false).tools?.[names.at(-1)!]).toBeUndefined();
+      }
+    } finally {
+      configureMcpServers({ extensionMcpServerNamesLoader: null });
+    }
+  });
+
   it('preapproves only the host AWM report even in ask mode', async () => {
     configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null, extensionMcpServerNamesLoader: () => ['awm'] });
     try {
