@@ -6,7 +6,7 @@ import { NIMBALYST_DEVELOPMENT_PROFILE, supportsSessionInstructionProfiles, type
 import nimbalystDevelopment from './sessionProfiles/nimbalyst-development.AGENTS.md?raw';
 
 /** Resolve before inserting a session or creating a worktree. Never truncate instructions. */
-export async function snapshotSessionInstructions(options: SessionInstructionOptions | undefined, workspacePath: string | undefined, provider: string, sessionType?: string): Promise<{
+export async function snapshotSessionInstructions(options: SessionInstructionOptions | undefined, workspacePath: string | undefined, provider: string, sessionType?: string, inherited?: SessionInstructionSnapshot): Promise<{
   skipDefaultInstructions: boolean;
   codexSourceHome?: string;
   nativeMultiAgent?: boolean;
@@ -16,7 +16,7 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
   if (typeof skipDefaultInstructions !== 'boolean') throw new Error('skipDefaultInstructions must be a boolean.');
   if (instructionFile !== undefined && typeof instructionFile !== 'string') throw new Error('instructionFile must be a string.');
   const file = instructionFile?.trim();
-  if ((file || skipDefaultInstructions) && !supportsSessionInstructionProfiles(provider, sessionType)) {
+  if ((file || inherited || skipDefaultInstructions) && !supportsSessionInstructionProfiles(provider, sessionType)) {
     throw new Error('Custom session instructions are supported by Codex, Claude Agent, Mistral Vibe, OpenCode, and Antigravity CLI.');
   }
   const selection = {
@@ -25,7 +25,7 @@ export async function snapshotSessionInstructions(options: SessionInstructionOpt
       ? { codexSourceHome: path.resolve(process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex')) } : {}),
     ...(options?.nativeMultiAgent === true ? { nativeMultiAgent: true } : {}),
   };
-  if (!file) return { ...selection, instructionSnapshot: null };
+  if (!file) return { ...selection, instructionSnapshot: inherited ?? null };
   if (file === NIMBALYST_DEVELOPMENT_PROFILE) {
     return {
       ...selection,

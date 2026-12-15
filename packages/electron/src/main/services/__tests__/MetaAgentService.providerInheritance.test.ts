@@ -63,17 +63,18 @@ vi.mock('@nimbalyst/runtime/ai/server/SessionStateManager', () => ({
 // resolveExtensionAgentRef is the "parent is a chat-only extension agent"
 // detector the fix keys on. The real impl reads the AgentProviderRegistry
 // singleton, which is empty in this hermetic unit test (no extension would be
-// registered), so it would return null for 'antigravity-gemini-agent' and the
+// registered), so it would return null for 'test-gemini-agent' and the
 // redirect would never fire. Mock it to mark only the gemini provider as an
 // extension agent; built-ins (claude-code, openai-codex) stay null.
 vi.mock('../ai/providerResolution', () => ({
   resolveExtensionAgentRef: (provider: string) =>
-    provider === 'antigravity-gemini-agent'
+    provider === 'test-gemini-agent'
       ? { extensionId: 'antigravity-gemini', contributionId: provider }
       : null,
-  isExtensionAgentProvider: (provider: string) => provider === 'antigravity-gemini-agent',
+  isExtensionAgentProvider: (provider: string) => provider === 'test-gemini-agent',
 }));
 
+vi.mock('../../utils/privateSettingsStore', () => ({ default: class { get(_key: string, fallback: unknown) { return fallback; } } }));
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
 }));
@@ -113,8 +114,8 @@ import { MetaAgentService } from '../MetaAgentService';
 
 const GEMINI_PARENT = {
   id: 'parent-gemini-session',
-  provider: 'antigravity-gemini-agent',
-  model: 'antigravity-gemini-agent:gemini-flash-3.5',
+  provider: 'test-gemini-agent',
+  model: 'test-gemini-agent:gemini-flash-3.5',
 };
 
 const CLAUDE_PARENT = {
@@ -223,7 +224,7 @@ describe('MetaAgentService child-spawn provider inheritance', () => {
     vi.mocked(AISessionsRepository.get).mockResolvedValue(GEMINI_PARENT as any);
 
     // No explicit model/provider - the default delegated-child case. A gemini
-    // (antigravity-gemini-agent) meta-agent parent spawns a gemini child by
+    // (test-gemini-agent) meta-agent parent spawns a gemini child by
     // default, the same way a claude-code parent spawns claude-code children and
     // an openai-codex parent spawns openai-codex children. The child inherits the
     // parent provider+model verbatim.
@@ -232,8 +233,8 @@ describe('MetaAgentService child-spawn provider inheritance', () => {
     expect(AISessionsRepository.create).toHaveBeenCalledTimes(1);
 
     const created = vi.mocked(AISessionsRepository.create).mock.calls[0][0] as any;
-    expect(created.provider).toBe('antigravity-gemini-agent');
-    expect(created.model).toBe('antigravity-gemini-agent:gemini-flash-3.5');
+    expect(created.provider).toBe('test-gemini-agent');
+    expect(created.model).toBe('test-gemini-agent:gemini-flash-3.5');
     // The regression guard: the gemini parent must NOT be silently redirected to
     // claude-code anymore.
     expect(created.provider).not.toBe('claude-code');
@@ -247,11 +248,11 @@ describe('MetaAgentService child-spawn provider inheritance', () => {
     vi.mocked(AISessionsRepository.get).mockResolvedValue(CLAUDE_PARENT as any);
 
     await (service as any).createChildSessionInternal('parent-claude-session', '/workspace/path', {
-      provider: 'antigravity-gemini-agent',
+      provider: 'test-gemini-agent',
     });
 
     const created = vi.mocked(AISessionsRepository.create).mock.calls[0][0] as any;
-    expect(created.provider).toBe('antigravity-gemini-agent');
+    expect(created.provider).toBe('test-gemini-agent');
   });
 
   it('still inherits a dev-capable built-in parent (claude-code) when no provider is given', async () => {
@@ -396,12 +397,12 @@ describe('MetaAgentService child-spawn provider inheritance', () => {
     // args.model. The child keeps that model and tryParse recovers the gemini
     // provider, so the child stays gemini - the desired same-provider inheritance.
     await (service as any).createChildSessionInternal('parent-gemini-session', '/workspace/path', {
-      model: 'antigravity-gemini-agent:gemini-flash-3.5',
+      model: 'test-gemini-agent:gemini-flash-3.5',
     });
 
     const created = vi.mocked(AISessionsRepository.create).mock.calls[0][0] as any;
-    expect(created.provider).toBe('antigravity-gemini-agent');
-    expect(created.model).toBe('antigravity-gemini-agent:gemini-flash-3.5');
+    expect(created.provider).toBe('test-gemini-agent');
+    expect(created.model).toBe('test-gemini-agent:gemini-flash-3.5');
     expect(created.provider).not.toBe('claude-code');
   });
 
@@ -414,11 +415,11 @@ describe('MetaAgentService child-spawn provider inheritance', () => {
     // honored as gemini - the same-provider default. The old post-resolution force
     // wrongly rewrote this to claude-code; that override is reverted.
     await (service as any).createChildSessionInternal('parent-gemini-session', '/workspace/path', {
-      provider: 'antigravity-gemini-agent',
+      provider: 'test-gemini-agent',
     });
 
     const created = vi.mocked(AISessionsRepository.create).mock.calls[0][0] as any;
-    expect(created.provider).toBe('antigravity-gemini-agent');
+    expect(created.provider).toBe('test-gemini-agent');
     expect(created.provider).not.toBe('claude-code');
   });
 });
@@ -558,7 +559,7 @@ describe('MetaAgentService spawn gates', () => {
     await (service as any).createChildSessionInternal('parent-gemini-session', '/workspace/path', { provider: 'claude-code' });
     const created = vi.mocked(AISessionsRepository.create).mock.calls[0][0] as any;
     expect(created.provider).toBe('claude-code');
-    expect(String(created.model)).not.toContain('antigravity-gemini-agent');
+    expect(String(created.model)).not.toContain('test-gemini-agent');
     expect(String(created.model).startsWith('claude-code:')).toBe(true);
   });
 });

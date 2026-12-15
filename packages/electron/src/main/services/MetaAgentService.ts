@@ -46,6 +46,7 @@ import type { MobilePushResult } from '@nimbalyst/runtime/sync/types';
 import { composeNotificationTitle } from '../../shared/notificationTitle';
 import { sessionCreationPolicy } from '@nimbalyst/runtime/ai/sessionPolicy';
 import { loadPrReviewPreset } from './prReviewPreset';
+import type { SessionInstructionSnapshot } from '@nimbalyst/runtime/ai/sessionInstructions';
 import { snapshotSessionInstructions } from './sessionInstructions';
 
 type SessionStatusValue = 'idle' | 'running' | 'waiting_for_input' | 'error' | 'interrupted';
@@ -610,7 +611,16 @@ export class MetaAgentService {
     const title = (args.title || this.deriveTitleFromPrompt(args.prompt) || 'Meta Task').trim();
 
     const sessionId = randomUUID();
-    const instructionSelection = await snapshotSessionInstructions(args, workspaceKey, provider);
+    // Only a host-verified continuation can reuse a stored snapshot. Never reopen
+    // a source file that may have changed since the caller selected it.
+    const source = args.continuationHandoff ? parentSession?.metadata : undefined;
+    const instructionSelection = await snapshotSessionInstructions(
+      { ...args, skipDefaultInstructions: args.skipDefaultInstructions ?? (source?.skipDefaultInstructions === true) },
+      workspaceKey,
+      provider,
+      undefined,
+      args.instructionFile === undefined ? source?.instructionSnapshot as SessionInstructionSnapshot | undefined : undefined,
+    );
     const releaseCapacity = await reserveChildSpawnCapacity(workspaceKey, metaSessionId, sessionId);
     try {
       let worktreeId: string | null = null;

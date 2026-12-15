@@ -56,6 +56,7 @@ vi.mock('../ai/providerResolution', () => ({
   isExtensionAgentProvider: (provider: string) => provider === 'antigravity-gemini-agent',
 }));
 
+vi.mock('../../utils/privateSettingsStore', () => ({ default: class { get(_key: string, fallback: unknown) { return fallback; } } }));
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
 }));
@@ -171,6 +172,24 @@ describe('MetaAgentService parent agent_role promotion (NIM-858)', () => {
     expect(calls.map(child => child.parentSessionId)).toEqual(['grandparent', 'standard-parent', 'grandparent']);
     for (const child of calls) expect(child.createdBySessionId).toBe('standard-parent');
     expect(fallback.parentSessionId).toBe('grandparent');
+  });
+
+  it('keeps the source instruction snapshot only for a reviewed handoff unless overridden', async () => {
+    const service = MetaAgentService.getInstance();
+    (service as any).aiService = { queuePromptForSession: vi.fn(), triggerQueuedPromptProcessingForSession: vi.fn() };
+    const instructionSnapshot = { path: 'builtin:nimbalyst-development', content: 'original profile', sha256: 'digest' };
+    vi.mocked(AISessionsRepository.get).mockResolvedValue({
+      ...STANDARD_PARENT, metadata: { instructionSnapshot, skipDefaultInstructions: true },
+    } as any);
+    const handoff = { prompt: 'continue', besideCaller: true, handoff: { sourceDigest: 'reviewed' } };
+    for (const args of [handoff, { ...handoff, instructionFile: '', skipDefaultInstructions: false }, { prompt: 'ordinary child' }]) {
+      await (service as any).spawnSession('standard-parent', '/workspace/path', args);
+    }
+    const [successor, override, ordinary] = vi.mocked(AISessionsRepository.create).mock.calls.map(([child]) => child.metadata);
+    expect(successor).toMatchObject({ instructionSnapshot, skipDefaultInstructions: true });
+    for (const child of [override, ordinary]) {
+      expect(child).toMatchObject({ instructionSnapshot: null, skipDefaultInstructions: false });
+    }
   });
 
   it('rejects unreviewed fresh continuation before creating or queuing a successor', async () => {
