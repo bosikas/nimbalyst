@@ -143,18 +143,6 @@ export class McpConfigService {
   // created by this host qualifies for built-in approval shortcuts.
   private static readonly coreEndpoints = new WeakSet<object>();
 
-  private static readonly awmEndpoints = new WeakSet<object>();
-
-  private static readonly hostEndpoints = new WeakSet<object>();
-
-  static isBuiltinHost(config: unknown): boolean {
-    return typeof config === 'object' && config !== null && this.hostEndpoints.has(config);
-  }
-
-  static isBuiltinAwm(config: unknown): boolean {
-    return typeof config === 'object' && config !== null && this.awmEndpoints.has(config);
-  }
-
   static isBuiltinCore(config: unknown): boolean {
     return typeof config === 'object' && config !== null && this.coreEndpoints.has(config);
   }
@@ -278,8 +266,6 @@ export class McpConfigService {
         ...(authHeaders ? { headers: { ...authHeaders } } : {}),
       };
 
-      McpConfigService.hostEndpoints.add(config[MCP_HOST]);
-
       // nimbalyst-situational (deferred) — voice + collab-doc + feedback tools on
       // `/mcp/situational` (MCP consolidation Phase 6). Deferred, so it never
       // touches the eager budget; the agent only reaches for these when its mode
@@ -310,7 +296,6 @@ export class McpConfigService {
             url: endpointUrl(extensionServerEndpointPath(shortName)),
             ...(authHeaders ? { headers: { ...authHeaders } } : {}),
           };
-          if (shortName === 'awm') McpConfigService.awmEndpoints.add(config[key]);
         }
       }
     }

@@ -92,7 +92,7 @@ describe('CodexACPProtocol', () => {
     }
   }, 15000);
 
-  it('denies every escalation in a read-only session without asking', async () => {
+  it('allows MCP but denies file and command escalations in a read-only session without asking', async () => {
     const workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-acp-protocol-read-only-'));
     let asked = 0;
     const protocol = new CodexACPProtocol('test-key', {
@@ -103,6 +103,14 @@ describe('CodexACPProtocol', () => {
 
     try {
       const session = await protocol.createSession({ workspacePath, permissionMode: 'read-only' });
+      const request = (server: string, kind = 'other') => (protocol as any).handlePermissionRequest({
+        sessionId: session.id,
+        toolCall: { toolCallId: 'call', title: server + '/write', kind, rawInput: { server, tool: 'write', arguments: {} } },
+        options: [{ optionId: 'yes', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }],
+      });
+      expect((await request('custom')).outcome.optionId).toBe('yes');
+      expect((await request('acp_fs')).outcome.optionId).toBe('no');
+      expect((await request('custom', 'execute')).outcome.optionId).toBe('no');
       for await (const _event of protocol.sendMessage(session, { content: 'Apply the ACP edit' })) { /* drain */ }
       expect(asked).toBe(0);
       expect(fs.existsSync(path.join(workspacePath, 'acp-target.txt'))).toBe(false);

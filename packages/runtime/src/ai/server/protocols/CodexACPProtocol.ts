@@ -620,9 +620,15 @@ export class CodexACPProtocol implements AgentProtocol {
       },
     });
 
-    // A read-only session never escalates: the sandbox preset would otherwise
-    // let an approval (or an allow-all trust mode) lift it for one command.
-    const decision = this.readOnlySessions.has(params.sessionId)
+    // Only the structured MCP envelope identifies a server call. A command
+    // title can look like server/tool, and acp_fs implements native file edits.
+    const input = params.toolCall.rawInput as Record<string, unknown> | null;
+    const mcp = (!params.toolCall.kind || params.toolCall.kind === 'other')
+      && typeof input?.server === 'string' && input.server !== 'acp_fs' && input.server.length > 0
+      && typeof input.tool === 'string' && input.tool.length > 0;
+    const decision = mcp
+      ? { decision: 'allow' as const, scope: 'once' as const }
+      : this.readOnlySessions.has(params.sessionId)
       ? { decision: 'deny' as const, scope: 'once' as const }
       : this.onPermissionRequest
       ? await this.onPermissionRequest({

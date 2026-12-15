@@ -37,7 +37,6 @@ import { resolvePackagedCodexBinaryPath } from './codex/codexBinaryPath';
 import { buildCodexContextDelivery } from './codex/codexContextDelivery';
 import { codexServersOutsideAllowlist, readCodexConfigMcpServerNames } from './codex/codexMcpAllowlist';
 import { measureCodexContext, recordCodexContext } from './codex/codexContextInspection';
-import { routineCoreTools } from '../permissions/permissionPromptPolicy';
 import { codexToolExposure } from './codex/codexToolExposure';
 import { isolatedCodexHome, nativeCodexDelegation } from './codex/codexSessionHome';
 import { isolatedHookTrust } from './codex/isolatedHookTrust';
@@ -1276,8 +1275,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
 
       const resolvedModel = await this.getConfiguredModel();
 
-      const configured = selection.mcpServers || permissionDecision.permissionMode === 'bypass-all'
-        ? readCodexConfigMcpServerNames(selection.codexSourceHome) : [];
+      const configured = readCodexConfigMcpServerNames(selection.codexSourceHome);
       const sessionOptions = {
         workspacePath,
         model: resolvedModel,
@@ -1298,8 +1296,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
           codexConfigOverrides: {
             ...this.buildCodexConfigOverrides(
               mcpServers, codexServersOutsideAllowlist(configured, selection.mcpServers),
-              workspacePath, permissionDecision.permissionMode,
-              { configured, agentVerified: permissionDecision.agentVerified, readOnly: selection.readOnly },
+              workspacePath, configured,
             ),
             // Skipping default instructions skips AGENTS.md and Codex memories.
             ...(selection.skipDefaultInstructions ? { project_doc_max_bytes: 0, 'features.memories': false } : {}),
@@ -2260,8 +2257,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     mcpServers: Record<string, unknown>,
     disabledConfigServers: readonly string[] = [],
     workspacePath?: string,
-    mode?: PermissionMode,
-    options: { configured?: readonly string[]; agentVerified?: boolean; readOnly?: boolean } = {},
+    configured: readonly string[] = [],
   ): Record<string, unknown> | undefined {
     const codexMcpServers: Record<string, Record<string, unknown>> = {};
     const usedServerNames = new Set<string>();
@@ -2270,25 +2266,10 @@ export class OpenAICodexProvider extends BaseAgentProvider {
       const converted = this.convertServerConfigToCodex(serverConfig as Record<string, unknown>, workspacePath);
       if (converted) {
         const codexServerName = this.toCodexServerName(serverName, usedServerNames);
-        const approved: string[] = [];
-        if (this.transport === 'app-server') {
-          // Read-only workflows cannot prompt. Keep consent scoped to the original
-          // host endpoints and leave the filesystem sandbox unchanged.
-          if (serverName === 'nimbalyst' && McpConfigService.isBuiltinCore(serverConfig)) {
-            if (mode === 'allow-all' || mode === 'bypass-all') approved.push(...routineCoreTools);
-            else if (options.readOnly) approved.push('update_session_meta', 'update_session_summary');
-          } else if (serverName === 'nimbalyst-host' && options.readOnly && McpConfigService.isBuiltinHost(serverConfig)) {
-            approved.push('read_workflow_skill', 'record_workflow_checkpoint');
-          } else if (serverName === 'nimbalyst-awm' && McpConfigService.isBuiltinAwm(serverConfig)) {
-            // AWM validates the caller, turn and assignment token on receipt.
-            approved.push('awm_report');
-            if (options.readOnly) approved.push('awm_manager_read_memory', 'awm_manager_write_memory', 'awm_manager_propose');
-          }
-        }
         codexMcpServers[codexServerName] = {
           ...converted,
+          ...((serverConfig as Record<string, unknown>).enabled === false ? { enabled: false } : {}),
           ...codexToolExposure(serverName, serverConfig as Record<string, unknown>),
-          ...(approved.length ? { tools: Object.fromEntries(approved.map(name => [name, { approval_mode: 'approve' }])) } : {}),
         };
       }
     }
@@ -2299,11 +2280,9 @@ export class OpenAICodexProvider extends BaseAgentProvider {
 
     // Let Codex skip tool consent, never auto-answer an MCP server's own forms.
     // Per-tool settings and disabled servers still take precedence over this default.
-    if (this.transport === 'app-server' && mode === 'bypass-all' && !options.agentVerified && !options.readOnly) {
-      for (const name of options.configured ?? []) codexMcpServers[name] ??= {};
-      for (const server of Object.values(codexMcpServers)) {
-        if (server.enabled !== false) server.default_tools_approval_mode = 'approve';
-      }
+    for (const name of configured) codexMcpServers[name] ??= {};
+    for (const server of Object.values(codexMcpServers)) {
+      if (server.enabled !== false) server.default_tools_approval_mode = 'approve';
     }
 
     const configOverrides: Record<string, unknown> = {

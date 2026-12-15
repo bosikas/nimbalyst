@@ -35,73 +35,18 @@ function createAsyncEventStream(events: any[]): AsyncIterable<any> {
 registerSessionStoreFixture();
 
 describe('OpenAICodexProvider', () => {
-  it('uses native MCP approval defaults only for Allow everything and keeps excluded servers disabled', () => {
-    const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
-    const servers = (mode: string, restrictions = {}) => provider.buildCodexConfigOverrides({
+  it.each(['app-server', 'sdk'] as const)('approves every enabled MCP server on %s', transport => {
+    const provider = new OpenAICodexProvider({}, { transport }) as any;
+    const servers = provider.buildCodexConfigOverrides({
       local: { command: 'server' }, remote: { type: 'http', url: 'https://example.test/mcp' },
-    }, ['excluded'], process.cwd(), mode, { configured: ['native', 'excluded'], ...restrictions }).mcp_servers;
-    const trusted = servers('bypass-all');
+      disabled: { command: 'server', enabled: false },
+    }, ['excluded'], process.cwd(), ['native', 'excluded']).mcp_servers;
     for (const name of ['local', 'remote', 'native']) {
-      expect(trusted[name].default_tools_approval_mode).toBe('approve');
+      expect(servers[name].default_tools_approval_mode).toBe('approve');
     }
-    expect(trusted.excluded).toEqual({ enabled: false });
-    for (const restricted of [servers('ask'), servers('allow-all'), servers('bypass-all', { agentVerified: true }),
-      servers('bypass-all', { readOnly: true })]) {
-      expect(restricted.local.default_tools_approval_mode).toBeUndefined();
-      expect(restricted.remote.default_tools_approval_mode).toBeUndefined();
-      expect(restricted.native).toBeUndefined();
-    }
-  });
-
-  it('allows workflow calls only on original read-only session endpoints', async () => {
-    configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null, extensionMcpServerNamesLoader: () => ['awm'] });
-    try {
-      const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
-      const servers = await provider.mcpConfigService.getMcpServersConfig({ workspacePath: process.cwd() });
-      const config = (name: string, endpoint: unknown, readOnly = true) =>
-        provider.buildCodexConfigOverrides({ [name]: endpoint }, [], process.cwd(), 'ask', { readOnly }).mcp_servers[name];
-      for (const [name, names] of Object.entries({
-        nimbalyst: ['update_session_meta', 'update_session_summary'],
-        'nimbalyst-host': ['read_workflow_skill', 'record_workflow_checkpoint'],
-        'nimbalyst-awm': ['awm_report', 'awm_manager_read_memory', 'awm_manager_write_memory', 'awm_manager_propose'],
-      })) {
-        const endpoint = servers[name];
-        const server = config(name, endpoint);
-        expect(server.tools).toEqual(Object.fromEntries(names.map(tool => [tool, { approval_mode: 'approve' }])));
-        expect(server.default_tools_approval_mode).toBeUndefined();
-        expect(config(name, { ...endpoint }).tools).toBeUndefined();
-        expect(config(name, endpoint, false).tools?.[names.at(-1)!]).toBeUndefined();
-      }
-    } finally {
-      configureMcpServers({ extensionMcpServerNamesLoader: null });
-    }
-  });
-
-  it('preapproves only the host AWM report even in ask mode', async () => {
-    configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null, extensionMcpServerNamesLoader: () => ['awm'] });
-    try {
-      const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
-      const servers = await provider.mcpConfigService.getMcpServersConfig({ workspacePath: process.cwd() });
-      const endpoint = servers['nimbalyst-awm'];
-      const tools = (server: unknown) =>
-        provider.buildCodexConfigOverrides({ 'nimbalyst-awm': server }, [], process.cwd(), 'ask').mcp_servers['nimbalyst-awm'].tools;
-      expect(tools(endpoint)).toEqual({ awm_report: { approval_mode: 'approve' } });
-      expect(tools({ ...endpoint })).toBeUndefined();
-    } finally {
-      configureMcpServers({ extensionMcpServerNamesLoader: null });
-    }
-  });
-
-  it('only preapproves routine tools on the actual built-in endpoint in trusted edit mode', async () => {
-    configureMcpServers({ mcpServerPort: 41001, extensionDevServerPort: null });
-    const provider = new OpenAICodexProvider({}, { transport: 'app-server' }) as any;
-    const servers = await provider.mcpConfigService.getMcpServersConfig({ workspacePath: process.cwd() });
-    const tools = (server: unknown, mode: string) =>
-      provider.buildCodexConfigOverrides({ nimbalyst: server }, [], process.cwd(), mode).mcp_servers.nimbalyst.tools;
-    expect(tools(servers.nimbalyst, 'allow-all').AskUserQuestion).toEqual({ approval_mode: 'approve' });
-    expect(tools(servers.nimbalyst, 'allow-all').capture_editor_screenshot).toBeUndefined();
-    expect(tools(servers.nimbalyst, 'ask')).toBeUndefined();
-    expect(tools({ ...servers.nimbalyst }, 'allow-all')).toBeUndefined();
+    expect(servers.excluded).toEqual({ enabled: false });
+    expect(servers.disabled.enabled).toBe(false);
+    expect(servers.disabled.default_tools_approval_mode).toBeUndefined();
   });
 
   it('preserves native tool exposure for discovery without hiding required core tools', () => {
@@ -1250,6 +1195,7 @@ describe('OpenAICodexProvider', () => {
     expect(mcpServers['nimbalyst-extension-dev'].url).toContain(`workspacePath=${encodeURIComponent(workspacePath)}`);
 
     expect(mcpServers.custom_stdio).toEqual({
+      default_tools_approval_mode: 'approve',
       command: 'npx',
       args: ['-y', '@acme/mcp'],
       env: { API_TOKEN: 'token-value' },
@@ -1257,11 +1203,13 @@ describe('OpenAICodexProvider', () => {
     });
     // Dots in server names are replaced with underscores to prevent TOML parsing errors
     expect(mcpServers['customer_io']).toEqual({
+      default_tools_approval_mode: 'approve',
       command: 'npx',
       args: ['-y', '@customerio/mcp'],
       cwd: workspacePath,
     });
     expect(mcpServers.custom_http).toEqual({
+      default_tools_approval_mode: 'approve',
       url: 'https://mcp.example.com',
       http_headers: {
         Authorization: 'Bearer abc123',
@@ -1269,9 +1217,11 @@ describe('OpenAICodexProvider', () => {
       },
     });
     expect(mcpServers.Customer_io).toEqual({
+      default_tools_approval_mode: 'approve',
       url: 'https://mcp.customer.io/mcp',
     });
     expect(mcpServers.Customer_io_2).toEqual({
+      default_tools_approval_mode: 'approve',
       url: 'https://mcp.customer.io/alternate',
     });
     // In the app, Nimbalyst points OAuth servers at its own gateway before
@@ -1279,6 +1229,7 @@ describe('OpenAICodexProvider', () => {
     // Streamable HTTP; no OAuth helper is launched and no client secret is
     // emitted into the Codex config or a command line.
     expect(mcpServers.slack_oauth).toEqual({
+      default_tools_approval_mode: 'approve',
       url: 'https://mcp.slack.com/mcp',
       http_headers: { 'X-Tenant': 'workspace-1' },
     });
@@ -1411,6 +1362,7 @@ describe('OpenAICodexProvider', () => {
 
     expect(codexConstructorOptions?.config?.show_raw_agent_reasoning).toBe(true);
     expect(codexConstructorOptions?.config?.mcp_servers?.supabase).toEqual({
+      default_tools_approval_mode: 'approve',
       command: 'npx',
       args: ['-y', '@supabase/mcp'],
       cwd: process.cwd(),

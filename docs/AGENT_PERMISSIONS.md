@@ -53,6 +53,8 @@ When you first open a project with an AI agent, the trust dialog presents four a
 
 ### OpenAI Codex
 
+Codex automatically approves tool calls on every enabled MCP server in every permission mode, including read-only sessions. MCP tools can change data outside the filesystem sandbox. Server exclusions, explicit per-tool settings, and forms presented by the server still apply. Codex ACP recognizes structured MCP calls and keeps its built-in file operations under the normal session permissions.
+
 Codex decides for itself which actions need approval: its sandbox, and its exec-policy rules (for example "rm -f style commands are not permitted"). On the app-server transport Nimbalyst runs every mode with `approval_policy = "on-request"` and answers Codex's approval requests through the same prompt Claude uses (#1884). Under `"never"`, Codex silently rejects whatever its policy flags, `rm -rf` included, even with full access.
 
 | Mode | Codex sandbox | Who answers an approval request |
