@@ -5,7 +5,9 @@ export interface OpenCodeSdkClientModule {
   createOpencodeClient: typeof createOpencodeClient;
 }
 
-export async function loadOpenCodeQuestionClient(baseUrl: string) {
+export async function loadOpenCodeQuestionClient(
+  baseUrl: string,
+): Promise<ReturnType<typeof createOpencodeV2Client>['question']> {
   const moduleName = '@opencode-ai/sdk/v2/client';
   const { createOpencodeClient } = (await import(
     /* webpackIgnore: true */ moduleName
