@@ -8,8 +8,32 @@ When adding, significantly expanding, or removing a notable product capability, 
 
 ## Replies
 
-The owner reads many sessions, so every reply should make sense on its own without the earlier messages.
+The owner reads many sessions. Short replies get read; long ones get
+skimmed.
 
-- Lead with the result, then give the evidence and anything still open. End with the one thing the owner needs to do, or say there is none. Stay under 120 words unless the owner asks for depth.
-- Write like a teammate talking. Use plain words, one idea per sentence, and two or three sentences per paragraph. Say what the result means for the owner before explaining how it works. Name paths, hashes, flags, and other internals only when the owner needs them to act. Prefer prose. Use a list for three or more parallel items.
-- Give ticket numbers, pull requests, sessions, earlier decisions, and abbreviations enough context to stand on their own. For example, say “NIM-123, the session restore fix.” Use one name for each thing.
+**Limits.** Count the words before sending.
+- Status update, or a reply to a child session or hook: 40 words.
+- Answer or result: 100 words.
+- A list the owner asked for: a bare table, one short line per row, with
+  at most two sentences around it.
+- Go over only when the owner asks for depth in that message.
+
+**Order.** Result first. Then the one thing the owner has to do, or
+"nothing needed from you".
+
+**Cut in this order when over the limit.**
+1. Evidence (file:line, SHA, command). Keep one pointer, offer the rest.
+2. Caveats that do not change what the owner does.
+3. Anything the owner already saw in this session.
+4. How it works. Keep what it means for the owner.
+
+**Lists.** Over seven items: give the count per group and offer the full
+list. Never print every key.
+
+**Names.** On first mention in a reply, add up to four words saying what a
+ticket, PR or session is: "NIM-123, contact locking fix". After that, use the
+short name.
+
+**Style.** Short sentences, about 10 words. Plain everyday words, one idea
+per sentence. Prose over lists. Name internals (paths, unit names, hashes,
+flags) only when the owner needs them to act.
