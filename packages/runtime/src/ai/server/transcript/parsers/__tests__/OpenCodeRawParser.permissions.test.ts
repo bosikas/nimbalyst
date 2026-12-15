@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { OpenCodeRawParser } from '../OpenCodeRawParser';
+import { TranscriptRuntime } from '../../TranscriptRuntime';
 import type { ParseContext } from '../IRawMessageParser';
 import type { RawMessage } from '../../TranscriptTransformer';
 
@@ -27,6 +28,39 @@ function message(event: Record<string, unknown>): RawMessage {
 }
 
 describe('OpenCodeRawParser native permissions', () => {
+  it('joins reasoning fragments across live batches and keeps the answer separate on replay', async () => {
+    const rows: RawMessage[] = [];
+    const runtime = () => new TranscriptRuntime({
+      getMessages: async (_, afterId = 0) => rows.filter(row => row.id > afterId),
+    });
+    const live = runtime();
+    for (const [partType, delta] of [['reasoning', 'Check '], ['reasoning', 'files'], ['text', 'All '], ['text', 'done']]) {
+      rows.push({ ...message({
+        type: 'message.part.delta',
+        properties: { messageID: 'a', partID: partType, partType, field: 'text', delta },
+      }), id: rows.length + 1 });
+      await live.processNewMessages('nim-session-1', 'opencode');
+    }
+    for (const transcript of [live, runtime()]) {
+      const events = await transcript.getCanonicalEvents('nim-session-1', 'opencode');
+      expect(events.filter(e => e.eventType === 'assistant_message')).toMatchObject([
+        { payload: { thinking: 'Check files' } },
+        { searchableText: 'All done' },
+      ]);
+    }
+  });
+
+  it('uses the original reasoning part when a resumed stream has an untagged delta', async () => {
+    const parser = new OpenCodeRawParser();
+    await parser.parseMessage(message({
+      type: 'message.part.updated', properties: { part: { type: 'reasoning', id: 'p' } },
+    }), context());
+    const events = await parser.parseMessage(message({
+      type: 'message.part.delta', properties: { messageID: 'a', partID: 'p', field: 'text', delta: 'continued' },
+    }), context());
+    expect(events).toMatchObject([{ type: 'assistant_message', text: '', thinking: 'continued', streamChunk: true }]);
+  });
+
   it('keeps reasoning out of the worker reply across transcript batches', async () => {
     const events = await new OpenCodeRawParser().parseMessage(message({
       type: 'message.part.delta',

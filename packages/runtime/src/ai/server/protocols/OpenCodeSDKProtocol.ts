@@ -18,12 +18,13 @@
 
 import { ChildProcess, spawn } from 'child_process';
 import { promises as fs } from 'fs';
-import { join } from 'path';
+import { openCodePromptFetch } from './openCodePromptFetch';
+import { dirname, isAbsolute, join } from 'path';
 import { pathToFileURL } from 'url';
 import type { Command } from '@opencode-ai/sdk';
 import type { QuestionRequest, SessionPromptData } from '@opencode-ai/sdk/v2/client';
 import type { ChatAttachment } from '../types';
-import { loadOpenCodeQuestionClient, loadOpenCodeSdkClientModule } from '../providers/openCode/OpenCodeSdkClient';
+import { loadOpenCodeQuestionClient, loadOpenCodeSdkClientModule, loadOpenCodeV2Client } from '../providers/openCode/OpenCodeSdkClient';
 import {
   toAskUserQuestions,
   toNativeQuestionAnswers,
@@ -139,6 +140,25 @@ class OpenCodeTurnText {
  * Allows dependency injection for testing.
  */
 export type OpenCodeClientFactory = (options: { baseUrl: string }) => OpenCodeClientLike;
+
+// An unattended worker can guess the wrong absolute checkout name. Reject
+// only a missing external directory, never grant access or rewrite the path.
+// Existing directories and other requests still go to the permission host.
+async function missingWorkerDirectory(patterns: string[]): Promise<boolean> {
+  for (const pattern of patterns) {
+    if (!isAbsolute(pattern) || !/[\\/]\*$/.test(pattern)) continue;
+    const directory = dirname(pattern);
+    if (/[*?\[\]{}]/.test(directory)) continue;
+    try {
+      await fs.stat(directory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    }
+  }
+  return false;
+}
+
+const WORKER_PATH_GUIDANCE = 'Use paths relative to the current worktree. Do not construct absolute checkout paths.';
 
 // An SDK iterator may still be awaiting its next heartbeat or reconnect
 // after cancellation. Do not let its pending read hold up the prompt queue.
@@ -996,6 +1016,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     const sessionId = session.id;
 
     const sessionOptions = session.raw?.options as SessionOptions | undefined;
+    const awmWorker = sessionOptions?.raw?.skipDefaultInstructions === true && !!sessionOptions.mcpServers?.['nimbalyst-awm'];
     const turnSignal = sessionOptions?.raw?.abortSignal as AbortSignal | undefined;
     const streamController = new AbortController();
     const streamSignal = turnSignal
@@ -1029,9 +1050,8 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         promptBody.model = modelSelector;
       }
       const systemPrompt = sessionOptions?.raw?.systemPrompt;
-      if (typeof systemPrompt === 'string' && systemPrompt) {
-        promptBody.system = systemPrompt;
-      }
+      if (typeof systemPrompt === 'string' && systemPrompt) promptBody.system = systemPrompt;
+      if (awmWorker) promptBody.system = [promptBody.system, WORKER_PATH_GUIDANCE].filter(Boolean).join('\n\n');
       // Per-session tool rules (MCP allowlist, read-only); see openCodeSessionToolRules.
       const toolRules = sessionOptions?.raw?.openCodeToolRules;
       if (toolRules && typeof toolRules === 'object') {
@@ -1050,7 +1070,30 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         promptBody.agent = agentRole;
       }
       let promptFailure: { error: unknown } | undefined;
+      const correctPath = async (properties: Record<string, unknown>) => {
+        const permission = normalizeOpenCodePermissionRequest(properties);
+        if (permission?.sessionId !== sessionId || permission.permission !== 'external_directory') return false;
+        if (handledPermissionIds.has(permission.id)) return true;
+        if (!await missingWorkerDirectory(permission.patterns)) return false;
+        const sdk = await loadOpenCodeV2Client(baseUrl);
+        await sdk.permission.reply({
+          requestID: permission.id, directory: sessionOptions?.workspacePath, reply: 'reject',
+          message: 'The requested external directory does not exist. ' + WORKER_PATH_GUIDANCE,
+        }, { throwOnError: true, signal: AbortSignal.timeout(5_000) });
+        handledPermissionIds.add(permission.id);
+        return true;
+      };
+      if (awmWorker && session.raw?.resume) {
+        // A permission asked before the previous stream disconnected will
+        // not be replayed by the server on this subscription.
+        const sdk = await loadOpenCodeV2Client(baseUrl);
+        const pending = await sdk.permission.list({ directory: sessionOptions.workspacePath }, {
+          throwOnError: true, signal: AbortSignal.timeout(5_000),
+        });
+        for (const request of pending.data ?? []) await correctPath(request);
+      }
       const promptPromise = client.session.prompt({
+        fetch: openCodePromptFetch,
         path: { id: sessionId },
         query: { directory: sessionOptions?.workspacePath },
         body: promptBody,
@@ -1080,6 +1123,9 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         const eventSessionId = extractEventSessionId(event);
         if (eventSessionId && eventSessionId !== sessionId) {
           continue;
+        }
+        if (awmWorker && (event.type === 'permission.asked' || event.type === 'permission.updated')) {
+          if (await correctPath(event.properties ?? {})) continue;
         }
 
         // A delta carries only its part ID. Keep the known reasoning kind
@@ -1190,8 +1236,13 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         const rawEvent = { type: 'message.part.updated', properties: { part } };
         const event = turnText.read(rawEvent);
         if (event?.content) {
-          // Transcript persistence consumes raw events, not completion text.
-          yield { type: 'raw_event', metadata: { rawEvent } };
+          // The transcript ignores cumulative snapshots. Replay only the
+          // recovered suffix in the same format as a normal streamed delta.
+          yield { type: 'raw_event', metadata: { rawEvent: {
+            type: 'message.part.delta',
+            properties: { sessionID: sessionId, messageID: part.messageID ?? reply?.info?.id,
+              partID: part.id, field: 'text', delta: event.content },
+          } } };
           fullText += event.content;
           yield event;
         }

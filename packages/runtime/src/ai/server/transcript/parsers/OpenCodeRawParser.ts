@@ -57,6 +57,9 @@ export class OpenCodeRawParser implements IRawMessageParser {
   // parser instance. Defaulting to emit + explicit user-suppression matches
   // real OpenCode traffic, where only assistant messages ever stream deltas.
   private userMessageIds = new Set<string>();
+  // A replay can include deltas recorded after a reconnect, when the
+  // transport no longer knew the type of the part already in progress.
+  private reasoningPartIds = new Set<string>();
   // Latest token snapshot per assistant message ID, captured from
   // message.updated. Used to populate turn_ended on session.idle.
   private assistantTokens = new Map<string, AssistantTokenSnapshot>();
@@ -298,6 +301,7 @@ export class OpenCodeRawParser implements IRawMessageParser {
     if (!part) return [];
 
     const partType = typeof part.type === 'string' ? part.type : '';
+    if (partType === 'reasoning' && typeof part.id === 'string') this.reasoningPartIds.add(part.id);
     if (partType !== 'tool') return [];
 
     return this.parseToolPart(msg, part, context);
@@ -325,9 +329,12 @@ export class OpenCodeRawParser implements IRawMessageParser {
     // instance won't remember the assistant-role assertion from a prior batch.
     if (this.userMessageIds.has(messageID)) return [];
 
+    const reasoning = props.partType === 'reasoning' ||
+      (typeof props.partID === 'string' && this.reasoningPartIds.has(props.partID));
     return [{
       type: 'assistant_message',
-      ...(props.partType === 'reasoning' ? { text: '', thinking: delta } : { text: delta }),
+      ...(reasoning ? { text: '', thinking: delta } : { text: delta }),
+      streamChunk: true,
       createdAt: msg.createdAt,
     }];
   }

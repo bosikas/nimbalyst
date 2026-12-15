@@ -9,6 +9,7 @@ import { tmpdir } from 'os';
 import { OpenCodeSDKProtocol, OpenCodeServerManager, OpenCodeClientLike, OpenCodeSSEEvent } from '../OpenCodeSDKProtocol';
 import { OpenCodeProvider } from '../../providers/OpenCodeProvider';
 import { EventEmitter } from 'events';
+import { createServer } from 'node:http';
 import type { ChatAttachment } from '../../types';
 import { partitionUnansweredQuestions } from '../../interactivePromptTools';
 import { TranscriptRuntime } from '../../transcript/TranscriptRuntime';
@@ -132,7 +133,7 @@ describe('OpenCodeSDKProtocol', () => {
   it('finishes from the synchronous reply when the event stream never sends idle', async () => {
     const sdk = createMockSdkModule([]);
     sdk.promptFn.mockResolvedValue({ data: {
-      info: { role: 'assistant', sessionID: 'oc-session-1' },
+      info: { role: 'assistant', sessionID: 'oc-session-1', id: 'm1' },
       parts: [{ id: 'answer', type: 'text', text: 'Recovered answer' }],
     } });
     const close = vi.fn();
@@ -151,7 +152,8 @@ describe('OpenCodeSDKProtocol', () => {
     ]);
     expect(close).toHaveBeenCalledOnce();
     expect(events).toContainEqual({ type: 'raw_event', metadata: { rawEvent: {
-      type: 'message.part.updated', properties: { part: { id: 'answer', type: 'text', text: 'Recovered answer' } },
+      type: 'message.part.delta', properties: { sessionID: 'oc-session-1', messageID: 'm1', partID: 'answer',
+        field: 'text', delta: 'Recovered answer' },
     } } });
   }, 2500);
 
@@ -169,6 +171,41 @@ describe('OpenCodeSDKProtocol', () => {
     for await (const event of protocol.sendMessage(session, { content: 'test' })) events.push(event);
     expect(events.filter(e => e.type === 'text').map(e => e.content)).toEqual(['Partial', ' response']);
     expect(events.filter(e => e.type === 'complete').map(e => e.content)).toEqual(['Partial response']);
+  });
+
+  it('uses a cancellable loopback transport for long prompts independent of the global fetch timeout', async () => {
+    const sdk = createMockSdkModule([]);
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    for await (const _event of protocol.sendMessage(session, { content: 'test' })) { /* drain */ }
+    const options = vi.mocked(sdk.mockClient.session.prompt).mock.calls[0][0];
+    const send = options.fetch as (request: Request) => Promise<Response>;
+    expect(send).toBeTypeOf('function');
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', data => { body += data; });
+      req.on('end', () => {
+        if (body === 'wait') return;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ body, url: req.url, method: req.method }));
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw Error('Missing loopback server port');
+      const url = 'http://127.0.0.1:' + address.port + '/session/abc/message?directory=project';
+      const response = await send(new Request(url, { method: 'POST', body: 'test' }));
+      expect(await response.json()).toEqual({ body: 'test', url: '/session/abc/message?directory=project', method: 'POST' });
+      const controller = new AbortController();
+      const pending = send(new Request(url, { method: 'POST', body: 'wait', signal: controller.signal }));
+      await new Promise(resolve => server.once('request', resolve));
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   it('emits a raw_event for every SSE event', async () => {
@@ -189,6 +226,57 @@ describe('OpenCodeSDKProtocol', () => {
 
     const rawEvents = emitted.filter((e) => e.type === 'raw_event');
     expect(rawEvents).toHaveLength(sseEvents.length);
+  });
+
+  it('rejects a missing external directory for an AWM worker with a relative-path correction', async () => {
+    const sdk = createMockSdkModule([{
+      type: 'permission.asked',
+      properties: { id: 'perm-bad', sessionID: 'oc-session-1', permission: 'external_directory',
+        patterns: [join(tmpdir(), 'nonexistent-checkout-8357', 'scripts', '*')], metadata: {} },
+    }]);
+    const resolvePermission = vi.fn(async () => ({ decision: 'allow' as const, scope: 'once' as const }));
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule, { resolvePermission });
+    const session = await protocol.createSession({ workspacePath: '/tmp/test',
+      raw: { skipDefaultInstructions: true },
+      mcpServers: { 'nimbalyst-awm': { type: 'sse', url: 'http://localhost/awm' } },
+    });
+    const wire = vi.fn(async (_request: Request) => Response.json(true));
+    vi.stubGlobal('fetch', wire);
+    try {
+      for await (const _event of protocol.sendMessage(session, { content: 'test' })) { /* drain */ }
+      expect(resolvePermission).not.toHaveBeenCalled();
+      const request = wire.mock.calls[0][0];
+      expect(new URL(request.url).pathname).toBe('/permission/perm-bad/reply');
+      expect(await request.json()).toMatchObject({ reply: 'reject', message: expect.stringMatching(/relative/i) });
+    } finally {
+      vi.stubGlobal('fetch', mockFetch);
+      protocol.cleanupSession(session);
+    }
+  });
+
+  it('recovers a missed AWM permission only for this session and leaves existing directories alone', async () => {
+    const sdk = createMockSdkModule([]);
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.resumeSession('oc-session-1', { workspacePath: '/tmp/test',
+      raw: { skipDefaultInstructions: true },
+      mcpServers: { 'nimbalyst-awm': { type: 'sse', url: 'http://localhost/awm' } },
+    });
+    const missing = { sessionID: session.id, id: 'bad-path', permission: 'external_directory',
+      patterns: [join(tmpdir(), 'nonexistent-checkout-8357', 'scripts', '*')] };
+    const wire = vi.fn(async (request: Request) => request.method === 'GET' ? Response.json([
+      { ...missing, sessionID: 'other', id: 'unrelated' },
+      { ...missing, id: 'existing', patterns: [join(tmpdir(), '*')] },
+      missing,
+    ]) : Response.json(true));
+    vi.stubGlobal('fetch', wire);
+    try {
+      for await (const _event of protocol.sendMessage(session, { content: 'resume' })) { /* drain */ }
+      expect(wire.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual(['/permission', '/permission/bad-path/reply']);
+      expect(sdk.promptFn).toHaveBeenCalledOnce();
+    } finally {
+      vi.stubGlobal('fetch', mockFetch);
+      protocol.cleanupSession(session);
+    }
   });
 
   it('pauses for a permission.asked decision and replies before the turn completes', async () => {
@@ -882,9 +970,9 @@ describe('OpenCodeSDKProtocol', () => {
       return {
         createOpencodeClient: ({ baseUrl }) => {
           const mockClient = createMockClient();
-          const sdk = createOpencodeClient({ baseUrl, fetch: wireFetch });
+          const sdk = createOpencodeClient({ baseUrl });
           mockClient.session.prompt = (options) =>
-            sdk.session.prompt(options as Parameters<typeof sdk.session.prompt>[0]);
+            sdk.session.prompt({ ...(options as Parameters<typeof sdk.session.prompt>[0]), fetch: wireFetch });
           return mockClient;
         },
       };
@@ -920,9 +1008,9 @@ describe('OpenCodeSDKProtocol', () => {
       return {
         createOpencodeClient: ({ baseUrl }) => {
           const mockClient = createMockClient();
-          const sdk = createOpencodeClient({ baseUrl, fetch: wireFetch });
+          const sdk = createOpencodeClient({ baseUrl });
           mockClient.session.prompt = (options) =>
-            sdk.session.prompt(options as Parameters<typeof sdk.session.prompt>[0]);
+            sdk.session.prompt({ ...(options as Parameters<typeof sdk.session.prompt>[0]), fetch: wireFetch });
           return mockClient;
         },
       };

@@ -8,11 +8,15 @@ export interface OpenCodeSdkClientModule {
 export async function loadOpenCodeQuestionClient(
   baseUrl: string,
 ): Promise<ReturnType<typeof createOpencodeV2Client>['question']> {
+  return (await loadOpenCodeV2Client(baseUrl)).question;
+}
+
+export async function loadOpenCodeV2Client(baseUrl: string) {
   const moduleName = '@opencode-ai/sdk/v2/client';
   const { createOpencodeClient } = (await import(
     /* webpackIgnore: true */ moduleName
   )) as { createOpencodeClient: typeof createOpencodeV2Client };
-  return createOpencodeClient({ baseUrl }).question;
+  return createOpencodeClient({ baseUrl });
 }
 
 /** Load the ESM-only OpenCode client through the single packaged-app boundary. */
