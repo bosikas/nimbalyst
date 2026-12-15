@@ -414,6 +414,17 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
         ? await protocol.resumeSession(existingSessionId, sessionOptions)
         : await protocol.createSession(sessionOptions);
 
+      // Persist the provider session ID before the turn runs so an aborted or
+      // errored turn 1 still leaves a resumable session behind.
+      if (sessionId && session.id && session.id !== existingSessionId) {
+        if (isResumedSession) {
+          throw new Error(
+            `[CODEX-ACP] Session resume mismatch: requested resume of "${existingSessionId}" but protocol returned session "${session.id}".`
+          );
+        }
+        this.sessions.captureSessionId(sessionId, session.id);
+      }
+
       this._initData = {
         model: resolvedModel,
         mcpServerCount: Object.keys(mcpServers).length,
@@ -483,17 +494,6 @@ export class OpenAICodexACPProvider extends BaseAgentProvider {
             case 'unknown':
               break;
           }
-        }
-      }
-
-      if (sessionId && session.id) {
-        if (session.id !== existingSessionId) {
-          if (isResumedSession) {
-            throw new Error(
-              `[CODEX-ACP] Session resume mismatch: requested resume of "${existingSessionId}" but protocol returned session "${session.id}".`
-            );
-          }
-          this.sessions.captureSessionId(sessionId, session.id);
         }
       }
     } catch (error) {

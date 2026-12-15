@@ -5,6 +5,7 @@ import { mapVibeSessionUpdate } from './MistralVibeRecordMapper';
 const toolNames = { edit: 'Edit', read: 'Read', execute: 'Bash' } as const;
 const nativeTools: Readonly<Record<string, string>> = {
   activate_skill: 'Skill',
+  define_subagent: 'Agent',
   edit_file: 'Edit',
   find_by_name: 'Glob',
   grep_search: 'Grep',
@@ -14,7 +15,9 @@ const nativeTools: Readonly<Record<string, string>> = {
   read_file: 'Read',
   replace_file_content: 'Edit',
   run_command: 'Bash',
+  run_workflow: 'Agent',
   search_web: 'WebSearch',
+  swarm: 'Agent',
   view_file: 'Read',
   write_file: 'Write',
   write_to_file: 'Write',

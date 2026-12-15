@@ -612,9 +612,13 @@ describe('Google Antigravity CLI ACP', () => {
     }
   });
 
-  it('normalizes search_web, list_dir, search/target inputs, and replayed first-party MCP names', () => {
+  it('normalizes search_web, list_dir, delegation tools, search/target inputs, and replayed first-party MCP names', () => {
     expect(normalizeAntigravityToolName('search_web', [], {}, 'search_web')).toBe('WebSearch');
     expect(normalizeAntigravityToolName('list_dir', [], {}, 'list_dir')).toBe('LS');
+    expect(normalizeAntigravityToolName('invoke_subagent', [], {}, 'invoke_subagent')).toBe('Agent');
+    expect(normalizeAntigravityToolName('swarm', [], {}, 'swarm')).toBe('Agent');
+    expect(normalizeAntigravityToolName('run_workflow', [], {}, 'run_workflow')).toBe('Agent');
+    expect(normalizeAntigravityToolName('define_subagent', [], {}, 'define_subagent')).toBe('Agent');
     expect(normalizeAntigravityToolInput({ SearchDirectory: '/ws/src', Pattern: '*.ts' })).toMatchObject({
       path: '/ws/src', pattern: '*.ts',
     });

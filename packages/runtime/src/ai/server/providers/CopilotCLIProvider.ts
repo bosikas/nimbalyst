@@ -314,6 +314,12 @@ export class CopilotCLIProvider extends BaseAgentProvider {
         ? await this.protocol.resumeSession(existingSessionId, sessionOptions)
         : await this.protocol.createSession(sessionOptions);
 
+      // Persist the provider session ID before the turn runs so an aborted or
+      // errored turn 1 still leaves a resumable session behind.
+      if (sessionId && session.id && session.id !== existingSessionId) {
+        this.sessions.captureSessionId(sessionId, session.id);
+      }
+
       this._initData = {
         model: resolvedModel,
         mcpServerCount: Object.keys(mcpServers).length,
@@ -383,10 +389,6 @@ export class CopilotCLIProvider extends BaseAgentProvider {
               break;
           }
         }
-      }
-
-      if (sessionId && session.id && session.id !== existingSessionId) {
-        this.sessions.captureSessionId(sessionId, session.id);
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);

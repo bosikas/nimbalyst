@@ -37,6 +37,20 @@ export type ParsedItem =
   | { kind: 'planning_mode'; entering: boolean }
   | { kind: 'unknown'; event: ProtocolEvent };
 
+function isToolResultError(result: unknown, explicitIsError?: unknown): boolean {
+  if (explicitIsError === true) return true;
+  if (result && typeof result === 'object') {
+    const obj = result as Record<string, unknown>;
+    if (obj.success === false || obj.isError === true || obj.status === 'failed' || obj.status === 'error') {
+      return true;
+    }
+    if (obj.error !== undefined && obj.error !== null && obj.error !== '' && obj.success !== true) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Adapter
 // ---------------------------------------------------------------------------
@@ -145,13 +159,14 @@ export class AgentProtocolTranscriptAdapter {
       const resultText = typeof tc.result === 'string'
         ? tc.result
         : JSON.stringify(tc.result);
+      const isError = isToolResultError(tc.result, (tc as { isError?: unknown }).isError);
       this.bus?.emit({
         type: 'tool_call_completed',
         sessionId: this.sessionId,
         providerToolCallId: toolId,
-        status: 'completed',
+        status: isError ? 'error' : 'completed',
         result: resultText,
-        isError: false,
+        isError,
       });
     }
 
@@ -169,13 +184,14 @@ export class AgentProtocolTranscriptAdapter {
       const resultText = tr.result !== undefined
         ? (typeof tr.result === 'string' ? tr.result : JSON.stringify(tr.result))
         : '';
+      const isError = isToolResultError(tr.result, (tr as { isError?: unknown }).isError);
       this.bus?.emit({
         type: 'tool_call_completed',
         sessionId: this.sessionId,
         providerToolCallId: toolId,
-        status: 'completed',
+        status: isError ? 'error' : 'completed',
         result: resultText,
-        isError: false,
+        isError,
       });
     }
 

@@ -403,6 +403,16 @@ export class OpenCodeProvider extends BaseAgentProvider {
         ? await this.protocol.resumeSession(existingSessionId, sessionOptions)
         : await this.protocol.createSession(sessionOptions);
 
+      // Persist the provider session ID before the turn runs so an aborted or
+      // errored turn 1 still leaves a resumable OpenCode session behind.
+      if (sessionId && session.id && session.id !== existingSessionId) {
+        console.log('[OPENCODE] Saving provider session ID:', {
+          nimbalystSessionId: sessionId,
+          openCodeSessionId: session.id,
+        });
+        this.sessions.captureSessionId(sessionId, session.id);
+      }
+
       if (sessionId) {
         this.liveProtocolSessions.set(sessionId, session);
       }
@@ -542,19 +552,6 @@ export class OpenCodeProvider extends BaseAgentProvider {
             case 'planning_mode':
               break;
           }
-        }
-      }
-
-      // Capture session ID after stream completes
-      if (sessionId && session.id) {
-        if (session.id !== existingSessionId) {
-          console.log('[OPENCODE] Saving provider session ID:', {
-            nimbalystSessionId: sessionId,
-            openCodeSessionId: session.id,
-          });
-          this.sessions.setProviderSessionData(sessionId, {
-            providerSessionId: session.id,
-          });
         }
       }
 

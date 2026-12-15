@@ -61,9 +61,10 @@ describe('Mistral Vibe ACP', () => {
       expect(prompts.map((blocks) => blocks.map(({ type }: { type: string }) => type)))
         .toEqual(native ? [['text'], ['text']] : [['resource', 'text'], ['resource', 'text']]);
       const changedGuidance = native ? startup[1] : JSON.stringify(prompts[1][0]);
-      for (const text of [changed.systemPrompt, 'mcp_nimbalyst_awm', 'search_tool_functions', 'run_typescript']) {
+      for (const text of [changed.systemPrompt, 'awm_report', 'mcp_nimbalyst_awm', 'search_tool_functions', 'run_typescript']) {
         expect(changedGuidance).toContain(text);
       }
+      expect(changedGuidance).not.toContain('awm_design_report');
       expect(readVibePreparedContext('native-guidance-test')?.request).toMatchObject({
         attachments: 0,
         categories: expect.arrayContaining([expect.objectContaining({

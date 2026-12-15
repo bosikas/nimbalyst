@@ -207,3 +207,84 @@ it('never injects workspaceSkillIndex into user prompts and routes SessionStart 
   expect(captured[0].content).not.toContain('Skills in this workspace');
   expect(captured[0].hookContext).toEqual(['worktree bootstrap: ready']);
 });
+
+it('accumulates pass-0 and retry pass token usage when a Stop hook triggers', async () => {
+  writeFileSync(join(workspace, '.claude', 'settings.json'), JSON.stringify({
+    hooks: {
+      Stop: [{ hooks: [{ type: 'command', command: 'echo \'{"decision":"block","reason":"call awm_report first"}\'' }] }],
+    },
+  }));
+  BaseAgentProvider.setTrustChecker(() => ({ trusted: true, mode: 'bypass-all' }) as never);
+  AntigravityACPProvider.configureLoaders({
+    mcpConfigLoader: null,
+    shellEnvironmentLoader: null,
+    enhancedPathLoader: null,
+    executablePathLoader: () => '/test/agy',
+    skillSelectionLoader: undefined,
+  });
+  vi.spyOn(AISessionsRepository, 'get').mockResolvedValue(null);
+  const provider = new AntigravityACPProvider();
+  vi.spyOn(provider as unknown as { logAgentMessageBestEffort: () => Promise<void> }, 'logAgentMessageBestEffort')
+    .mockResolvedValue(undefined);
+  vi.spyOn(AntigravityACPProtocol.prototype, 'createSession').mockResolvedValue({
+    id: 'agy-usage', platform: 'antigravity-acp', deliveredMcpServerCount: 0,
+  });
+  let pass = 0;
+  vi.spyOn(AntigravityACPProtocol.prototype, 'sendMessage').mockImplementation(async function* () {
+    if (pass++ === 0) {
+      yield {
+        type: 'complete',
+        content: 'first pass',
+        usage: {
+          input_tokens: 219_000,
+          output_tokens: 50_000,
+          total_tokens: 5_069_000,
+          cache_read_input_tokens: 4_800_000,
+          cache_creation_input_tokens: 1_200,
+        },
+      };
+      return;
+    }
+    yield {
+      type: 'complete',
+      content: 'retry pass',
+      usage: {
+        input_tokens: 9_600,
+        output_tokens: 6_900,
+        total_tokens: 414_500,
+        cache_read_input_tokens: 398_000,
+        cache_creation_input_tokens: 300,
+      },
+    };
+  });
+
+  const chunks = await Array.fromAsync(provider.sendMessage('do task', undefined, 'sess-usage', [], workspace));
+  expect(pass).toBe(2);
+  const complete = chunks.find(c => c.type === 'complete');
+  expect(complete?.usage).toEqual({
+    input_tokens: 228_600,
+    output_tokens: 56_900,
+    total_tokens: 5_483_500,
+    cache_read_input_tokens: 5_198_000,
+    cache_creation_input_tokens: 1_500,
+  });
+});
+
+it('scopes hookPostedCalls per turn so ID-less calls still trigger PostToolUse on later turns', async () => {
+  const provider = new TestProvider();
+
+  const turn1 = new Map<string, TurnToolCall>();
+  await provider.record(turn1, { name: 'mcp__nimbalyst-awm__awm_report', arguments: { turnId: 't1' }, result: 'ok-1' });
+  expect(JSON.parse(readFileSync(join(workspace, 'post.json'), 'utf8'))).toMatchObject({
+    tool_input: { turnId: 't1' },
+    tool_response: 'ok-1',
+  });
+  rmSync(join(workspace, 'post.json'));
+
+  const turn2 = new Map<string, TurnToolCall>();
+  await provider.record(turn2, { name: 'mcp__nimbalyst-awm__awm_report', arguments: { turnId: 't2' }, result: 'ok-2' });
+  expect(JSON.parse(readFileSync(join(workspace, 'post.json'), 'utf8'))).toMatchObject({
+    tool_input: { turnId: 't2' },
+    tool_response: 'ok-2',
+  });
+});

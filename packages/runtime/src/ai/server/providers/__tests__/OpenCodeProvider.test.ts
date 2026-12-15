@@ -805,4 +805,28 @@ describe('OpenCodeProvider', () => {
 
     expect(protocol.resumeSession).toHaveBeenCalledWith('oc-session-1', expect.anything());
   });
+
+  it('persists provider session ID before turn 1 runs even if the turn errors or aborts', async () => {
+    const protocol = createMockProtocol([]);
+    protocol.sendMessage.mockImplementation(async function* () {
+      throw new Error('turn 1 boom');
+    });
+
+    const provider = new OpenCodeProvider({ protocol });
+    const received = vi.fn();
+    provider.on('session:providerSessionReceived', received);
+    await provider.initialize({ model: 'opencode:default' });
+
+    const chunks = [];
+    for await (const chunk of provider.sendMessage('first', undefined, 'session-err', [], process.cwd())) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks.some((c) => c.type === 'error')).toBe(true);
+    expect(provider.getProviderSessionData('session-err').providerSessionId).toBe('oc-session-1');
+    expect(received).toHaveBeenCalledWith({
+      sessionId: 'session-err',
+      providerSessionId: 'oc-session-1',
+    });
+  });
 });

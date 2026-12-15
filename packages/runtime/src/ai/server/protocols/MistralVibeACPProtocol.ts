@@ -18,7 +18,7 @@ export const MISTRAL_VIBE_INSTALL_PATHS = ['.local/bin/' + MISTRAL_VIBE_EXECUTAB
 const MODEL_PREFIX = 'mistral-vibe:';
 const execFileAsync = promisify(execFile);
 const AWM_MCP_GUIDANCE =
-  'When an AWM assignment asks you to call a tool such as awm_design_report, use the direct tool if available. ' +
+  'When an AWM assignment asks you to call a tool such as awm_report, use the direct tool if available. ' +
   'Otherwise use search_tool_functions for the exact tool name and call the function from the mcp_nimbalyst_awm group via run_typescript. ' +
   'Check the tool result to confirm AWM accepted the report.';
 

@@ -129,11 +129,34 @@ export interface HeadlessCliAgentDescriptor {
   hasNativeSkillLoader?: boolean;
 }
 
+type ProtocolUsage = NonNullable<ProtocolEvent['usage']>;
+
+function accumulateUsage(
+  total: ProtocolUsage | undefined,
+  next: ProtocolUsage | undefined,
+): ProtocolUsage | undefined {
+  if (!next) return total;
+  if (!total) return { ...next };
+  const cacheRead = total.cache_read_input_tokens !== undefined || next.cache_read_input_tokens !== undefined
+    ? (total.cache_read_input_tokens ?? 0) + (next.cache_read_input_tokens ?? 0)
+    : undefined;
+  const cacheCreation = total.cache_creation_input_tokens !== undefined || next.cache_creation_input_tokens !== undefined
+    ? (total.cache_creation_input_tokens ?? 0) + (next.cache_creation_input_tokens ?? 0)
+    : undefined;
+  return {
+    input_tokens: total.input_tokens + next.input_tokens,
+    output_tokens: total.output_tokens + next.output_tokens,
+    total_tokens: total.total_tokens + next.total_tokens,
+    ...(cacheRead !== undefined ? { cache_read_input_tokens: cacheRead } : {}),
+    ...(cacheCreation !== undefined ? { cache_creation_input_tokens: cacheCreation } : {}),
+  };
+}
+
 export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
   /** Sessions whose SessionStart hooks ran in this process. */
   private readonly hookStartedSessions = new Set<string>();
-  /** Tool calls whose PostToolUse hooks ran (ids are unique per CLI session). */
-  private readonly hookPostedCalls = new Set<string>();
+  /** Tool calls whose PostToolUse hooks ran, scoped to each turn's call map. */
+  private readonly hookPostedCalls = new WeakMap<Map<string, TurnToolCall>, Set<string>>();
   /** Calls the native PreToolUse hook already cleared, by call key, with the time cleared. */
   private readonly hookClearedCalls = new Map<string, number>();
   protected readonly mcpConfigService: McpConfigService;
@@ -452,6 +475,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
 
       let context: Pick<StreamChunk, 'contextFillTokens' | 'contextWindow'> = {};
       let contextCompacted = false;
+      let turnUsage: ProtocolEvent['usage'];
       // A blocking Stop hook sends its reason back once per turn, as Claude Code does.
       const turnCalls = new Map<string, TurnToolCall>();
       let content = prompt;
@@ -512,6 +536,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
               if (hooks) await this.recordHookToolCall(turnCalls, sessionId!, workspacePath, item.toolResult);
               break;
             case 'complete':
+              turnUsage = accumulateUsage(turnUsage, item.event.usage);
               if (hooks && pass === 0 && !abortController.signal.aborted) {
                 const reasons = await stopHookReasons(sessionId!, workspacePath, message, fullText, [...turnCalls.values()]);
                 if (reasons.length > 0) {
@@ -523,7 +548,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
                 type: 'complete',
                 content: item.event.content,
                 isComplete: true,
-                usage: item.event.usage,
+                usage: turnUsage,
                 ...context,
                 ...(contextCompacted ? { contextCompacted: true } : {}),
               };
@@ -737,8 +762,13 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
     const isError = (t.isError === true || resultFailed || known?.isError === true) || undefined;
     const call: TurnToolCall = { id, name, input, isError };
     calls.set(id, call);
-    if (t.result === undefined || !name || this.hookPostedCalls.has(id)) return;
-    this.hookPostedCalls.add(id);
+    let posted = this.hookPostedCalls.get(calls);
+    if (!posted) {
+      posted = new Set<string>();
+      this.hookPostedCalls.set(calls, posted);
+    }
+    if (t.result === undefined || !name || posted.has(id)) return;
+    posted.add(id);
     const result = typeof t.result === 'string' ? t.result : safeJSONSerialize(t.result);
     await runProjectHooks(workspacePath, call.isError ? 'PostToolUseFailure' : 'PostToolUse', call.isError
       ? { session_id: sessionId, tool_name: name, tool_input: input, error: result }

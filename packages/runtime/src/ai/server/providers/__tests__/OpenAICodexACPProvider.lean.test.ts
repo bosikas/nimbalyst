@@ -46,4 +46,38 @@ describe('OpenAICodexACPProvider lean worker options', () => {
       await rm(home, { recursive: true, force: true });
     }
   });
+
+  it('persists provider session ID before turn 1 runs even if the turn errors', async () => {
+    vi.spyOn(AISessionsRepository, 'get').mockResolvedValue(null);
+    BaseAgentProvider.setTrustChecker(() => ({ trusted: true, mode: 'allow-all' as any }));
+    BaseAgentProvider.setPermissionPatternSaver(async () => {});
+    BaseAgentProvider.setPermissionPatternChecker(async () => false);
+    const protocol = {
+      createSession: vi.fn().mockResolvedValue({ id: 'codex-acp-1', platform: 'openai-codex-acp' }),
+      resumeSession: vi.fn(),
+      sendMessage: vi.fn().mockImplementation(async function* () {
+        throw new Error('turn 1 failed');
+      }),
+    };
+    try {
+      const provider = new OpenAICodexACPProvider({}, { protocol: protocol as any });
+      const received = vi.fn();
+      provider.on('session:providerSessionReceived', received);
+      await provider.initialize({ apiKey: 'test', model: 'openai-codex-acp:gpt-5.5' });
+
+      const chunks = [];
+      for await (const chunk of provider.sendMessage('hello', undefined, 'codex-err', [], process.cwd())) {
+        chunks.push(chunk);
+      }
+
+      expect(chunks.some((c) => c.type === 'error')).toBe(true);
+      expect(provider.getProviderSessionData('codex-err').providerSessionId).toBe('codex-acp-1');
+      expect(received).toHaveBeenCalledWith({
+        sessionId: 'codex-err',
+        providerSessionId: 'codex-acp-1',
+      });
+    } finally {
+      BaseAgentProvider.setTrustChecker(null as any);
+    }
+  });
 });
