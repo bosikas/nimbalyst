@@ -828,6 +828,8 @@ describe('OpenCodeProvider', () => {
       sessionId: 'session-err',
       providerSessionId: 'oc-session-1',
     });
+  });
+
   it('forwards explicit Nimbalyst apiKey as OPENCODE_API_KEY and ignores placeholder not-required', async () => {
     const protocol = createMockProtocol([
       { type: 'text', content: 'ok' },
