@@ -207,6 +207,38 @@ describe('OpenCodeProvider', () => {
     expect(await OpenCodeProvider.getModels(undefined)).not.toContainEqual(discovered);
   });
 
+  it('offers Flash offline and preserves live OpenCode capabilities and variants across a cache read', async () => {
+    const model = 'deepseek-v4.1-flash';
+    const id = 'opencode:opencode-go/' + model;
+    const saved: OpenCodeModelCatalogCache[] = [];
+    const running = { isRunning: true, baseUrl: 'http://localhost:19999', ensureRunning: vi.fn(), release: vi.fn() };
+    const live = {
+      ...providerListModel(model, 'Flash 1214'),
+      modalities: undefined, reasoning: false,
+      capabilities: { reasoning: true, attachment: true, toolcall: true, input: { text: true, image: true }, output: { text: true } },
+      variants: { max: {}, low: {}, high: {}, unknown: {} },
+    };
+    configureOpenCodeModelCatalog({
+      getCacheKey: () => 'flash',
+      loadCache: () => saved.at(-1) ?? null,
+      saveCache: cache => { saved.push(cache); },
+      getServerManager: () => running,
+      createClient: async () => ({ provider: { list: async () => ({ data: {
+        all: [{ id: 'opencode-go', name: 'Go', env: [], models: { [model]: live } }],
+        default: {}, connected: ['opencode-go'],
+      } }) } }),
+    });
+    const expected = { id, effortLevels: ['low', 'high', 'max'] };
+    expect(await OpenCodeProvider.getModels(undefined)).toContainEqual(expect.objectContaining(expected));
+    for (const isRunning of [true, false]) {
+      running.isRunning = isRunning;
+      const { models } = await getOpenCodeModelCatalog('/flash');
+      expect(models).toMatchObject([{ ...expected, name: 'Flash 1214', capabilities: {
+        input: { text: true, image: true, video: false }, output: { text: true }, reasoning: true, toolcall: true,
+      } }]);
+    }
+  });
+
   it('replaces presets with provider.list results once discovery succeeds', async () => {
     const savedCaches: OpenCodeModelCatalogCache[] = [];
     const ensureRunning = vi.fn();
@@ -653,6 +685,18 @@ describe('OpenCodeProvider', () => {
     for await (const chunk of provider.sendMessage('Review', undefined, 'worker', [], process.cwd())) chunks.push(chunk);
     expect(chunks).toContainEqual({ type: 'error', error: expect.stringContaining('AWM report server') });
     expect(protocol.createSession).not.toHaveBeenCalled();
+  });
+
+  it.each([['medium', 'low'], ['max', 'max']] as const)('sends the displayed Flash level for %s', async (effortLevel, expected) => {
+    const protocol = createMockProtocol([{ type: 'complete', content: 'ok' }]);
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:opencode-go/deepseek-v4.1-flash', effortLevel });
+    for await (const _chunk of provider.sendMessage('test', undefined, 'session-1', [], process.cwd())) {
+      // Drain the turn.
+    }
+    expect(protocol.createSession).toHaveBeenCalledWith(expect.objectContaining({
+      raw: expect.objectContaining({ openCodeVariant: expected }),
+    }));
   });
 
   it('streams text chunks from protocol text events', async () => {

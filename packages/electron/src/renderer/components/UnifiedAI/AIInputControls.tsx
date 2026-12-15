@@ -80,9 +80,10 @@ export function AIInputControls({
   const [activeMenu, setActiveMenu] = useState<MenuName | null>(null);
   const [reasoningModels, setReasoningModels] = useState<AIModel[]>([]);
   const handleModelCatalog = useCallback((grouped: Record<string, AIModel[]>) => {
-    setReasoningModels([...(grouped['mistral-vibe'] ?? []), ...(grouped['antigravity-acp'] ?? [])]);
+    setReasoningModels([...(grouped['mistral-vibe'] ?? []), ...(grouped['antigravity-acp'] ?? []), ...(grouped.opencode ?? [])]);
   }, []);
-  const usesCatalogReasoning = currentModel?.startsWith('mistral-vibe:') || currentModel?.startsWith('antigravity-acp:');
+  const usesCatalogReasoning = currentModel?.startsWith('mistral-vibe:') || currentModel?.startsWith('antigravity-acp:') ||
+    currentModel?.startsWith('opencode:');
   const reasoningModel = usesCatalogReasoning ? reasoningModels.find((model) => model.id === currentModel) : undefined;
   const showEffort = usesCatalogReasoning ? (reasoningModel?.effortLevels?.length ?? 0) > 1 : showEffortLevel;
   const showThinking = usesCatalogReasoning ? reasoningModel?.supportsThinkingOff : showThinkingToggle;

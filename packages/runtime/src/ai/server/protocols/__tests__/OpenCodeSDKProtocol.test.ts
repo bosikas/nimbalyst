@@ -129,6 +129,48 @@ describe('OpenCodeSDKProtocol', () => {
     OpenCodeProvider.resetCachedSdkSlashCommandsForTests();
   });
 
+  it('finishes from the synchronous reply when the event stream never sends idle', async () => {
+    const sdk = createMockSdkModule([]);
+    sdk.promptFn.mockResolvedValue({ data: {
+      info: { role: 'assistant', sessionID: 'oc-session-1' },
+      parts: [{ id: 'answer', type: 'text', text: 'Recovered answer' }],
+    } });
+    const close = vi.fn();
+    sdk.subscribeFn.mockResolvedValue({
+      stream: { [Symbol.asyncIterator]: () => ({
+        next: () => new Promise<IteratorResult<OpenCodeSSEEvent>>(() => {}),
+        return: close,
+      }) },
+    });
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    const events = [];
+    for await (const event of protocol.sendMessage(session, { content: 'test' })) events.push(event);
+    expect(events.filter(event => event.type === 'complete')).toEqual([
+      expect.objectContaining({ content: 'Recovered answer' }),
+    ]);
+    expect(close).toHaveBeenCalledOnce();
+    expect(events).toContainEqual({ type: 'raw_event', metadata: { rawEvent: {
+      type: 'message.part.updated', properties: { part: { id: 'answer', type: 'text', text: 'Recovered answer' } },
+    } } });
+  }, 2500);
+
+  it('recovers only the missing suffix and emits one completion for the modern idle status', async () => {
+    const part = { id: 'answer', type: 'text', text: 'Partial' };
+    const sdk = createMockSdkModule([
+      { type: 'message.part.updated', properties: { part } },
+      { type: 'session.status', properties: { sessionID: 'oc-session-1', status: { type: 'idle' } } },
+      { type: 'session.idle', properties: { sessionID: 'oc-session-1' } },
+    ]);
+    sdk.promptFn.mockResolvedValue({ data: { parts: [{ ...part, text: 'Partial response' }] } });
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    const events = [];
+    for await (const event of protocol.sendMessage(session, { content: 'test' })) events.push(event);
+    expect(events.filter(e => e.type === 'text').map(e => e.content)).toEqual(['Partial', ' response']);
+    expect(events.filter(e => e.type === 'complete').map(e => e.content)).toEqual(['Partial response']);
+  });
+
   it('emits a raw_event for every SSE event', async () => {
     const sseEvents: OpenCodeSSEEvent[] = [
       { type: 'unknown.custom', properties: { foo: 'bar' } },
@@ -694,6 +736,32 @@ describe('OpenCodeSDKProtocol', () => {
     } finally {
       custom.cleanupSession(replacement);
       ordinary.cleanupSession(regular);
+    }
+  });
+
+  it('isolates ordinary MCP sessions in the same directory without disabling project configuration', async () => {
+    OpenCodeServerManager.resetForTests();
+    const { spawn } = await import('child_process');
+    const launches = vi.mocked(spawn).mock.calls;
+    const count = launches.length;
+    const { loadSdkModule } = createMockSdkModule([]);
+    const first = new OpenCodeSDKProtocol(loadSdkModule);
+    const second = new OpenCodeSDKProtocol(loadSdkModule);
+    const options = { workspacePath: '/tmp/test', mcpServers: {
+      'nimbalyst-host': { type: 'sse', url: 'http://localhost/one' },
+    } };
+    try {
+      const session = await first.createSession(options);
+      await second.createSession({ ...options, mcpServers: {
+        'nimbalyst-host': { type: 'sse', url: 'http://localhost/two' },
+      } });
+      await first.resumeSession(session.id, options);
+      expect(launches).toHaveLength(count + 2);
+      for (const launch of launches.slice(count)) {
+        expect((launch[2] as {env: Record<string, string>}).env.OPENCODE_DISABLE_PROJECT_CONFIG).toBeUndefined();
+      }
+    } finally {
+      OpenCodeServerManager.resetForTests();
     }
   });
 

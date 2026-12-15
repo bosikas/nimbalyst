@@ -61,6 +61,7 @@ import { TranscriptMigrationRepository } from '../../../storage/repositories/Tra
 import {
   getOpenCodeColdModelCatalog,
   getOpenCodeModelCatalog,
+  resolveOpenCodeVariant,
 } from './openCode/OpenCodeModelCatalog';
 
 interface OpenCodeProviderDeps {
@@ -396,7 +397,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
           skipDefaultInstructions,
           ...(openCodeToolRules ? { openCodeToolRules } : {}),
           abortSignal: abortController.signal,
-          openCodeVariant: this.config?.effortLevel,
+          openCodeVariant: await resolveOpenCodeVariant(workspacePath, this.config?.model || 'default', this.config?.effortLevel),
           openCodeQuestionHost: sessionId ? this.createQuestionHost(sessionId) : undefined,
           permissionsPath: documentContext?.permissionsPath || workspacePath,
           // Session role (an `app.agents` primary agent). Applied per prompt,

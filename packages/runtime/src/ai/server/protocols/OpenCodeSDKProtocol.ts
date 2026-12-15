@@ -140,6 +140,41 @@ class OpenCodeTurnText {
  */
 export type OpenCodeClientFactory = (options: { baseUrl: string }) => OpenCodeClientLike;
 
+// An SDK iterator may still be awaiting its next heartbeat or reconnect
+// after cancellation. Do not let its pending read hold up the prompt queue.
+async function* readTurnEvents(stream: AsyncIterable<OpenCodeSSEEvent>, signal: AbortSignal, prompt: Promise<unknown>) {
+  const iterator = stream[Symbol.asyncIterator]();
+  let replied = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let wake: (() => void) | undefined;
+  const stop = () => wake?.();
+  // session.prompt resolves with the final assistant message. Allow queued
+  // SSE events to drain, bounding only the wait for the next event, never
+  // the time the consumer spends persisting a transcript or handling tools.
+  void prompt.then(() => {
+    replied = true;
+    if (wake) timer = setTimeout(stop, 250);
+  });
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    while (!signal.aborted) {
+      const stopped = new Promise<undefined>(resolve => { wake = () => resolve(undefined); });
+      if (replied) timer = setTimeout(stop, 250);
+      const next = await Promise.race([iterator.next(), stopped]);
+      clearTimeout(timer);
+      wake = undefined;
+      if (!next || next.done) return;
+      yield next.value;
+    }
+  } finally {
+    clearTimeout(timer);
+    wake = undefined;
+    signal.removeEventListener('abort', stop);
+    // AsyncGenerator.return queues behind any outstanding next().
+    void iterator.return?.()?.catch(() => undefined);
+  }
+}
+
 /** Module-level guard so process-exit cleanup is only registered once. */
 let processCleanupRegistered = false;
 
@@ -227,11 +262,11 @@ export class OpenCodeServerManager {
     }
   }
 
-  static getInstance(replaceProjectInstructions = false): OpenCodeServerManager {
-    if (replaceProjectInstructions) {
-      // POST /mcp replaces a binding for the entire directory. Two workers
-      // using one checkout must never redirect each other's report tools.
-      return new OpenCodeServerManager(true);
+  static getInstance(replaceProjectInstructions = false, sessionTools = false): OpenCodeServerManager {
+    if (replaceProjectInstructions || sessionTools) {
+      // POST /mcp replaces a binding for the entire directory. Even ordinary
+      // chats have session-specific callbacks. Keep their project settings.
+      return new OpenCodeServerManager(replaceProjectInstructions);
     }
     if (!OpenCodeServerManager.instance) {
       OpenCodeServerManager.instance = new OpenCodeServerManager();
@@ -299,8 +334,11 @@ export class OpenCodeServerManager {
     }
   }
 
-  canResume(workspacePath: string, replace: boolean): boolean {
-    return this.replaceProjectInstructions === replace && (!replace || this.workspacePath === workspacePath);
+  canResume(workspacePath: string, replace: boolean, sessionTools: boolean): boolean {
+    const dedicated = replace || sessionTools;
+    return this.replaceProjectInstructions === replace &&
+      (dedicated ? this !== OpenCodeServerManager.instance && this.workspacePath === workspacePath
+        : this === OpenCodeServerManager.instance);
   }
 
   private async startServer(env: Record<string, string> | undefined, worker: boolean): Promise<void> {
@@ -702,7 +740,9 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
    * Create a new session
    */
   async createSession(options: SessionOptions): Promise<ProtocolSession> {
-    const serverManager = OpenCodeServerManager.getInstance(options.raw?.skipDefaultInstructions === true);
+    const serverManager = OpenCodeServerManager.getInstance(
+      options.raw?.skipDefaultInstructions === true, Object.keys(options.mcpServers ?? {}).length > 0,
+    );
     let acquisitionOutstanding = true;
     try {
       await serverManager.ensureRunning(options.workspacePath, options.env, !!options.mcpServers?.['nimbalyst-awm']);
@@ -740,8 +780,9 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
   async resumeSession(sessionId: string, options: SessionOptions): Promise<ProtocolSession> {
     const replace = options.raw?.skipDefaultInstructions === true;
     const previous = this.serverRefsBySessionId.get(sessionId);
-    const serverManager = previous?.canResume(options.workspacePath, replace)
-      ? previous : OpenCodeServerManager.getInstance(replace);
+    const sessionTools = Object.keys(options.mcpServers ?? {}).length > 0;
+    const serverManager = previous?.canResume(options.workspacePath, replace, sessionTools)
+      ? previous : OpenCodeServerManager.getInstance(replace, sessionTools);
     let acquisitionOutstanding = true;
     try {
       await serverManager.ensureRunning(options.workspacePath, options.env, !!options.mcpServers?.['nimbalyst-awm']);
@@ -1021,7 +1062,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       });
 
       // Process SSE events
-      for await (const rawEvent of subscription.stream) {
+      events: for await (const rawEvent of readTurnEvents(subscription.stream, streamSignal, promptPromise)) {
         // The SDK may wrap events in a GlobalEvent: { directory, payload }
         const event: OpenCodeSSEEvent = (rawEvent as any).payload ?? rawEvent;
 
@@ -1127,38 +1168,34 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
             }
           }
 
-          // Session idle means the agent is done
-          if (protocolEvent.type === 'complete') {
-            await promptPromise;
-            if (promptFailure) throw promptFailure.error;
-            const snapshots = usageByMessageId.size > 0
-              ? [...usageByMessageId.values()]
-              : (latestUsage ? [latestUsage] : []);
-            const normalizedUsage = aggregateOpenCodeUsage(snapshots);
-            yield {
-              ...protocolEvent,
-              content: fullText,
-              ...(normalizedUsage ? { usage: normalizedUsage } : {}),
-              ...(latestUsage
-                ? {
-                    contextFillTokens: latestUsage.contextFillTokens,
-                    metadata: {
-                      ...protocolEvent.metadata,
-                      ...(latestUsage.modelId ? { openCodeModelId: latestUsage.modelId } : {}),
-                    },
-                  }
-                : {}),
-            };
-            return;
-          }
+          if (protocolEvent.type === 'complete') break events;
 
           yield protocolEvent;
         }
       }
 
       // Wait for prompt to complete if it hasn't already
-      await promptPromise;
+      const response = await promptPromise as { data?: { info?: Record<string, unknown>; parts?: Record<string, unknown>[] } } | undefined;
+      const reply = response?.data;
+      if (turnSignal?.aborted || this.aborted.has(sessionId)) return;
       if (promptFailure) throw promptFailure.error;
+      if (reply?.info?.error) {
+        yield* this.parseSSEEvent({ type: 'session.error', properties: { error: reply.info.error } }, sessionId);
+        return;
+      }
+      // Reconcile the final snapshot by part ID, so a dropped last delta
+      // recovers its suffix without duplicating text already streamed.
+      for (const part of reply?.parts ?? []) {
+        if (part?.type !== 'text' || part.synthetic || part.ignored) continue;
+        const rawEvent = { type: 'message.part.updated', properties: { part } };
+        const event = turnText.read(rawEvent);
+        if (event?.content) {
+          // Transcript persistence consumes raw events, not completion text.
+          yield { type: 'raw_event', metadata: { rawEvent } };
+          fullText += event.content;
+          yield event;
+        }
+      }
 
       // Emit completion event
       const snapshots = usageByMessageId.size > 0
@@ -1498,10 +1535,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       case 'session.status': {
         const status = props.status as Record<string, unknown> | string | undefined;
         const statusType = typeof status === 'object' ? (status?.type as string) : status;
-        if (statusType === 'busy') {
-          // Session is actively processing -- could emit planning_mode_entered
-          // but OpenCode doesn't distinguish planning vs execution
-        }
+        if (statusType === 'idle') events.push({ type: 'complete', content: '' });
         break;
       }
 

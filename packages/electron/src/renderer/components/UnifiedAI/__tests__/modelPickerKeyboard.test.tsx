@@ -341,12 +341,14 @@ describe('AI input menu handoff', () => {
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 
-  function setup({ showEffort = true, disabledEffort = false, actions = true } = {}) {
+  function setup({ showEffort = true, disabledEffort = false, actions = true, flash = false } = {}) {
+    const model = flash ? 'opencode:opencode-go/deepseek-v4.1-flash' : 'agents:example';
     Object.defineProperty(window, 'electronAPI', {
       configurable: true,
       value: {
         aiGetModels: vi.fn().mockResolvedValue({ success: true, grouped: {
-          agents: [{ id: 'agents:example', name: 'Example', provider: 'agents' }],
+          ...(flash ? { opencode: [{ id: model, name: 'Flash', provider: 'opencode', effortLevels: ['low', 'high', 'max'] }] }
+            : { agents: [{ id: model, name: 'Example', provider: 'agents' }] }),
         } }),
         invoke: vi.fn().mockResolvedValue({
           actions: actions ? [
@@ -371,7 +373,7 @@ describe('AI input menu handoff', () => {
             setRequest(value => value + 1);
           }
         }} />
-        <AIInputControls currentModel="agents:example" onModelChange={onModelChange}
+        <AIInputControls currentModel={model} onModelChange={onModelChange}
           showEffortLevel={showEffort} effortLevel="high" onEffortLevelChange={onLevelChange}
           reasoningControlsDisabled={disabledEffort} workspacePath="/menu-test"
           modelPickerOpenRequest={request} focusInput={() => input.current?.focus()}
@@ -384,6 +386,16 @@ describe('AI input menu handoff', () => {
     fireEvent.keyDown(input, { key: 'M', metaKey: true, shiftKey: true });
     return { input, onModelChange, onLevelChange, onInsert };
   }
+
+  it('offers only the advertised OpenCode reasoning levels and applies Max', async () => {
+    const { onLevelChange } = setup({ flash: true, showEffort: false });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Flash' })));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    await screen.findByRole('menuitemradio', { name: 'High' });
+    expect(screen.getAllByRole('menuitemradio').map(item => item.textContent)).toEqual(['Low', 'High', 'Max']);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Max' }));
+    expect(onLevelChange).toHaveBeenCalledWith('max');
+  });
 
   it('hands focus between portaled menus without selecting, and restores the prompt on Escape', async () => {
     const { input, onModelChange, onLevelChange, onInsert } = setup();

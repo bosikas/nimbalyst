@@ -2,6 +2,8 @@
  * Shared AI model constants available across hosts.
  */
 
+import type { AIModel } from './server/types';
+
 export interface ModelDefinition {
   id: string;
   displayName: string;
@@ -609,7 +611,7 @@ export const DEFAULT_MODELS = {
  * Keep this list small -- OpenCode supports hundreds of models. These are the
  * defaults users see in the picker before they configure custom providers.
  */
-export interface OpenCodePresetModel {
+export interface OpenCodePresetModel extends Pick<AIModel, 'effortLevels' | 'capabilities'> {
   /** Full id with the `opencode:` registry prefix. */
   id: string;
   /** Human-readable label shown in pickers. */
@@ -638,6 +640,18 @@ export const OPENCODE_PRESET_MODELS: OpenCodePresetModel[] = [
     name: 'MiniMax M3 (OpenCode Go)',
     providerID: 'opencode-go',
     modelID: 'minimax-m3',
+  },
+  {
+    id: 'opencode:opencode-go/deepseek-v4.1-flash',
+    name: 'DeepSeek V4.1 Flash (OpenCode Go)',
+    providerID: 'opencode-go',
+    modelID: 'deepseek-v4.1-flash',
+    effortLevels: ['low', 'high', 'max'],
+    capabilities: {
+      temperature: true, reasoning: true, attachment: true, toolcall: true,
+      input: { text: true, image: true, audio: false, video: false, pdf: false },
+      output: { text: true, image: false, audio: false, video: false, pdf: false },
+    },
   },
   {
     id: 'opencode:opencode-go/deepseek-v4-pro',

@@ -1,6 +1,7 @@
 import type { ProviderListResponses } from '@opencode-ai/sdk/client';
 import { OPENCODE_PRESET_MODELS } from '../../../modelConstants';
 import type { AIModel, AIProviderType } from '../../types';
+import { EFFORT_LEVELS, selectSupportedEffortLevel, type EffortLevel } from '../../effortLevels';
 import { OpenCodeServerManager } from '../../protocols/OpenCodeSDKProtocol';
 import { loadOpenCodeSdkClientModule } from './OpenCodeSdkClient';
 
@@ -270,6 +271,10 @@ function mapProviderList(payload: ProviderListPayload): AIModel[] {
         continue;
       }
 
+      // Current servers return nested capabilities and named variants.
+      // The v1 SDK still describes the older, flat provider.list response.
+      const { capabilities, variants } = model as typeof model & { capabilities?: unknown; variants?: unknown };
+      const effortLevels = supportedLevels(id, isRecord(variants) ? Object.keys(variants) : undefined);
       models.push({
         id,
         name: model.name,
@@ -277,7 +282,8 @@ function mapProviderList(payload: ProviderListPayload): AIModel[] {
         contextWindow: model.limit.context,
         maxTokens: model.limit.output,
         status: model.status ?? 'active',
-        capabilities: {
+        ...(isRecord(variants) || effortLevels.length ? { effortLevels } : {}),
+        capabilities: isRecord(capabilities) ? normalizeCapabilities(capabilities) : {
           temperature: model.temperature,
           reasoning: model.reasoning,
           attachment: model.attachment,
@@ -380,11 +386,31 @@ function modalitiesToCapabilities(
   };
 }
 
+function supportedLevels(id: string, variants: unknown) {
+  if (!Array.isArray(variants)) {
+    return OPENCODE_PRESET_MODELS.find(model => model.id === id)?.effortLevels ?? [];
+  }
+  return EFFORT_LEVELS.filter(({ key }) => variants.includes(key)).map(({ key }) => key);
+}
+
+// Match the selector when a session carries an effort from a different
+// model. Never start discovery on the critical path to sending a prompt.
+export async function resolveOpenCodeVariant(workspace: string, model: string, level?: EffortLevel) {
+  if (!level) return undefined;
+  const id = model.startsWith('opencode:') ? model : 'opencode:' + model;
+  const preset = OPENCODE_PRESET_MODELS.find(item => item.id === id);
+  const cached = await readCachedCatalog(workspace).catch(() => undefined);
+  const levels = cached?.models.find(item => item.id === id)?.effortLevels ?? preset?.effortLevels;
+  return levels ? selectSupportedEffortLevel(level, levels) : level;
+}
+
 function getPresetModels(): AIModel[] {
   return OPENCODE_PRESET_MODELS.map((model) => ({
     id: model.id,
     name: model.name,
     provider: 'opencode' as AIProviderType,
+    ...(model.effortLevels && { effortLevels: model.effortLevels }),
+    ...(model.capabilities && { capabilities: model.capabilities }),
   }));
 }
 
@@ -461,8 +487,15 @@ function normalizeCachedModel(value: unknown): AIModel | null {
   if (isNonNegativeFiniteNumber(merged.contextWindow)) model.contextWindow = merged.contextWindow;
   if (isModelStatus(merged.status)) model.status = merged.status;
   if (typeof merged.unavailable === 'boolean') model.unavailable = merged.unavailable;
+  const effortLevels = supportedLevels(model.id, merged.effortLevels);
+  if (Array.isArray(merged.effortLevels) || effortLevels.length) model.effortLevels = effortLevels;
   if (isRecord(merged.capabilities)) {
     model.capabilities = normalizeCapabilities(merged.capabilities);
+  }
+  // Older caches lost the nested input/output flags and stored all false.
+  if (!model.capabilities?.input.text && !model.capabilities?.output.text) {
+    const preset = OPENCODE_PRESET_MODELS.find(item => item.id === model.id);
+    if (preset?.capabilities) model.capabilities = preset.capabilities;
   }
   if (isRecord(merged.cost)) {
     model.cost = normalizeCost(merged.cost);
