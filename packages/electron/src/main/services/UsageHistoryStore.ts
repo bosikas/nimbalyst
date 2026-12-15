@@ -46,7 +46,7 @@ class UsageHistoryStore {
   private pending = Promise.resolve();
 
   /** Records the samples and returns this provider's history (meters starting with `${provider}:`). */
-  record(provider: 'claude' | 'codex', samples: UsageWeekSample[], now = Date.now()): Promise<UsageWeekRecord[]> {
+  record(provider: 'claude' | 'codex' | 'opencode', samples: UsageWeekSample[], now = Date.now()): Promise<UsageWeekRecord[]> {
     // Both providers share a file. Serialize read-modify-write without blocking the main process.
     const result = this.pending.then(async () => {
       const file = path.join(app.getPath('userData'), 'usage-history.json');

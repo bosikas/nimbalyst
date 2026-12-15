@@ -622,6 +622,36 @@ export interface OpenCodePresetModel {
 
 export const OPENCODE_PRESET_MODELS: OpenCodePresetModel[] = [
   {
+    id: 'opencode:opencode-go/glm-5.4',
+    name: 'GLM-5.4 (OpenCode Go)',
+    providerID: 'opencode-go',
+    modelID: 'glm-5.4',
+  },
+  {
+    id: 'opencode:opencode-go/kimi-k3.1-pro',
+    name: 'Kimi K3.1 Pro (OpenCode Go)',
+    providerID: 'opencode-go',
+    modelID: 'kimi-k3.1-pro',
+  },
+  {
+    id: 'opencode:opencode-go/minimax-m4',
+    name: 'MiniMax M4 (OpenCode Go)',
+    providerID: 'opencode-go',
+    modelID: 'minimax-m4',
+  },
+  {
+    id: 'opencode:opencode-go/deepseek-v4-pro',
+    name: 'DeepSeek V4 Pro (OpenCode Go)',
+    providerID: 'opencode-go',
+    modelID: 'deepseek-v4-pro',
+  },
+  {
+    id: 'opencode:opencode-go/qwen4-max',
+    name: 'Qwen4 Max (OpenCode Go)',
+    providerID: 'opencode-go',
+    modelID: 'qwen4-max',
+  },
+  {
     id: 'opencode:anthropic/claude-sonnet-4-5',
     name: 'Claude Sonnet 4.5',
     providerID: 'anthropic',

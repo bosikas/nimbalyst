@@ -248,7 +248,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
     const session = await this.protocol.resumeSession(openCodeSessionId, {
       workspacePath: options.workspacePath,
       model: this.config?.model || 'default',
-      env: OpenCodeProvider.buildOpenCodeEnvironment(),
+      env: OpenCodeProvider.buildOpenCodeEnvironment(this.config?.apiKey),
       raw: { skipDefaultInstructions: await this.sessionDirectives.skipsDefaults(sessionId) },
     });
     this.liveProtocolSessions.set(sessionId, session);
@@ -272,11 +272,12 @@ export class OpenCodeProvider extends BaseAgentProvider {
   /**
    * Build environment variables for the OpenCode server subprocess.
    */
-  private static buildOpenCodeEnvironment(): Record<string, string> | undefined {
+  private static buildOpenCodeEnvironment(apiKey?: string): Record<string, string> | undefined {
     const shellEnv = OpenCodeProvider.shellEnvironmentLoader?.();
     const enhancedPath = OpenCodeProvider.enhancedPathLoader?.();
+    const trimmedKey = apiKey && apiKey !== 'not-required' ? apiKey.trim() : '';
 
-    if (!shellEnv && !enhancedPath) {
+    if (!shellEnv && !enhancedPath && !trimmedKey) {
       return undefined;
     }
 
@@ -288,6 +289,10 @@ export class OpenCodeProvider extends BaseAgentProvider {
 
     if (enhancedPath) {
       env.PATH = enhancedPath;
+    }
+
+    if (trimmedKey) {
+      env.OPENCODE_API_KEY = trimmedKey;
     }
 
     return env;
@@ -376,7 +381,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
       const allMcpServers = await this.mcpConfigService.getMcpServersConfig({ sessionId, workspacePath: mcpConfigWorkspacePath, allowlist: mcpAllowlist });
       const mcpServers = filterMcpServersByAllowlist(allMcpServers, mcpAllowlist);
       const openCodeToolRules = openCodeSessionToolRules(Object.keys(allMcpServers), mcpAllowlist, readOnly === true);
-      const env = OpenCodeProvider.buildOpenCodeEnvironment();
+      const env = OpenCodeProvider.buildOpenCodeEnvironment(this.config?.apiKey);
 
       const sessionOptions = {
         workspacePath,

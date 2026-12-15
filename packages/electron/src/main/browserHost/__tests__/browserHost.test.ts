@@ -50,13 +50,23 @@ function setup(fileLinkPaths?: string[]) {
       start: vi.fn(async () => ({ id: 'login-1', url: 'https://accounts.google.com/o/oauth2/auth' })),
       finish: vi.fn(async () => undefined),
     },
+    openCodeLogin: {
+      startOAuth: vi.fn(async () => ({
+        id: 'oc-login-1',
+        verificationUrl: 'https://opencode.ai/console/auth/device?code=ABCD-1234',
+        userCode: 'ABCD-1234',
+        expiresIn: 600,
+      })),
+      pollOAuth: vi.fn(async (id: string) => ({ id, status: 'completed' as const })),
+      loginApiKey: vi.fn(async () => ({ success: true, message: 'Connected to OpenCode Go.' })),
+    },
     interruptSession: vi.fn(async () => ({ success: true })),
     sendQueuedPromptNow: vi.fn(async () => ({ success: true })),
     queuePrompt: vi.fn(async () => ({ id: 'queued-1', createdAt: 1234 })),
     saveDraft: vi.fn(async () => true),
     respondToPermission: vi.fn(async () => ({ success: true })),
     listExtensions: vi.fn(async () => [{ id: 'pdf-viewer', name: 'PDF Viewer', version: '1.0.0', enabled: true }]),
-    readRailStatus: vi.fn(async () => ({ claude: null, codex: null, gemini: null, vibe: null, badges: {} })),
+    readRailStatus: vi.fn(async () => ({ claude: null, codex: null, gemini: null, vibe: null, opencode: null, badges: {} })),
     readPanelAssets: vi.fn(async (id: string) => id === 'example.extension' ? { source: 'export const panels = {};', css: '' } : null),
     callPanelTool: vi.fn(async () => ({ ready: true })),
     invokePanel: vi.fn(async () => ({ success: true })),
@@ -120,7 +130,7 @@ describe('browser host', () => {
     expect((await request('/api/rail-status?refresh=unknown')).status).toBe(400);
     expect(services.readRailStatus).not.toHaveBeenCalled();
     expect(await (await request('/api/rail-status?refresh=vibe')).json()).toEqual({
-      claude: null, codex: null, gemini: null, vibe: null, badges: {},
+      claude: null, codex: null, gemini: null, vibe: null, opencode: null, badges: {},
     });
     expect(services.readRailStatus).toHaveBeenCalledWith('vibe');
   });
@@ -429,4 +439,29 @@ describe('browser host', () => {
       headers: { authorization: `Bearer ${token}`, origin: 'https://untrusted.test' },
     }))).status).toBe(403);
   });
+});
+
+
+it('routes OpenCode rail-status refresh and browser OpenCode login endpoints', async () => {
+  const { request, post, services } = setup();
+
+  expect((await request('/api/opencode-login', 'POST', false)).status).toBe(401);
+  expect((await request('/api/opencode-login')).status).toBe(405);
+
+  const railRes = await request('/api/rail-status?refresh=opencode');
+  expect(railRes.status).toBe(200);
+  expect(services.readRailStatus).toHaveBeenCalledWith('opencode');
+
+  const startRes = await post('/api/opencode-login', {});
+  expect(startRes.status).toBe(200);
+  expect(await startRes.json()).toMatchObject({ id: 'oc-login-1', userCode: 'ABCD-1234' });
+
+  const pollRes = await request('/api/opencode-login/status?id=oc-login-1');
+  expect(pollRes.status).toBe(200);
+  expect(await pollRes.json()).toMatchObject({ id: 'oc-login-1', status: 'completed' });
+
+  expect((await post('/api/opencode-login/apikey', { apiKey: 'bad\nkey' })).status).toBe(400);
+  const keyRes = await post('/api/opencode-login/apikey', { apiKey: 'oc-live-key' });
+  expect(keyRes.status).toBe(200);
+  expect(services.openCodeLogin.loginApiKey).toHaveBeenCalledWith('oc-live-key');
 });

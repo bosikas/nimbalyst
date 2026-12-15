@@ -1,3 +1,5 @@
+import { openCodeAuthService } from '../../OpenCodeAuthService';
+import { openCodeUsageService } from '../../OpenCodeUsageService';
 import { SAVED_CREDENTIAL } from '../../../../shared/providerCredentials';
 import { AntigravityACPProvider } from '@nimbalyst/runtime/ai/server/providers/AntigravityACPProvider';
 import { getProviderCredentials } from '../../credentials/providerCredentials';
@@ -369,23 +371,40 @@ export function registerSettingsHandlers(ctx: AIServiceContext): void {
       // used by every other CLI check; route through it here too.
       // See nimbalyst#184.
       if (provider === 'opencode') {
-        try {
-          const { execSync } = await import('child_process');
-          const { getEnhancedPath } = await import('../../shellEnvironment');
-          const enhancedPath = getEnhancedPath();
-          const version = execSync('opencode --version', {
-            encoding: 'utf8',
-            timeout: 5000,
-            env: { ...process.env, PATH: enhancedPath } as Record<string, string>,
-            stdio: ['pipe', 'pipe', 'pipe'],
-          }).trim();
-          return { success: true, provider, version };
-        } catch {
+        const status = await openCodeAuthService.getStatus();
+        if (!status.installed) {
           return {
             success: false,
-            error: 'OpenCode CLI not found. Install it with: npm i -g opencode-ai',
+            error: 'OpenCode CLI not found. Install OpenCode CLI first.',
           };
         }
+        if (!status.isLoggedIn) {
+          return {
+            success: true,
+            provider,
+            version: status.version ?? undefined,
+            message: 'OpenCode CLI installed. Sign in with your OpenCode account or API key to use OpenCode Go.',
+          };
+        }
+        const usage = await openCodeUsageService.refresh();
+        if (usage?.authRequired) {
+          return {
+            success: false,
+            provider,
+            version: status.version ?? undefined,
+            error: usage.error ?? 'OpenCode sign-in expired. Sign in again.',
+          };
+        }
+        return {
+          success: true,
+          provider,
+          version: status.version ?? undefined,
+          message: usage?.limitsAvailable
+            ? 'Connected to OpenCode Go.'
+            : usage?.notSubscribed
+              ? 'OpenCode CLI connected (no active Go subscription).'
+              : status.message,
+        };
       }
 
       // For Claude providers, test the API connection

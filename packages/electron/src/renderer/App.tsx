@@ -132,6 +132,7 @@ import { initProjectMoveListeners } from './store/listeners/projectMoveListeners
 import { initCodexUsageListeners } from './store/listeners/codexUsageListeners';
 import { initVibeUsageListeners } from './store/listeners/vibeUsageListeners';
 import { initGeminiUsageListeners } from './store/listeners/geminiUsageListeners';
+import { initOpenCodeUsageListeners } from './store/listeners/openCodeUsageListeners';
 import { initFileOpenListeners } from './store/listeners/fileOpenListeners';
 import { initFileChangeListeners } from './store/listeners/fileChangeListeners';
 import { initMcpListeners } from './store/listeners/mcpListeners';
@@ -448,6 +449,7 @@ export default function App() {
     const cleanupCodex = initCodexUsageListeners();
     const cleanupVibe = initVibeUsageListeners();
     const cleanupGemini = initGeminiUsageListeners();
+    const cleanupOpenCode = initOpenCodeUsageListeners();
     const cleanupFileOpen = initFileOpenListeners();
     const cleanupFileChange = initFileChangeListeners();
     const cleanupMcp = initMcpListeners();
@@ -508,6 +510,7 @@ export default function App() {
       cleanupCodex?.();
       cleanupVibe();
       cleanupGemini?.();
+      cleanupOpenCode?.();
       cleanupFileOpen();
       cleanupFileChange?.();
       cleanupMcp?.();

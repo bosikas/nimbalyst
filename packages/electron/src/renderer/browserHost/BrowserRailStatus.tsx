@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'jotai';
-import type { BrowserAntigravityChallenge, BrowserHostRailStatus, BrowserUsageProvider } from '../../shared/browserHost';
+import type { BrowserAntigravityChallenge, BrowserHostRailStatus, BrowserOpenCodeChallenge, BrowserOpenCodeLoginStatus, BrowserUsageProvider } from '../../shared/browserHost';
 import { ClaudeUsageIndicator } from '../components/ClaudeUsageIndicator';
 import { CodexUsageIndicator } from '../components/CodexUsageIndicator';
 import { GeminiUsageIndicator } from '../components/GeminiUsageIndicator';
 import { VibeUsageIndicator } from '../components/VibeUsageIndicator';
+import { OpenCodeUsageIndicator } from '../components/OpenCodeUsageIndicator';
 import { claudeUsageAtom } from '../store/atoms/claudeUsageAtoms';
 import { codexUsageAtom } from '../store/atoms/codexUsageAtoms';
 import { geminiUsageAtom } from '../store/atoms/geminiUsageAtoms';
 import { vibeUsageAtom } from '../store/listeners/vibeUsageListeners';
+import { openCodeUsageAtom } from '../store/atoms/openCodeUsageAtoms';
 import { useBrowserRefresh } from './useBrowserRefresh';
 import { BrowserAntigravitySignIn } from './BrowserAntigravitySignIn';
+import { BrowserOpenCodeSignIn } from './BrowserOpenCodeSignIn';
 import { prunePanelGutterBadges, setPanelGutterBadge } from '../extensions/panels/panelGutterBadges';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
@@ -42,6 +45,7 @@ export function useBrowserRailStatus(request: Request) {
     store.set(codexUsageAtom, snapshot.codex);
     store.set(geminiUsageAtom, snapshot.gemini);
     store.set(vibeUsageAtom, snapshot.vibe);
+    store.set(openCodeUsageAtom, snapshot.opencode ?? null);
     const badges = snapshot.badges;
     for (const panelId of Object.keys(previousBadges.current)) {
       if (!Object.hasOwn(badges, panelId)) setPanelGutterBadge(panelId, null);
@@ -67,6 +71,7 @@ export function BrowserUsageIndicators({ request, refresh }: {
   refresh: (provider: BrowserUsageProvider) => Promise<void>;
 }) {
   const [signedIn, setSignedIn] = useState(false);
+  const [openCodeSignedIn, setOpenCodeSignedIn] = useState(false);
   const postLogin = (path: string, body: object) => request(path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -83,5 +88,25 @@ export function BrowserUsageIndicators({ request, refresh }: {
         }} />
     } />
     <VibeUsageIndicator onRefresh={() => refresh('vibe')} />
+    <OpenCodeUsageIndicator onRefresh={() => refresh('opencode')} accountAction={
+      <BrowserOpenCodeSignIn
+        signedIn={openCodeSignedIn}
+        startOAuth={async () => (await postLogin('/opencode-login', {})).json() as Promise<BrowserOpenCodeChallenge>}
+        pollOAuth={async (id) => {
+          const response = await request(`/opencode-login/status?id=${encodeURIComponent(id)}`);
+          const status = await response.json() as BrowserOpenCodeLoginStatus;
+          if (status.status === 'completed') {
+            setOpenCodeSignedIn(true);
+            await refresh('opencode');
+          }
+          return status;
+        }}
+        loginApiKey={async (apiKey) => {
+          await postLogin('/opencode-login/apikey', { apiKey });
+          setOpenCodeSignedIn(true);
+          await refresh('opencode');
+        }}
+      />
+    } />
   </div>;
 }

@@ -25,7 +25,7 @@ it('signs in from the Gemini bubble and refreshes the account usage', async () =
     });
     if (path === '/antigravity-login/complete') return Response.json({ success: true });
     return Response.json({
-      claude: null, codex: null, vibe: null, badges: {},
+      claude: null, codex: null, vibe: null, opencode: null, badges: {},
       gemini: path.includes('?refresh=gemini') ? quota : {
         ...quota, error: 'Please sign in to view account usage.',
       },
@@ -50,7 +50,7 @@ it('opens an extension directly from the rail and returns to Sessions from a pan
   const openSession = vi.fn();
   const openFile = vi.fn();
   const request = vi.fn(async (path: string) => path.startsWith('/rail-status') ? Response.json({
-    claude: null, codex: null, gemini: null,
+    claude: null, codex: null, gemini: null, opencode: null,
     vibe: { utilization: 23, resetsAt: null },
     badges: { 'runtime.runtime': { count: 7, tone: 'warning' } },
   }) : Response.json([
@@ -92,4 +92,48 @@ it('opens an extension directly from the rail and returns to Sessions from a pan
   expect(openSession).toHaveBeenCalledWith('linked-session');
   expect(rail.getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByRole('heading', { name: 'Session transcript' }).textContent).toBe('Session transcript');
+});
+
+
+it('lets the user sign in to OpenCode Go from the browser OpenCode usage bubble', async () => {
+  const goQuota = {
+    rolling: { utilization: 34, resetsAt: '2026-12-15T12:00:00.000Z', status: 'ok' },
+    weekly: { utilization: 21, resetsAt: '2026-12-21T00:00:00.000Z', status: 'ok' },
+    monthly: { utilization: 15, resetsAt: '2027-01-01T00:00:00.000Z', status: 'ok' },
+    limitsAvailable: true,
+    available: true,
+    lastUpdated: Date.now(),
+  };
+  let signedIn = false;
+  const request = vi.fn(async (path: string) => {
+    if (path === '/extensions') return Response.json([]);
+    if (path === '/opencode-login/apikey') {
+      signedIn = true;
+      return Response.json({ success: true });
+    }
+    return Response.json({
+      claude: null, codex: null, gemini: null, vibe: null, badges: {},
+      opencode: signedIn ? goQuota : {
+        ...goQuota,
+        limitsAvailable: false,
+        authRequired: true,
+        error: 'Sign in to OpenCode to view Go usage.',
+      },
+    });
+  });
+
+  render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+    openSession={vi.fn()} onOpenFile={vi.fn()}><p>Sessions view</p></BrowserWorkspaceViews>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'OpenCode Go Usage' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use API key' }));
+  fireEvent.change(screen.getByLabelText('OpenCode Go API key'), { target: { value: 'oc-key-123' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+  await screen.findByText('5-hour limit');
+  expect(screen.getByTestId('opencode-usage-indicator').textContent).toContain('34%');
+  expect(request).toHaveBeenCalledWith('/opencode-login/apikey', expect.objectContaining({
+    method: 'POST',
+    body: JSON.stringify({ apiKey: 'oc-key-123' }),
+  }));
+  expect(request).toHaveBeenCalledWith('/rail-status?refresh=opencode', expect.anything());
 });

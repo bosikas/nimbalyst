@@ -84,6 +84,8 @@ import { registerInteractivePromptHandlers } from './ipc/registerInteractiveProm
 import { registerTurnControlHandlers } from './ipc/registerTurnControlHandlers';
 import type { BrowserHostServices } from '../../browserHost/browserHost';
 import { antigravityLogin } from '../AntigravityLogin';
+import { openCodeAuthService } from '../OpenCodeAuthService';
+import { openCodeUsageService } from '../OpenCodeUsageService';
 import { ANTIGRAVITY_AUTH_MESSAGE } from '@nimbalyst/runtime/ai/server/protocols/AntigravityACPProtocol';
 import { ensureAntigravityAvailability, getCachedHeadlessAgentAvailability } from './headlessAgentAvailability';
 import { invokeBrowserSessionHistory } from '../../browserHost/browserSessionHistory';
@@ -587,6 +589,23 @@ export class AIService {
           if (sessionId) await remoteSessions.assertLocalExecution(sessionId);
           await antigravityLogin.finish(sessionId ?? workspacePath, challengeId, code);
           void ensureAntigravityAvailability(undefined, true);
+        },
+      },
+      openCodeLogin: {
+        startOAuth: () => openCodeAuthService.startDeviceLogin(),
+        pollOAuth: async (id) => {
+          const status = openCodeAuthService.getDeviceLoginStatus(id);
+          if (status.status === 'completed') {
+            await openCodeUsageService.refresh().catch(() => undefined);
+          }
+          return status;
+        },
+        loginApiKey: async (apiKey) => {
+          const result = await openCodeAuthService.loginWithApiKey(apiKey);
+          if (result.success) {
+            await openCodeUsageService.refresh().catch(() => undefined);
+          }
+          return { success: result.success, message: result.message, error: result.error };
         },
       },
       interruptSession: (id) => this.interruptCurrentTurn(id),

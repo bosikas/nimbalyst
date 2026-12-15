@@ -4,15 +4,17 @@ import type { PanelGutterBadgeTone, ThemeContribution } from '@nimbalyst/extensi
 import type { ClaudeUsageData } from './claudeUsage';
 import type { CodexUsageData } from '../main/services/CodexUsageService';
 import type { GeminiUsageData } from '../main/services/GeminiUsageService';
+import type { OpenCodeDeviceLoginChallenge, OpenCodeDeviceLoginStatus, OpenCodeUsageData } from './openCodeUsage';
 import type { MistralVibeProvider } from '@nimbalyst/runtime/ai/server';
 
 export type VibeUsageData = Awaited<ReturnType<typeof MistralVibeProvider.readAccountUsage>>;
-export type BrowserUsageProvider = 'claude' | 'codex' | 'gemini' | 'vibe';
+export type BrowserUsageProvider = 'claude' | 'codex' | 'gemini' | 'vibe' | 'opencode';
 export interface BrowserHostRailStatus {
   claude: ClaudeUsageData | null;
   codex: CodexUsageData | null;
   gemini: GeminiUsageData | null;
   vibe: VibeUsageData;
+  opencode: OpenCodeUsageData | null;
   badges: Record<string, { count: number; tone: PanelGutterBadgeTone }>;
 }
 
@@ -32,6 +34,9 @@ export interface BrowserAntigravityChallenge {
   id: string;
   url: string;
 }
+
+export type BrowserOpenCodeChallenge = OpenCodeDeviceLoginChallenge;
+export type BrowserOpenCodeLoginStatus = OpenCodeDeviceLoginStatus;
 
 export type BrowserHostSession = Pick<SessionData,
   'id' | 'provider' | 'title' | 'messages' | 'createdAt' | 'updatedAt' | 'model' | 'mode' |

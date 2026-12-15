@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AIModel,
   OpenCodeModelCatalogSnapshot,
@@ -13,6 +13,8 @@ interface OpenCodeModelsSectionProps {
   onSelectModel: (modelId: string) => void;
   onVisibilityToggle: (modelId: string, visible: boolean) => void;
   onSetVisibilityForModels: (modelIds: string[], visible: boolean) => void;
+  /** Increment after auth changes to trigger a live model catalog refresh. */
+  refreshTrigger?: number;
 }
 
 interface CatalogStatusCopy {
@@ -125,8 +127,16 @@ export function OpenCodeModelsSection({
   onSelectModel,
   onVisibilityToggle,
   onSetVisibilityForModels,
+  refreshTrigger = 0,
 }: OpenCodeModelsSectionProps) {
   const { snapshot, loading, refreshing, error, refresh } = useOpenCodeModelCatalog(workspacePath);
+  const lastTriggerRef = useRef(refreshTrigger);
+  useEffect(() => {
+    if (refreshTrigger > lastTriggerRef.current) {
+      lastTriggerRef.current = refreshTrigger;
+      void refresh();
+    }
+  }, [refreshTrigger, refresh]);
   const [filter, setFilter] = useState('');
 
   const models = useMemo(() => sortModels(snapshot?.models ?? []), [snapshot]);

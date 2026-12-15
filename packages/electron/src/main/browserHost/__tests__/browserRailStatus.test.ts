@@ -7,6 +7,7 @@ vi.mock('../../services/ClaudeUsageService', () => ({ claudeUsageService: { getC
 vi.mock('../../services/CodexUsageService', () => ({ codexUsageService: { getCachedUsage: () => null, refresh: async () => null } }));
 vi.mock('../../services/GeminiUsageService', () => ({ geminiUsageService: { getCachedUsage: () => null, refresh: async () => null } }));
 vi.mock('../../services/VibeUsageService', () => ({ readVibeUsage: async () => null }));
+vi.mock('../../services/OpenCodeUsageService', () => ({ openCodeUsageService: { getCachedUsage: () => null, refresh: async () => null } }));
 
 it('returns only badges from the browser workspace and preserves unread dots', async () => {
   vi.mocked(listBackendPanelGutterBadges).mockReturnValue([

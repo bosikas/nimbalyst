@@ -12,6 +12,8 @@ import {
   type BrowserHostSessionHistory, type BrowserHostSessionSummary,
   type BrowserHostPromptReceipt, type BrowserHostRailStatus, type BrowserUsageProvider,
   type BrowserWorkspaceEvents, type BrowserAntigravityChallenge,
+  BrowserOpenCodeChallenge,
+  BrowserOpenCodeLoginStatus,
 } from '../../shared/browserHost';
 import { trackBrowserWorkspaceEvents } from './browserWorkspaceEvents';
 
@@ -37,6 +39,11 @@ export interface BrowserHostServices {
   antigravityLogin?: {
     start: (sessionId?: string) => Promise<BrowserAntigravityChallenge>;
     finish: (sessionId: string | undefined, challengeId: string, code: string) => Promise<void>;
+  };
+  openCodeLogin?: {
+    startOAuth: () => Promise<BrowserOpenCodeChallenge>;
+    pollOAuth: (id: string) => Promise<BrowserOpenCodeLoginStatus>;
+    loginApiKey: (apiKey: string) => Promise<{ success: boolean; message?: string; error?: string }>;
   };
   interruptSession: (id: string) => Promise<{ success: boolean }>;
   sendQueuedPromptNow: (id: string, promptId: string) => Promise<{ success: boolean; error?: string }>;
@@ -261,7 +268,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     }
     if (request.method === 'GET' && pathname === '/api/rail-status' && services.readRailStatus) {
       const refresh = url.searchParams.get('refresh');
-      if (refresh !== null && refresh !== 'claude' && refresh !== 'codex' && refresh !== 'gemini' && refresh !== 'vibe') {
+      if (refresh !== null && refresh !== 'claude' && refresh !== 'codex' && refresh !== 'gemini' && refresh !== 'vibe' && refresh !== 'opencode') {
         return failure('Unknown usage provider', 400);
       }
       return json(await services.readRailStatus(refresh ?? undefined));
@@ -309,6 +316,37 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
         return json({ text }, automation ? 201 : 200);
       } catch {
         return failure('Open this workspace on the host and enable the Automations extension', 503);
+      }
+    }
+
+    const openCodeLoginMatch = /^\/api\/opencode-login(?:\/(status|apikey))?$/.exec(pathname);
+    if (openCodeLoginMatch) {
+      const [, action] = openCodeLoginMatch;
+      const login = services.openCodeLogin;
+      if (!login) return failure('OpenCode sign-in is unavailable here', 404);
+      if (action === 'status') {
+        if (request.method !== 'GET') return failure('Method denied', 405);
+        const id = url.searchParams.get('id');
+        if (!id || id.length > 128) return failure('Missing OpenCode sign-in id', 400);
+        try {
+          return json(await login.pollOAuth(id));
+        } catch (error) {
+          return failure(error instanceof Error ? error.message : 'OpenCode sign-in check failed', 409);
+        }
+      }
+      if (request.method !== 'POST') return failure('Method denied', 405);
+      try {
+        if (action === 'apikey') {
+          const { apiKey } = await readBody(request, 8_192) ?? {};
+          if (typeof apiKey !== 'string' || !apiKey.trim() || apiKey.length > 4_096 || /[\r\n\0]/.test(apiKey)) {
+            return failure('Enter a valid OpenCode Go API key', 400);
+          }
+          const result = await login.loginApiKey(apiKey.trim());
+          return result.success ? json(result) : failure(result.error ?? 'OpenCode API key rejected', 409);
+        }
+        return json(await login.startOAuth());
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : 'OpenCode sign-in failed', 409);
       }
     }
 

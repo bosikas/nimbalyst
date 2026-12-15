@@ -828,5 +828,30 @@ describe('OpenCodeProvider', () => {
       sessionId: 'session-err',
       providerSessionId: 'oc-session-1',
     });
+  it('forwards explicit Nimbalyst apiKey as OPENCODE_API_KEY and ignores placeholder not-required', async () => {
+    const protocol = createMockProtocol([
+      { type: 'text', content: 'ok' },
+      { type: 'complete', content: 'ok' },
+    ]);
+
+    const providerWithKey = new OpenCodeProvider({ protocol });
+    await providerWithKey.initialize({ model: 'opencode:opencode-go/glm-5.4', apiKey: 'oc-go-secret' });
+    for await (const _chunk of providerWithKey.sendMessage('hello', undefined, 'session-key', [], process.cwd())) {
+      // drain
+    }
+    expect(protocol.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: expect.objectContaining({ OPENCODE_API_KEY: 'oc-go-secret' }),
+      }),
+    );
+
+    protocol.createSession.mockClear();
+    const providerWithoutKey = new OpenCodeProvider({ protocol });
+    await providerWithoutKey.initialize({ model: 'opencode:opencode-go/glm-5.4', apiKey: 'not-required' });
+    for await (const _chunk of providerWithoutKey.sendMessage('hello', undefined, 'session-nokey', [], process.cwd())) {
+      // drain
+    }
+    const callArg = protocol.createSession.mock.calls[0]?.[0];
+    expect(callArg?.env?.OPENCODE_API_KEY).toBeUndefined();
   });
 });
