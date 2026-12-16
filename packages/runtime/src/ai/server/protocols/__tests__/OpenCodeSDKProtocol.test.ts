@@ -162,6 +162,36 @@ describe('OpenCodeSDKProtocol', () => {
     expect(reads).toBeLessThan(12);
   });
 
+  it('bounds worker transcript catch-up after a final reply even when saving each event is slow', async () => {
+    const sdk = createMockSdkModule(Array.from({ length: 30 }, () => ({
+      type: 'session.status', properties: { sessionID: 'oc-session-1', status: { type: 'busy' } },
+    })));
+    sdk.promptFn.mockResolvedValue({ data: {
+      info: { role: 'assistant', id: 'final', tokens: { input: 100, output: 20 } },
+      parts: [{ id: 'answer', type: 'text', text: 'Ready' }] } });
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({
+      workspacePath: '/tmp/test', raw: { skipDefaultInstructions: true },
+      mcpServers: { 'nimbalyst-awm': { type: 'sse', url: 'http://localhost/awm' } },
+    });
+    let elapsed = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+    const events = [];
+    try {
+      for await (const event of protocol.sendMessage(session, { content: 'test' })) {
+        if (event.type === 'raw_event') elapsed += 1_000;
+        events.push(event);
+      }
+    } finally {
+      clock.mockRestore();
+      protocol.cleanupSession(session);
+    }
+    expect(elapsed).toBeLessThan(10_000);
+    expect(events.filter(e => e.type === 'complete')).toEqual([expect.objectContaining({
+      content: 'Ready', usage: expect.objectContaining({ input_tokens: 100, output_tokens: 20 }),
+    })]);
+  });
+
   it('cancels command discovery and lets the next turn refresh its catalog', async () => {
     const sdk = createMockSdkModule([], [{ name: 'review', template: 'Review' }]);
     const controller = new AbortController();

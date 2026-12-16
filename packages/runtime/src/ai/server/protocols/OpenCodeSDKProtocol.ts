@@ -162,9 +162,14 @@ async function missingWorkerDirectory(patterns: string[]): Promise<boolean> {
 
 const WORKER_PATH_GUIDANCE = 'Use paths relative to the current worktree. Do not construct absolute checkout paths.';
 
+// Only after a worker has returned its final HTTP response. A slow transcript
+// writer can otherwise spend minutes persisting buffered deltas after the
+// agent has stopped. Interactive sessions still drain pending tool UI events.
+const WORKER_CATCH_UP_MS = 5_000;
+
 // An SDK iterator may still be awaiting its next heartbeat or reconnect
 // after cancellation. Do not let its pending read hold up the prompt queue.
-async function* readTurnEvents(stream: AsyncIterable<OpenCodeSSEEvent>, signal: AbortSignal, prompt: Promise<unknown>) {
+async function* readTurnEvents(stream: AsyncIterable<OpenCodeSSEEvent>, signal: AbortSignal, prompt: Promise<unknown>, awmWorker: boolean) {
   const iterator = stream[Symbol.asyncIterator]();
   let repliedAt: number | undefined;
   let remainingMs = 250;
@@ -183,7 +188,11 @@ async function* readTurnEvents(stream: AsyncIterable<OpenCodeSSEEvent>, signal: 
     while (!signal.aborted && remainingMs > 0) {
       const started = performance.now();
       const stopped = new Promise<undefined>(resolve => { wake = () => resolve(undefined); });
-      if (repliedAt !== undefined) timer = setTimeout(stop, remainingMs);
+      if (repliedAt !== undefined) {
+        const deadline = awmWorker ? repliedAt + WORKER_CATCH_UP_MS - started : Infinity;
+        if (deadline <= 0) break;
+        timer = setTimeout(stop, Math.min(remainingMs, deadline));
+      }
       const next = await Promise.race([iterator.next(), stopped]);
       clearTimeout(timer);
       wake = undefined;
@@ -1070,6 +1079,26 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     let fullText = '';
     const usageByMessageId = new Map<string, OpenCodeUsageSnapshot>();
     let latestUsage: OpenCodeUsageSnapshot | undefined;
+    const recordUsage = (protocolEvent: ProtocolEvent) => {
+      if (!protocolEvent.usage) return;
+      const snapshot: OpenCodeUsageSnapshot = {
+        usage: protocolEvent.usage,
+        contextFillTokens: protocolEvent.contextFillTokens ?? protocolEvent.usage.input_tokens,
+        ...(typeof protocolEvent.metadata?.openCodeMessageId === 'string'
+          ? { messageId: protocolEvent.metadata.openCodeMessageId }
+          : {}),
+        ...(typeof protocolEvent.metadata?.openCodeModelId === 'string'
+          ? { modelId: protocolEvent.metadata.openCodeModelId }
+          : {}),
+      };
+      latestUsage = snapshot;
+      if (snapshot.messageId) {
+        // message.updated can repeat for the same assistant message as
+        // OpenCode fills in its final token counts. Latest wins so a
+        // streaming update is never counted twice.
+        usageByMessageId.set(snapshot.messageId, snapshot);
+      }
+    };
     const handledPermissionIds = new Set<string>();
     const silentPermissionIds = new Set<string>();
     const handledQuestionIds = new Set<string>();
@@ -1150,7 +1179,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       });
 
       // Process SSE events
-      events: for await (const rawEvent of readTurnEvents(subscription.stream, streamSignal, promptPromise)) {
+      events: for await (const rawEvent of readTurnEvents(subscription.stream, streamSignal, promptPromise, awmWorker)) {
         // The SDK may wrap events in a GlobalEvent: { directory, payload }
         const event: OpenCodeSSEEvent = (rawEvent as any).payload ?? rawEvent;
 
@@ -1251,25 +1280,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
           if (protocolEvent.type === 'text' && protocolEvent.content) {
             fullText += protocolEvent.content;
           }
-          if (protocolEvent.type === 'usage' && protocolEvent.usage) {
-            const snapshot: OpenCodeUsageSnapshot = {
-              usage: protocolEvent.usage,
-              contextFillTokens: protocolEvent.contextFillTokens ?? protocolEvent.usage.input_tokens,
-              ...(typeof protocolEvent.metadata?.openCodeMessageId === 'string'
-                ? { messageId: protocolEvent.metadata.openCodeMessageId }
-                : {}),
-              ...(typeof protocolEvent.metadata?.openCodeModelId === 'string'
-                ? { modelId: protocolEvent.metadata.openCodeModelId }
-                : {}),
-            };
-            latestUsage = snapshot;
-            if (snapshot.messageId) {
-              // message.updated can repeat for the same assistant message as
-              // OpenCode fills in its final token counts. Latest wins so a
-              // streaming update is never counted twice.
-              usageByMessageId.set(snapshot.messageId, snapshot);
-            }
-          }
+          if (protocolEvent.type === 'usage' && protocolEvent.usage) recordUsage(protocolEvent);
 
           if (protocolEvent.type === 'complete') break events;
 
@@ -1294,6 +1305,14 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         await retireWorker();
         yield* this.parseSSEEvent({ type: 'session.error', properties: { error: reply.info.error } }, sessionId);
         return;
+      }
+      // A slow transcript can leave the last usage update in the queue.
+      // The final message replaces its earlier partial counts by ID.
+      if (awmWorker && reply?.info?.id && reply.info.tokens) {
+        const update = { type: 'message.updated', properties: { info: reply.info } };
+        for (const event of this.parseSSEEvent(update, sessionId)) {
+          if (event.type === 'usage' && event.usage) recordUsage(event);
+        }
       }
       // Reconcile the final snapshot by part ID, so a dropped last delta
       // recovers its suffix without duplicating text already streamed.
