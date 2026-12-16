@@ -1,3 +1,17 @@
+// The SDK rejects prompts with the same structured errors sent over SSE.
+function openCodeErrorMessage(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object') {
+    const { data, message, name, type, error: nested } = error as Record<string, unknown>;
+    const detail = data && typeof data === 'object' ? (data as Record<string, unknown>).message : data;
+    for (const value of [detail, message, nested, name, type]) {
+      if (typeof value === 'string' && value.trim()) return value.replace(/^"|"$/g, '');
+    }
+  }
+  return 'OpenCode returned an error without a message.';
+}
+
 /**
  * OpenCode SDK Protocol Adapter
  *
@@ -1353,7 +1367,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
           : {}),
       };
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
+      const errorMessage = openCodeErrorMessage(error);
       // Node reports a truncated HTTP body as "aborted" (ECONNRESET).
       // Only a local cancellation should suppress the terminal error.
       const isAbort = turnSignal?.aborted || this.aborted.has(sessionId);
@@ -1641,32 +1655,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       // user actually sees what went wrong (context-too-small, auth, etc.)
       // instead of a generic "Unknown error".
       case 'session.error': {
-        const errorObj = props.error as Record<string, unknown> | string | undefined;
-        let errorMsg: string;
-        if (typeof errorObj === 'string') {
-          errorMsg = errorObj;
-        } else if (errorObj && typeof errorObj === 'object') {
-          const data = (errorObj as any).data;
-          const dataMessage = typeof data === 'object' && data !== null
-            ? (data.message as string | undefined)
-            : (typeof data === 'string' ? data : undefined);
-          errorMsg = dataMessage
-            || (errorObj as any).message
-            || (errorObj as any).name
-            || (errorObj as any).type
-            || 'Unknown error';
-          // Strip wrapping quotes that some providers (e.g. llama.cpp via LM Studio)
-          // include when forwarding raw model-server messages.
-          if (typeof errorMsg === 'string') {
-            errorMsg = errorMsg.replace(/^"|"$/g, '');
-          }
-        } else {
-          errorMsg = 'Unknown error';
-        }
-        events.push({
-          type: 'error',
-          error: errorMsg,
-        });
+        events.push({ type: 'error', error: openCodeErrorMessage(props.error) });
         break;
       }
 

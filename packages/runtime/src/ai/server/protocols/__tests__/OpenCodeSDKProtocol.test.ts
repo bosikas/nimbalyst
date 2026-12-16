@@ -130,6 +130,18 @@ describe('OpenCodeSDKProtocol', () => {
     OpenCodeProvider.resetCachedSdkSlashCommandsForTests();
   });
 
+  it('shows the OpenCode prompt error without dumping the SDK response', async () => {
+    const sdk = createMockSdkModule([]);
+    sdk.promptFn.mockRejectedValueOnce({
+      name: 'UnknownError', data: { message: 'Expected string aggregate field sessionID', body: 'private' },
+    });
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    const events = [];
+    for await (const event of protocol.sendMessage(session, { content: 'test' })) events.push(event);
+    expect(events).toContainEqual({ type: 'error', error: 'Expected string aggregate field sessionID' });
+  });
+
   it('reports a truncated response even when Node describes it as aborted', async () => {
     const sdk = createMockSdkModule([]);
     sdk.promptFn.mockRejectedValueOnce(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
