@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { homedir } from 'node:os';
+
+vi.mock('electron', () => ({ app: { getAppPath: () => '/app' } }));
 
 const RG_DIR = '/vendor/@anthropic-ai/claude-agent-sdk/vendor/ripgrep/arm64-darwin';
 
@@ -27,7 +30,12 @@ vi.mock('path', async (importOriginal) => {
   return { ...actual, dirname, default: { ...actual, dirname } };
 });
 
-import { __setDetectedPathsForTest, getEnhancedPath } from '../shellEnvironment';
+vi.mock('child_process', () => ({
+  exec: (command: string, _options: unknown, done: (error: null, result: { stdout: string }) => void) =>
+    done(null, { stdout: command.includes('env -0') ? 'PATH=/Users/me/.nvm/versions/node/v24.22.3/bin:/usr/bin\0' : '' }),
+}));
+
+import { __setDetectedPathsForTest, getEnhancedPath, initEnhancedPath } from '../shellEnvironment';
 
 const LAUNCHD_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 const MISE_RUBY = '/Users/me/.local/share/mise/installs/ruby/3.3.0/bin';
@@ -45,6 +53,18 @@ describe('getEnhancedPath ordering (#1934)', () => {
     Object.defineProperty(process, 'platform', { value: originalPlatform });
     process.env.PATH = originalPath;
     __setDetectedPathsForTest(null);
+  });
+
+  it('makes gh available to Dock-launched extension processes before shell detection finishes', async () => {
+    const ready = initEnhancedPath();
+    const early = process.env.PATH?.split(':');
+    await ready;
+
+    expect(early).toEqual(expect.arrayContaining([
+      ...LAUNCHD_PATH.split(':'), homedir() + '/.local/bin', homedir() + '/go/bin',
+      '/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin',
+    ]));
+    expect(process.env.PATH?.split(':')[0]).toBe('/Users/me/.nvm/versions/node/v24.22.3/bin');
   });
 
   it('puts the login shell PATH ahead of the launchd PATH, after custom dirs and ripgrep', () => {

@@ -365,10 +365,18 @@ export async function initEnhancedPath(): Promise<void> {
   console.log('[initEnhancedPath] Starting async path detection...');
   const startTime = Date.now();
 
+  // Extension backends inherit process.env when they start. A Dock launch
+  // needs usable tool paths even while the login shell is still loading.
+  if (process.platform === 'darwin') {
+    process.env.PATH = getSystemPath();
+  }
   pathDetectionPromise = detectPaths();
 
   try {
     cachedDetectedPaths = await pathDetectionPromise;
+    if (process.platform === 'darwin') {
+      process.env.PATH = getSystemPath();
+    }
     const duration = Date.now() - startTime;
     console.log(`[initEnhancedPath] Path detection completed in ${duration}ms`);
   } catch (e: any) {
@@ -415,7 +423,14 @@ export function getShellEnvironment(): Record<string, string> | null {
  * - MCPConfigService for spawning MCP servers
  */
 export function getEnhancedPath(): string {
-  const detected = cachedDetectedPaths || {};
+  if (process.platform === 'win32') {
+    const windowsPaths = [
+      ...getVendoredRipgrepDirs(),
+      ...getEnhancedWindowsPath().split(';').map(p => p.trim()).filter(Boolean),
+    ];
+    return [...new Set(windowsPaths)].join(';');
+  }
+
   // Add custom user-configured paths first (highest priority)
   const paths: string[] = [];
 
@@ -423,14 +438,24 @@ export function getEnhancedPath(): string {
   const customPathDirs = getAppSetting('customPathDirs');
   if (customPathDirs && typeof customPathDirs === 'string' && customPathDirs.trim()) {
     // Split by platform separator and add to paths
-    const separator = process.platform === 'win32' ? ';' : ':';
-    const customPaths = customPathDirs.split(separator).map(p => p.trim()).filter(Boolean);
+    const customPaths = customPathDirs.split(':').map(p => p.trim()).filter(Boolean);
     paths.push(...customPaths);
   }
 
   // Ensure vendored ripgrep is available even when rg is not system-installed.
   paths.push(...getVendoredRipgrepDirs());
 
+  const worktreeNodeBin = app.isPackaged
+    ? path.join(process.resourcesPath, 'worktree-node-bin')
+    : path.join(app.getAppPath(), 'build', 'worktree-node-bin');
+  if (fsSync.existsSync(path.join(worktreeNodeBin, 'npm'))) {
+    paths.unshift(worktreeNodeBin);
+  }
+  return getSystemPath(paths);
+}
+
+function getSystemPath(paths: string[] = []): string {
+  const detected = cachedDetectedPaths || {};
   // The login shell's PATH comes before the inherited one so tools resolve the
   // same way they do in Terminal. A Dock launch inherits launchd's
   // /usr/bin:/bin:/usr/sbin:/sbin, which would otherwise shadow version
@@ -456,6 +481,7 @@ export function getEnhancedPath(): string {
 
     // Add Homebrew paths for macOS
     if (process.platform === 'darwin') {
+      paths.push(path.join(os.homedir(), 'go', 'bin'));
       // Use cached homebrew prefix if available
       if (detected.homebrewPrefix) {
         paths.push(path.join(detected.homebrewPrefix, 'bin'));
@@ -526,20 +552,8 @@ export function getEnhancedPath(): string {
     // Yarn global paths (fallback if yarn command not available)
     paths.push(path.join(homeDir, '.yarn', 'bin'));
     paths.push(path.join(homeDir, '.config', 'yarn', 'global', 'node_modules', '.bin'));
-  } else if (process.platform === 'win32') {
-    const windowsPaths = [
-      ...getVendoredRipgrepDirs(),
-      ...getEnhancedWindowsPath().split(';').map(p => p.trim()).filter(Boolean),
-    ];
-    return [...new Set(windowsPaths)].join(';');
   }
 
-  const worktreeNodeBin = app.isPackaged
-    ? path.join(process.resourcesPath, 'worktree-node-bin')
-    : path.join(app.getAppPath(), 'build', 'worktree-node-bin');
-  if (fsSync.existsSync(path.join(worktreeNodeBin, 'npm'))) {
-    paths.unshift(worktreeNodeBin);
-  }
   return dedupePathEntries(paths, ':');
 }
 
