@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import type { AgentGuidancePreview, AgentSetupProvider } from '@nimbalyst/runtime/ai/builtInGuidance';
+import type { StartupPromptPreview, StartupPromptSection } from '@nimbalyst/runtime/ai/startupPromptSections';
 import { activeSessionIdAtom, sessionPromptAdditionsAtom } from '../../store/atoms/sessions';
 import { navigateSettingsInPlaceAtom } from '../../store/atoms/settingsNavigation';
 import type { SettingsCategory } from './SettingsSidebar';
@@ -39,49 +39,105 @@ function CapturedPromptAdditions({ sessionId }: { sessionId: string }) {
   </section>;
 }
 
+const PREVIEW_PROVIDERS = [
+  ['openai-codex', 'Codex'],
+  ['claude-code', 'Claude Agent'],
+  ['claude-code-cli', 'Claude CLI'],
+  ['mistral-vibe', 'Mistral Vibe'],
+  ['openai-codex-acp', 'Codex ACP'],
+  ['antigravity-acp', 'Antigravity CLI'],
+  ['opencode', 'OpenCode'],
+] as const;
+
+const SOURCE_LABELS: Record<StartupPromptSection['source'], string> = {
+  app: 'Nimbalyst',
+  'instruction-file': 'Instruction file',
+  directive: 'Directive',
+  provider: 'Loaded by provider',
+};
+
+function sectionState(section: StartupPromptSection): string {
+  if (section.source === 'provider') return section.enabled ? 'Loaded' : 'Not loaded';
+  if (!section.enabled) return 'Off';
+  return section.customized ? 'On · custom text' : 'On';
+}
+
+function StartupPromptSectionRow({ section, busy, onToggle }: { section: StartupPromptSection; busy: boolean; onToggle?: (enabled: boolean) => void }) {
+  return <li className="agent-setup-startup-section border-t border-[var(--nim-border)] py-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      <span className="font-semibold text-[var(--nim-text)]">{section.label}</span>
+      <span className="text-[var(--nim-text-muted)]">{SOURCE_LABELS[section.source]}</span>
+      <span className="text-[var(--nim-text-muted)]" aria-label={`${section.label} size`}>{section.source === 'provider' ? 'not counted' : `${section.chars.toLocaleString()} chars`}</span>
+      <span className="text-[var(--nim-text-muted)]">{sectionState(section)}</span>
+      {onToggle && <label className="ml-auto flex items-center gap-1">
+        <input type="checkbox" aria-label={`Include ${section.label}`} checked={section.enabled} disabled={busy} onChange={event => onToggle(event.target.checked)} />
+        Include
+      </label>}
+    </div>
+    <details className="mt-1 text-xs">
+      <summary className="cursor-pointer text-[var(--nim-text-muted)]">{section.source === 'provider' ? 'What the provider loads' : section.enabled ? 'Text sent' : 'Text when on'}</summary>
+      <pre aria-label={`${section.label} text`} className="agent-setup-prompt">{section.text}</pre>
+    </details>
+  </li>;
+}
+
 function EffectiveSetupPanel({ workspacePath }: { workspacePath: string | null }) {
-  const [provider, setProvider] = useState<AgentSetupProvider>('openai-codex');
-  const [preview, setPreview] = useState<AgentGuidancePreview>();
+  const [provider, setProvider] = useState<string>('openai-codex');
+  const [inWorktree, setInWorktree] = useState(true);
+  const [preview, setPreview] = useState<StartupPromptPreview>();
   const [error, setError] = useState<string>();
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const sessionId = useAtomValue(activeSessionIdAtom);
   useEffect(() => {
     let cancelled = false;
-    setPreview(undefined);
     setError(undefined);
-    if (!workspacePath) { setLoading(false); return; }
+    if (!workspacePath) { setPreview(undefined); setLoading(false); return; }
     setLoading(true);
-    window.electronAPI.agentGuidance.preview(workspacePath, provider).then(
+    window.electronAPI.agentGuidance.startupPreview(workspacePath, provider, { inWorktree }).then(
       value => { if (!cancelled) setPreview(value); },
-      err => { if (!cancelled) setError(String(err)); },
+      err => { if (!cancelled) { setPreview(undefined); setError(String(err)); } },
     ).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [workspacePath, provider, revision]);
+  }, [workspacePath, provider, inWorktree, revision]);
+  async function save(change: () => Promise<unknown>) {
+    setSaving(true);
+    setError(undefined);
+    try { await change(); setRevision(value => value + 1); }
+    catch (err) { setError(`Could not save: ${String(err)}`); }
+    finally { setSaving(false); }
+  }
+  function toggleFor(section: StartupPromptSection): ((enabled: boolean) => void) | undefined {
+    if (section.guidanceId && !section.disabledByProfile) {
+      const id = section.guidanceId;
+      return enabled => void save(() => window.electronAPI.agentGuidance.update({ [id]: enabled }));
+    }
+    if (section.id === 'provider-claude-md') {
+      return enabled => void save(() => window.electronAPI.agentGuidance.setClaudeMdEnabled(enabled));
+    }
+    return undefined;
+  }
+  const sent = preview?.sections.filter(section => section.source !== 'provider' && section.enabled).length ?? 0;
   return <div className="agent-setup-effective">
-    <h5 className="text-sm font-semibold">Resolved guidance preview</h5>
-    <p className="my-2 text-xs text-[var(--nim-text-muted)]">Build the Nimbalyst-owned instructions using your saved settings and the selected provider. This preview covers a baseline session; captured additions below show a prepared turn.</p>
+    <h5 className="text-sm font-semibold">Startup prompt</h5>
+    <p className="my-2 text-xs text-[var(--nim-text-muted)]">Everything a new session in this workspace starts with, section by section, using your saved settings. Switches apply to all projects. Edit section text on the Instructions tab. Start a new session after changes.</p>
     <div className="agent-setup-preview-controls mb-3 flex flex-wrap items-center gap-3">
-      <label className="text-xs">Provider <select aria-label="Guidance preview provider" value={provider} onChange={event => setProvider(event.target.value as AgentSetupProvider)} className="ml-2 rounded border border-[var(--nim-border)] bg-[var(--nim-bg)] px-2 py-1">
-        <option value="openai-codex">Codex</option>
-        <option value="claude-code">Claude Agent</option>
-        <option value="claude-code-cli">Claude CLI</option>
-        <option value="mistral-vibe">Mistral Vibe</option>
+      <label className="text-xs">Provider <select aria-label="Guidance preview provider" value={provider} onChange={event => setProvider(event.target.value)} className="ml-2 rounded border border-[var(--nim-border)] bg-[var(--nim-bg)] px-2 py-1 text-xs">
+        {PREVIEW_PROVIDERS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
+      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={inWorktree} onChange={event => setInWorktree(event.target.checked)} /> Session runs in a worktree</label>
       <button type="button" disabled={loading || !workspacePath} onClick={() => setRevision(value => value + 1)} className="text-xs text-[var(--nim-link)] disabled:opacity-50">Refresh preview</button>
     </div>
-    {!workspacePath && <p role="status" className="text-xs">Open a workspace to resolve its guidance.</p>}
-    {loading && <p role="status" className="text-xs">Building guidance…</p>}
+    {!workspacePath && <p role="status" className="text-xs">Open a workspace to resolve its startup prompt.</p>}
+    {loading && <p role="status" className="text-xs">Building startup prompt…</p>}
     {error && <p role="alert" className="text-xs text-[var(--nim-error)]">{error}</p>}
     {preview && <>
-      <p className="mb-2 break-all text-xs text-[var(--nim-text-muted)]">{workspacePath} · {preview.role}</p>
-      <p className="mb-2 text-xs text-[var(--nim-text-muted)]">{preview.scope}</p>
-      <pre aria-label="Resolved Nimbalyst guidance" className="agent-setup-prompt">{preview.text || 'No Nimbalyst guidance enabled for this baseline.'}</pre>
-      {preview.provider === 'openai-codex' && (preview.baseInstructions ? <details className="agent-setup-codex-base mt-3">
-        <summary className="cursor-pointer text-xs">Custom Codex base prompt</summary>
-        <p className="my-2 break-all text-xs text-[var(--nim-text-muted)]">{preview.baseInstructions.sourcePath} · {preview.baseInstructions.scope}</p>
-        <pre aria-label="Resolved Codex base prompt" className="agent-setup-prompt">{preview.baseInstructions.text}</pre>
-      </details> : <p className="mt-3 text-xs text-[var(--nim-text-muted)]">Codex base prompt: provider default (owned by Codex, not shown).</p>)}
+      <p className="mb-2 text-xs font-semibold" aria-label="Startup prompt total">Total sent by Nimbalyst: {preview.totalChars.toLocaleString()} chars in {sent} sections</p>
+      <ul aria-label="Startup prompt sections" className="agent-setup-startup-sections mb-2">
+        {preview.sections.map(section => <StartupPromptSectionRow key={section.id} section={section} busy={saving || loading} onToggle={toggleFor(section)} />)}
+      </ul>
+      {preview.notes.map(note => <p key={note} className="text-xs text-[var(--nim-text-muted)]">{note}</p>)}
     </>}
     {sessionId ? <CapturedPromptAdditions sessionId={sessionId} /> : <p className="mt-4 text-xs text-[var(--nim-text-muted)]">Select a session to inspect its captured prompt additions.</p>}
   </div>;

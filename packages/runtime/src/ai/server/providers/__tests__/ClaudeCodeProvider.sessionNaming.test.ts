@@ -36,13 +36,13 @@ describe('ClaudeCodeProvider in-band session naming (NIM-1988)', () => {
   it('tells an unnamed session to name itself in-band', () => {
     const prompt = buildPrompt('naming-unnamed', false);
     expect(prompt).toContain('### Name guidelines');
-    expect(prompt).toContain('Call this tool in your first turn');
+    expect(prompt).toContain('call it with `name`, `add`');
     expect(prompt).not.toContain('leave `name` out');
   });
 
   it('defaults to in-band naming when hasBeenNamed is absent', () => {
     const prompt = buildPrompt('naming-absent', undefined);
-    expect(prompt).toContain('Call this tool in your first turn');
+    expect(prompt).toContain('call it with `name`, `add`');
     expect(prompt).not.toContain('leave `name` out');
   });
 
@@ -66,7 +66,7 @@ describe('ClaudeCodeProvider in-band session naming (NIM-1988)', () => {
       // Simulate the agent having named the session in-band during turn 1.
       const turn2 = provider.buildSystemPrompt({ hasBeenNamed: true });
 
-      expect(turn1).toContain('Call this tool in your first turn');
+      expect(turn1).toContain('call it with `name`, `add`');
       // The appended system prompt is re-sent every turn and sits at the front
       // of the prompt-cache prefix. Byte-for-byte equality across turns is the
       // real cache invariant — any drift (naming flip, timestamps, ordering)

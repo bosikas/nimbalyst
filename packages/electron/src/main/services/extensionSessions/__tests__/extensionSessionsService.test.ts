@@ -49,6 +49,7 @@ import { issueSessionWakeGrant } from '../sessionWakeGrants';
 import { dispatchClaimedQueuedPrompt, SessionProcessingGuard } from '../../ai/queuedPromptDispatcher';
 import type { SendMessageHandler } from '../../ai/MessageStreamingHandler';
 import { claimOnlyPreToolDecision } from '@nimbalyst/runtime/ai/server/permissions/claimOnlyGate';
+import { setStartupPromptPreviewer } from '../../startupPromptPreviewer';
 
 const WS = '/ws/project';
 const ME = 'com.example.owner';
@@ -431,6 +432,44 @@ describe('extension session broker scoping', () => {
     const report = (await dispatchExtensionSessionsOp(scope, 'getUsage', { since: 0 })) as { totals: { totalTokens: number } };
     expect(report.totals.totalTokens).toBe(11);
     dbQuery.mockReset();
+  });
+});
+
+describe('startup prompt preview', () => {
+  afterEach(() => setStartupPromptPreviewer(null));
+
+  it('resolves create-equivalent startup inputs in the caller scope without creating anything', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'preview-profile-'));
+    const file = join(dir, 'ROLE.md');
+    writeFileSync(file, 'Review only.');
+    const result = { provider: 'openai-codex', sections: [], totalChars: 0, notes: [] };
+    const previewer = vi.fn(async () => result);
+    setStartupPromptPreviewer(previewer);
+    try {
+      await expect(dispatchExtensionSessionsOp(scope, 'previewStartupPrompt', {
+        provider: 'openai-codex', model: 'gpt-5.5', guidance: 'worker', directive: 'Report back.',
+        instructionFile: file, skipDefaultInstructions: true, permissions: 'read-only', workspacePath: '/elsewhere',
+      })).resolves.toBe(result);
+      expect(previewer).toHaveBeenCalledWith({
+        provider: 'openai-codex', workspacePath: WS, hasOutOfBandNaming: true, guidanceProfile: 'worker',
+        directive: 'Report back.', instructionSnapshot: expect.objectContaining({ content: 'Review only.' }),
+        skipDefaultInstructions: true, readOnly: true,
+      });
+      expect(AISessionsRepository.create).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects what create rejects before building a preview', async () => {
+    const previewer = vi.fn();
+    setStartupPromptPreviewer(previewer);
+    await expect(dispatchExtensionSessionsOp(scope, 'previewStartupPrompt', { provider: 'claude' })).rejects.toThrow(/supports/);
+    await expect(dispatchExtensionSessionsOp(scope, 'previewStartupPrompt', { provider: 'claude-code', guidance: 'lean' })).rejects.toThrow(/guidance/);
+    await expect(dispatchExtensionSessionsOp(scope, 'previewStartupPrompt', { provider: 'claude-code', permissions: 'read-only' })).rejects.toThrow(/read-only/);
+    await expect(dispatchExtensionSessionsOp(scope, 'previewStartupPrompt', { provider: 'claude-code-cli', directive: 'x' })).rejects.toThrow(/directive/);
+    await expect(dispatchExtensionSessionsOp(scope, 'previewStartupPrompt', { provider: 'claude-code', model: 'openai-codex:gpt-5.5' })).rejects.toThrow(/does not belong/);
+    expect(previewer).not.toHaveBeenCalled();
   });
 });
 

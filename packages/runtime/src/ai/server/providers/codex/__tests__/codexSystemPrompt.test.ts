@@ -64,7 +64,9 @@ describe('buildCodexSystemPrompt', () => {
     const previous = buildClaudeCodeSystemPrompt({
       hasSessionNaming: true, toolReferenceStyle: 'codex', trackersEnabled: false,
     });
-    expect(compact.length).toBeLessThan(previous.length * 0.65);
+    // Was 65% of the pre-trim Claude addendum (about 4,600 chars); kept absolute now that the addendum is shorter.
+    expect(compact.length).toBeLessThan(3000);
+    expect(compact.length).toBeLessThan(previous.length);
     expect(compact).toContain("native skill catalog and deferred tool discovery");
     expect(compact).toContain('active constraints, decisions and ownership');
     expect(compact).toContain('not standing user requests');

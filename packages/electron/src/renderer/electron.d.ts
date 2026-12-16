@@ -1073,6 +1073,8 @@ interface ElectronAPI {
     listSkills: (workspace: string) => Promise<import('../shared/codexSkills').CodexSkillCatalog>;
     setSkillEnabled: (workspace: string, file: string, enabled: boolean) => Promise<import('../shared/codexSkills').CodexSkillCatalog>;
     previewSkill: (workspace: string, file: string) => Promise<string>;
+    startupPreview: (workspacePath: string, provider: string, options?: { inWorktree?: boolean }) => Promise<import('@nimbalyst/runtime/ai/startupPromptSections').StartupPromptPreview>;
+    setClaudeMdEnabled: (enabled: boolean) => Promise<boolean>;
     getCatalog: () => Promise<import('@nimbalyst/runtime/ai/builtInGuidance').BuiltInGuidanceEntry[]>;
     update: (settings: import('@nimbalyst/runtime/ai/builtInGuidance').BuiltInGuidanceSettings) => Promise<import('@nimbalyst/runtime/ai/builtInGuidance').BuiltInGuidanceEntry[]>;
     selectSource: (id: import('@nimbalyst/runtime/ai/builtInGuidance').BuiltInGuidanceId, filePath: string) => Promise<import('@nimbalyst/runtime/ai/builtInGuidance').BuiltInGuidanceEntry[]>;

@@ -208,6 +208,20 @@ describe('buildSdkOptions extension session startup limits', () => {
     expect(normal.options.settings).not.toHaveProperty('autoMemoryEnabled');
   });
 
+  it('drops only CLAUDE.md and rules files when the app-wide switch is off', async () => {
+    try {
+      ClaudeCodeDeps.setClaudeMdEnabledLoader(() => false);
+      const off = await buildSdkOptions(makeDeps(), makeParams());
+      expect(off.options.settings).toMatchObject({ claudeMdExcludes: ['**'] });
+      expect(off.options.settings).not.toHaveProperty('autoMemoryEnabled');
+      ClaudeCodeDeps.setClaudeMdEnabledLoader(() => true);
+      const on = await buildSdkOptions(makeDeps(), makeParams());
+      expect(on.options.settings).not.toHaveProperty('claudeMdExcludes');
+    } finally {
+      ClaudeCodeDeps.setClaudeMdEnabledLoader(null);
+    }
+  });
+
   it('passes the MCP allowlist to the snapshot and turns off Claude Code discovery', async () => {
     const getMcpServersSnapshot = vi.fn(async () => ({ nimbalyst: {}, 'nimbalyst-awm': {} }));
     const { options } = await buildSdkOptions(

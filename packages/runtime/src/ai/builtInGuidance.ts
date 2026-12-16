@@ -17,6 +17,7 @@ export const BUILT_IN_GUIDANCE = [
   { id: 'coordination', title: 'Coordinator workflows', description: 'Built-in delegation, child-report and workflow-preset instructions for coordinator sessions.' },
   { id: 'dev-agent', title: 'Extension coding-agent guidance', description: 'Built-in workflow and grounding instructions for tool-loop coding agents.' },
   { id: 'document-editing', title: 'Document editing guidance', description: 'Built-in document and mockup-editing instructions for chat providers.' },
+  { id: 'edit-recovery', title: 'Edit recovery', description: 'Mistral Vibe only: how to retry an edit whose target text was not found.' },
 ] as const;
 
 export type BuiltInGuidanceId = typeof BUILT_IN_GUIDANCE[number]['id'];
@@ -64,6 +65,20 @@ export interface GuidanceRenderOptions {
   guidanceText?: BuiltInGuidanceText;
   /** Collect provider-default fragments for Settings, including disabled/replaced sections. */
   onGuidance?: (id: BuiltInGuidanceId, text: string) => void;
+  /** Collect each section as rendered into the prompt: empty when disabled by settings or the profile. */
+  onSection?: (section: RenderedGuidanceSection) => void;
+}
+export interface RenderedGuidanceSection {
+  id: BuiltInGuidanceId;
+  /** The built-in text for this provider variant. */
+  defaultText: string;
+  /** The text this section contributes to the prompt: the default, the custom replacement, or ''. */
+  text: string;
+  /** Off in the user's settings. */
+  disabledBySettings: boolean;
+  /** Off for this session's guidance profile. */
+  disabledByProfile: boolean;
+  customized: boolean;
 }
 export interface BuiltInGuidanceEntry {
   id: BuiltInGuidanceId;
@@ -124,7 +139,11 @@ export function createGuidanceRenderer(options: GuidanceRenderOptions = {}) {
   const profileDisabled = new Set<BuiltInGuidanceId>(options.guidanceProfile ? PROFILE_DISABLED[options.guidanceProfile] : []);
   return (id: BuiltInGuidanceId, text: string): string => {
     options.onGuidance?.(id, text);
-    if (profileDisabled.has(id)) return '';
-    return settings[id] === false ? '' : customText[id] === undefined ? text : `\n\n${customText[id]}\n\n`;
+    const disabledByProfile = profileDisabled.has(id);
+    const disabledBySettings = settings[id] === false;
+    const customized = customText[id] !== undefined;
+    const rendered = disabledByProfile || disabledBySettings ? '' : customized ? `\n\n${customText[id]}\n\n` : text;
+    options.onSection?.({ id, defaultText: text, text: rendered, disabledBySettings, disabledByProfile, customized });
+    return rendered;
   };
 }

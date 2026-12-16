@@ -88,6 +88,10 @@ export const ClaudeCodeDeps = {
   // browser tools are available. Off when no host wires it. Re-read on each query.
   claudeInChromeEnabledLoader: null as (() => boolean) | null,
 
+  // Whether Claude Code loads CLAUDE.md and rules files (Settings > Agent setup).
+  // Absent or true keeps the CLI default. Re-read on each query.
+  claudeMdEnabledLoader: null as (() => boolean) | null,
+
   // ---- Internal MCP server enablement ----
   // Ports, kill-switches, extension/tracker loaders, and the per-launch bearer
   // token now live in the shared `mcpServerConfig` registry (configured once
@@ -195,6 +199,10 @@ export const ClaudeCodeDeps = {
 
   setClaudeInChromeEnabledLoader(loader: (() => boolean) | null): void {
     this.claudeInChromeEnabledLoader = loader;
+  },
+
+  setClaudeMdEnabledLoader(loader: (() => boolean) | null): void {
+    this.claudeMdEnabledLoader = loader;
   },
 
   setMCPConfigLoader(loader: McpConfigLoader | null): void {

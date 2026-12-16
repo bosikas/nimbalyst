@@ -2,6 +2,49 @@ import { AISessionsRepository } from '../../../storage/repositories/AISessionsRe
 import { isGuidanceProfile, type GuidanceProfile } from '../../builtInGuidance';
 import { readSessionPolicy, sessionSkillAllowlist } from '../../sessionPolicy';
 
+/** One piece of the per-session text appended to the app guidance. */
+export interface SessionDirectivePart {
+  source: 'directive' | 'instruction-file' | 'app';
+  label: string;
+  text: string;
+}
+
+export interface SessionDirectiveInput {
+  /** `metadata.sessionDirective`. */
+  directive?: unknown;
+  /** `metadata.instructionSnapshot`. */
+  instructionSnapshot?: { path?: string; content?: string } | null;
+  provider?: string | null;
+  /** `metadata.skillAllowlist`, already normalized. */
+  skillAllowlist?: string[];
+}
+
+/**
+ * The per-session parts in prompt order. Shared by the frozen session selection
+ * and the startup prompt preview, so both always describe the same text.
+ */
+export function composeSessionDirectiveParts(input: SessionDirectiveInput): SessionDirectivePart[] {
+  const parts: SessionDirectivePart[] = [];
+  const { directive, instructionSnapshot: snapshot, provider, skillAllowlist } = input;
+  if (typeof directive === 'string' && directive.trim()) parts.push({ source: 'directive', label: 'Session directive', text: directive });
+  if (typeof snapshot?.content === 'string' && snapshot.content.trim()) {
+    parts.push({
+      source: 'instruction-file',
+      label: 'Session instruction file',
+      text: `Session instruction file: ${snapshot.path ?? 'selected profile'}\n${snapshot.content}`,
+    });
+  }
+  if (provider?.startsWith('openai-codex') && skillAllowlist) {
+    parts.push({ source: 'app', label: 'Allowed skills', text: `Allowed skills for this session: ${skillAllowlist.join(', ') || 'none'}.` });
+  }
+  return parts;
+}
+
+/** The joined directive a provider passes to its prompt builder. */
+export function composeSessionDirective(input: SessionDirectiveInput): string | undefined {
+  return composeSessionDirectiveParts(input).map((part) => part.text).join('\n\n') || undefined;
+}
+
 export interface Selection {
   directive?: string;
   skipDefaultInstructions: boolean;
@@ -44,17 +87,13 @@ export class FrozenSessionDirectives {
         .then((session) => {
           const metadata = session?.metadata as Record<string, unknown> | undefined;
           const skillAllowlist = sessionSkillAllowlist(metadata);
-          const value = metadata?.sessionDirective;
-          const snapshot = metadata?.instructionSnapshot as { path?: string; content?: string } | undefined;
-          const parts = [typeof value === 'string' && value.trim() ? value : undefined];
-          if (typeof snapshot?.content === 'string' && snapshot.content.trim()) {
-            parts.push(`Session instruction file: ${snapshot.path ?? 'selected profile'}\n${snapshot.content}`);
-          }
-          if (session?.provider?.startsWith('openai-codex') && skillAllowlist) {
-            parts.push(`Allowed skills for this session: ${skillAllowlist.join(', ') || 'none'}.`);
-          }
           return {
-            directive: parts.filter(Boolean).join('\n\n') || undefined,
+            directive: composeSessionDirective({
+              directive: metadata?.sessionDirective,
+              instructionSnapshot: metadata?.instructionSnapshot as { path?: string; content?: string } | undefined,
+              provider: session?.provider,
+              skillAllowlist,
+            }),
             skipDefaultInstructions: metadata?.skipDefaultInstructions === true,
             codexSourceHome: typeof metadata?.codexSourceHome === 'string' ? metadata.codexSourceHome : undefined,
             nativeMultiAgent: metadata?.nativeMultiAgent === true,

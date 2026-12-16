@@ -458,6 +458,7 @@ function buildSessionsService(
   };
   return {
     create: (options) => call('create', options),
+    previewStartupPrompt: (options) => call('previewStartupPrompt', options),
     probeArchive: (workspacePath, nonce) => call('probeArchive', { workspacePath, nonce }),
     observeResources: (request) => call('observeResources', request),
     observeClaimTool: (request) => call('observeClaimTool', request),

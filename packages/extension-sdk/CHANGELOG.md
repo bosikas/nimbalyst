@@ -24,6 +24,10 @@ The SDK is versioned independently of the Nimbalyst app. Each release declares i
 
 ## [Unreleased]
 
+### Added
+
+- `BackendSessionsService.previewStartupPrompt(options)` (optional): the startup prompt `create` with the same options would send, as sections with label, size, text and source, plus a total and notes.
+
 ## [0.8.0] - 2026-11-23
 
 Requires Nimbalyst 0.84.2. The project fields below take effect from the next app release after 0.84.3; on earlier apps `host.workspacePath` is undefined and an unnamed call still uses the on-screen project.

@@ -2110,6 +2110,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('agent-guidance:update-text', id, text) as Promise<import('@nimbalyst/runtime/ai/builtInGuidance').BuiltInGuidanceEntry[]>,
     preview: (workspacePath: string, provider: import('@nimbalyst/runtime/ai/builtInGuidance').AgentSetupProvider) =>
       ipcRenderer.invoke('agent-guidance:preview', workspacePath, provider) as Promise<import('@nimbalyst/runtime/ai/builtInGuidance').AgentGuidancePreview>,
+    startupPreview: (workspacePath: string, provider: string, options?: { inWorktree?: boolean }) =>
+      ipcRenderer.invoke('agent-guidance:startup-preview', workspacePath, provider, options) as Promise<import('@nimbalyst/runtime/ai/startupPromptSections').StartupPromptPreview>,
+    setClaudeMdEnabled: (enabled: boolean) => ipcRenderer.invoke('agent-guidance:set-claude-md-enabled', enabled) as Promise<boolean>,
     listSkills: (workspace: string) => ipcRenderer.invoke('openai-codex:skills-list', workspace) as Promise<import('../shared/codexSkills').CodexSkillCatalog>,
     setSkillEnabled: (workspace: string, file: string, enabled: boolean) => ipcRenderer.invoke('openai-codex:skill-set-enabled', workspace, file, enabled) as Promise<import('../shared/codexSkills').CodexSkillCatalog>,
     previewSkill: (workspace: string, file: string) => ipcRenderer.invoke('openai-codex:skill-preview', workspace, file) as Promise<string>,

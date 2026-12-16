@@ -38,7 +38,7 @@ export function buildCompactAgentSystemPrompt(options: CompactAgentSystemPromptO
     guidance('git-commits', instructionTemplate('codex.git-commits')),
   ];
 
-  if (isVibe) sections.push(instructionTemplate('vibe.edit-recovery'));
+  if (isVibe) sections.push(guidance('edit-recovery', instructionTemplate('vibe.edit-recovery')));
 
   if (startupSkills) {
     if (isVibe) {

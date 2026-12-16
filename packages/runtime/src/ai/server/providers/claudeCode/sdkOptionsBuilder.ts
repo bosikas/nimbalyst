@@ -347,6 +347,8 @@ export async function buildSdkOptions(
     settings: {
       // Auto-memory is an instruction source too: skipping defaults skips it.
       ...(params.skipDefaultInstructions ? { claudeMdExcludes: ['**'], autoMemoryEnabled: false } : {}),
+      // The app-wide switch drops CLAUDE.md and rules files only; auto-memory stays.
+      ...(!params.skipDefaultInstructions && ClaudeCodeDeps.claudeMdEnabledLoader?.() === false ? { claudeMdExcludes: ['**'] } : {}),
       ...(ClaudeCodeDeps.planTrackingEnabled && { plansDirectory: 'nimbalyst-local/plans' }),
       // Nimbalyst renders its own AskUserQuestion widget and waits for a real
       // human answer, so the CLI's idle auto-continue -- which fills in

@@ -149,3 +149,38 @@ it('installs a Codex base loader: provider default when unset, file-backed when 
   expect(loadCodexBaseInstructions()).toBeUndefined();
   expect(readFileSync(external, 'utf8')).toBe('External base.');
 });
+
+it('previews the full startup prompt by section and applies the Settings switches', async () => {
+  const { ClaudeCodeDeps } = await import('@nimbalyst/runtime/ai/server/providers/claudeCode/dependencyInjection');
+  const { getStartupPromptPreviewer } = await import('../../services/startupPromptPreviewer');
+  registerBuiltInGuidanceHandlers();
+  const workspace = state.userData;
+  const before = await call('agent-guidance:startup-preview', workspace, 'claude-code');
+  expect(before.totalChars).toBe(before.sections.reduce((sum: number, s: { chars: number }) => sum + s.chars, 0));
+  expect(before.sections.find((s: { id: string }) => s.id === 'worktree')).toMatchObject({ enabled: true, source: 'app' });
+  expect(before.sections.find((s: { id: string }) => s.id === 'provider-claude-md')).toMatchObject({ enabled: true, chars: 0, source: 'provider' });
+
+  call('agent-guidance:update', { 'git-commits': false });
+  call('agent-guidance:update-text', 'identity', 'Short identity.');
+  const after = await call('agent-guidance:startup-preview', workspace, 'claude-code', { inWorktree: false });
+  expect(after.sections.find((s: { id: string }) => s.id === 'git-commits')).toMatchObject({ enabled: false, chars: 0, disabledBySettings: true });
+  expect(after.sections.find((s: { id: string }) => s.id === 'identity')).toMatchObject({ enabled: true, customized: true });
+  expect(after.sections.some((s: { id: string; enabled: boolean }) => s.id === 'worktree' && s.enabled)).toBe(false);
+  expect(after.totalChars).toBeLessThan(before.totalChars);
+
+  expect(ClaudeCodeDeps.claudeMdEnabledLoader?.()).toBe(true);
+  expect(call('agent-guidance:set-claude-md-enabled', false)).toBe(false);
+  expect(ClaudeCodeDeps.claudeMdEnabledLoader?.()).toBe(false);
+  expect(() => call('agent-guidance:set-claude-md-enabled', 'no')).toThrow();
+  const claudeMdOff = await call('agent-guidance:startup-preview', workspace, 'claude-code');
+  expect(claudeMdOff.sections.find((s: { id: string }) => s.id === 'provider-claude-md')).toMatchObject({ enabled: false });
+  await expect(call('agent-guidance:startup-preview', workspace, 'claude')).rejects.toThrow('Unsupported');
+
+  // Extensions get the same resolver: assigned-name variant, their own profile and directive.
+  const forExtension = await getStartupPromptPreviewer()({
+    provider: 'openai-codex', workspacePath: workspace, hasOutOfBandNaming: true, guidanceProfile: 'worker', directive: 'Report back.',
+  });
+  expect(forExtension.sections.find((s) => s.id === 'visual-communication')).toMatchObject({ enabled: false, disabledByProfile: true });
+  expect(forExtension.sections.find((s) => s.source === 'directive')?.text.trim()).toBe('Report back.');
+  expect(forExtension.sections[0]).toMatchObject({ id: 'provider-prompt', source: 'provider' });
+});

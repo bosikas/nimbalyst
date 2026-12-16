@@ -17,6 +17,9 @@ import { stat } from 'node:fs/promises';
 import { sessionPolicyPatch } from '@nimbalyst/runtime/ai/sessionPolicy';
 import { resolve } from 'node:path';
 import { snapshotSessionInstructions } from '../sessionInstructions';
+import { isStartupPreviewProvider, STARTUP_PREVIEW_PROVIDERS } from '../StartupPromptPreview';
+import { getStartupPromptPreviewer } from '../startupPromptPreviewer';
+import type { StartupPromptPreview } from '@nimbalyst/runtime/ai/startupPromptSections';
 import { createWorktreeStore } from '../WorktreeStore';
 import { deliverSessionWake, revokeSessionWakeGrant } from './sessionWakeGrants';
 import type {
@@ -201,6 +204,8 @@ export async function dispatchExtensionSessionsOp(
       return;
     case 'create':
       return createOwnedSession(scope, args as unknown as CreateOwnedSessionOptions);
+    case 'previewStartupPrompt':
+      return previewStartupPrompt(scope, args);
     case 'createWorkstream':
       return createOwnedWorkstream(scope, args as unknown as CreateOwnedWorkstreamOptions);
     case 'interruptCurrentTurn': {
@@ -323,6 +328,39 @@ function startupLimits(args: Args, provider: string): Record<string, unknown> {
 function ownerFor(scope: ExtensionSessionScope, key: string, route: unknown): SessionOwner {
   // The extension id comes from the host scope, never from the module's args.
   return { extensionId: scope.extensionId, key, ...(route === true ? { routeChildUpdatesToOwner: true } : {}) };
+}
+
+/**
+ * The startup prompt `create` with the same options would send, without
+ * creating anything. Validates like `create` and resolves the instruction file
+ * against the calling extension's workspace. Extension sessions are created
+ * named, so the preview uses the assigned-name variant.
+ */
+async function previewStartupPrompt(scope: ExtensionSessionScope, args: Args): Promise<StartupPromptPreview> {
+  const provider = requireString(args, 'provider');
+  if (!isStartupPreviewProvider(provider)) {
+    throw new Error(`previewStartupPrompt supports: ${STARTUP_PREVIEW_PROVIDERS.join(', ')}`);
+  }
+  const model = optionalString(args, 'model');
+  if (model) assertProviderCanRun(provider, resolveModel(provider, model));
+  const directive = optionalString(args, 'directive');
+  if (directive && !providerAppliesSessionDirective(provider)) {
+    throw new Error(`Provider ${provider} does not apply session directives; use an agent provider or omit directive`);
+  }
+  const { instructionSnapshot, skipDefaultInstructions } = await snapshotSessionInstructions(
+    args as Parameters<typeof snapshotSessionInstructions>[0], scope.workspacePath, provider,
+  );
+  const limits = startupLimits(args, provider);
+  return getStartupPromptPreviewer()({
+    provider,
+    workspacePath: scope.workspacePath,
+    hasOutOfBandNaming: true,
+    guidanceProfile: isGuidanceProfile(limits.guidanceProfile) ? limits.guidanceProfile : undefined,
+    directive,
+    instructionSnapshot,
+    skipDefaultInstructions,
+    readOnly: limits.codexPermissions === 'read-only',
+  });
 }
 
 async function createOwnedSession(

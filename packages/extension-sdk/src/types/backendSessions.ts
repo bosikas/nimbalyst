@@ -182,6 +182,54 @@ export interface CreateOwnedSessionOptions {
   routeChildUpdatesToOwner?: boolean;
 }
 
+/** Options for `previewStartupPrompt`: the startup-relevant subset of `CreateOwnedSessionOptions`. */
+export interface PreviewStartupPromptOptions {
+  /**
+   * Agent provider id: `claude-code`, `claude-code-cli`, `openai-codex`,
+   * `openai-codex-acp`, `mistral-vibe`, `antigravity-acp` or `opencode`.
+   */
+  provider: string;
+  /** Validated like `create` when given; it does not change the prompt of a normal session. */
+  model?: string;
+  guidance?: 'worker';
+  skipDefaultInstructions?: boolean;
+  instructionFile?: string;
+  directive?: string;
+  permissions?: 'read-only' | 'workspace';
+}
+
+export interface StartupPromptPreviewSection {
+  /** Stable for app sections (the Settings guidance id); positional for frame and caller rows. */
+  id: string;
+  label: string;
+  /** Characters the section adds. 0 when off and for provider rows. */
+  chars: number;
+  /** The text as sent; for an off section, the text it would add; for a provider row, an explanation. */
+  text: string;
+  /**
+   * `app`: Nimbalyst guidance or the fixed addendum frame. `instruction-file`
+   * and `directive`: the caller's options. `provider`: loaded by the provider
+   * itself (base prompt, environment, AGENTS.md / CLAUDE.md); not counted.
+   */
+  source: 'app' | 'instruction-file' | 'directive' | 'provider';
+  /** False when the section is off for this session. */
+  enabled?: boolean;
+  /** The Settings guidance section controlling this row. */
+  guidanceId?: string;
+  disabledBySettings?: boolean;
+  disabledByProfile?: boolean;
+  /** A custom Markdown replacement from Settings is in effect. */
+  customized?: boolean;
+}
+
+export interface StartupPromptPreviewResult {
+  provider: string;
+  sections: StartupPromptPreviewSection[];
+  /** Sum of `chars`: everything the app sends at session start. */
+  totalChars: number;
+  notes: string[];
+}
+
 export interface CreateOwnedWorkstreamOptions {
   ownerKey: string;
   name: string;
@@ -340,6 +388,13 @@ export interface BackendSessionsService {
   /** Cancel a pending watch's callback permission. */
   revokeWake(token: string): Promise<void>;
   create(options: CreateOwnedSessionOptions): Promise<{ sessionId: string; queuedPromptId: string | null }>;
+  /**
+   * The startup prompt `create` with the same options would send, section by
+   * section, using the current Settings guidance and the calling extension's
+   * workspace. Creates nothing. Rejects the same invalid options as `create`.
+   * Optional: hosts before this API lack it.
+   */
+  previewStartupPrompt?(options: PreviewStartupPromptOptions): Promise<StartupPromptPreviewResult>;
   createWorkstream(options: CreateOwnedWorkstreamOptions): Promise<{ workstreamId: string }>;
   /** Request a provider interrupt for an owned session. Wait for settlement before reusing it. */
   interruptCurrentTurn?(sessionId: string): Promise<{ success: boolean; error?: string; deferred?: 'commit-in-flight' }>;

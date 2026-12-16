@@ -37,8 +37,8 @@ describe('buildClaudeCodeSystemPrompt', () => {
     expect(prompt).toContain('`AskUserQuestion` (server: `nimbalyst`)');
     expect(prompt).toContain('`PromptForUserInput` (server: `nimbalyst`)');
     expect(prompt).toContain('call an interactive tool instead');
-    expect(prompt).toContain('Explanations, findings and recommendations do not require a question widget');
-    expect(prompt).toContain('opening a widget does not end the task or grant approval');
+    expect(prompt).toContain('Explanations, findings and recommendations need no widget');
+    expect(prompt).toContain('an open widget neither ends the task nor grants approval');
     expect(prompt).toContain('Combine questions into one multi-field prompt');
     expect(prompt).toContain('keep calling `functions.wait`');
     expect(prompt).toContain('Do not issue a final response while the question call is pending.');
@@ -57,9 +57,9 @@ describe('buildClaudeCodeSystemPrompt', () => {
   it('preserves repository delivery procedures and explicit authorization boundaries', () => {
     const prompt = buildClaudeCodeSystemPrompt({});
     expect(prompt).toContain("repository's commit, review and release procedures");
-    expect(prompt).toContain('Read-only or local-only scope takes precedence');
-    expect(prompt).toContain('no explicit user or repository procedure selects another method');
-    expect(prompt).toContain('never infer merge or deployment permission');
+    expect(prompt).toContain('Read-only or local-only scope beats delivery defaults');
+    expect(prompt).toContain('no user or repository procedure says otherwise');
+    expect(prompt).toContain('an implementation request never implies merge or deploy permission');
   });
 
   it('includes tracker-references guidance by default', () => {
@@ -85,7 +85,7 @@ describe('buildClaudeCodeSystemPrompt', () => {
       hasSessionNaming: true,
     });
 
-    expect(prompt).toContain('A session that only produced a plan stays in `planning`');
+    expect(prompt).toContain('A plan-only session stays in `planning`');
   });
 
   it('includes name guidelines only when naming is in-band', () => {
@@ -94,7 +94,7 @@ describe('buildClaudeCodeSystemPrompt', () => {
       hasOutOfBandNaming: false,
     });
     expect(inBand).toContain('### Name guidelines');
-    expect(inBand).toContain('Call this tool in your first turn');
+    expect(inBand).toContain('call it with `name`, `add`');
 
     const outOfBand = buildClaudeCodeSystemPrompt({
       hasSessionNaming: true,
@@ -102,8 +102,8 @@ describe('buildClaudeCodeSystemPrompt', () => {
     });
     expect(outOfBand).not.toContain('### Name guidelines');
     expect(outOfBand).toContain('leave `name` out');
-    expect(outOfBand).toContain('Call this tool early in your first turn');
-    expect(outOfBand).toContain('flip to `committed`');
+    expect(outOfBand).toContain('Early in your first turn, call it with `add`');
+    expect(outOfBand).toContain('swap it for `committed`');
   });
 
   it('includes the worktree section only when a worktree path is set', () => {
@@ -112,27 +112,27 @@ describe('buildClaudeCodeSystemPrompt', () => {
     });
     expect(prompt).toContain('## Git Worktree Environment');
     expect(prompt).toContain('/tmp/wt/session-1');
-    expect(prompt).toContain('do not modify files in the main checkout unless explicitly asked');
+    expect(prompt).toContain('edit the main checkout only when explicitly asked');
     expect(buildClaudeCodeSystemPrompt({})).not.toContain('## Git Worktree Environment');
   });
 
   it('retains the key behavioral rules after prose tightening', () => {
     const prompt = buildClaudeCodeSystemPrompt({ hasSessionNaming: true });
-    expect(prompt).toContain('Prefer charts over text tables');
-    expect(prompt).toContain('never manually');
-    expect(prompt).toContain('pre-fill defaults');
+    expect(prompt).toContain('Prefer charts to text tables');
+    expect(prompt).toContain('never by hand');
+    expect(prompt).toContain('with defaults filled in');
     expect(prompt).toContain('[relativeName](/absolute/path/to/file.ext)');
     expect(prompt).toContain('%20');
     expect(prompt).toContain('`mcp__nimbalyst-host__developer_git_commit_proposal`');
     expect(prompt).toContain('Fixes #123');
-    expect(prompt).toContain('never invent an issue key');
+    expect(prompt).toContain('never invent a key');
   });
 
   it('documents only the current custom-editor embed contract', () => {
     const prompt = buildClaudeCodeSystemPrompt({});
 
     expect(prompt).toContain('[Label](relative/path/file.ext "width=1000 height=650")');
-    expect(prompt).toContain('Never use the legacy `{mockup:...}` image-attribute syntax');
+    expect(prompt).toContain('Never use the legacy `{mockup:...}` syntax');
     expect(prompt).not.toContain('](screenshot.png){mockup:');
   });
 
