@@ -22,6 +22,7 @@ export interface OpenCodePermissionContext {
   workspacePath: string;
   permissionsPath: string;
   signal: AbortSignal;
+  onPrompt?: () => void;
 }
 
 export interface OpenCodePermissionHost {

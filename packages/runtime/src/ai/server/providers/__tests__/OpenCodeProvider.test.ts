@@ -601,16 +601,18 @@ describe('OpenCodeProvider', () => {
     const resolved = vi.fn();
     provider.on('toolPermission:pending', pending);
     provider.on('toolPermission:resolved', resolved);
+    const onPrompt = vi.fn();
     const decisionPromise = protocol.getPermissionHost().resolvePermission({
       id: 'permission-1', sessionId: 'oc-session-1', permission: 'external_directory',
       patterns: ['/tmp/*'], always: ['/tmp/*'], metadata: {},
     }, {
       sessionId: 'nim-session-1', workspacePath: '/workspace', permissionsPath: '/project',
-      signal: new AbortController().signal,
+      signal: new AbortController().signal, onPrompt,
     });
     await vi.waitFor(() => expect(pending).toHaveBeenCalledWith(expect.objectContaining({
       requestId: 'permission-1', sessionId: 'nim-session-1', workspacePath: '/workspace',
     })));
+    expect(onPrompt).toHaveBeenCalledOnce();
     provider.resolveToolPermission('permission-1', { decision: 'allow', scope: 'always' });
     await expect(decisionPromise).resolves.toEqual({ decision: 'allow', scope: 'always' });
     expect(resolved).toHaveBeenCalledWith(expect.objectContaining({

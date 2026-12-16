@@ -16,17 +16,20 @@ async function fixture() {
 }
 
 describe('session instruction selection at creation', () => {
-  it('snapshots the bundled development profile without a project folder', async () => {
+  it.each(['openai-codex', 'opencode'])('snapshots development locations without a project folder for %s', async (provider) => {
     const snapshot = await snapshotSessionInstructions({
       instructionFile: 'builtin:nimbalyst-development',
       skipDefaultInstructions: true,
-    }, undefined, 'openai-codex');
+    }, undefined, provider);
 
     expect(snapshot.skipDefaultInstructions).toBe(true);
     expect(snapshot.instructionSnapshot?.path).toBe('builtin:nimbalyst-development');
     const content = snapshot.instructionSnapshot!.content;
     expect(content).toContain('`bosikas/nimbalyst`');
     expect(content).toContain('`bosikas/nimbalyst-extensions`');
+    expect(content).toContain('~/Documents/nimbalyst');
+    expect(content).toContain('~/Documents/code/nimbalyst-extensions/awm');
+    expect(content).toContain('src/manager-ui/ManagerView.tsx');
     expect(snapshot.instructionSnapshot?.sha256).toBe(createHash('sha256').update(content).digest('hex'));
   });
   it('keeps existing defaults and never inherits a caller snapshot', async () => {

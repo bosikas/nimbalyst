@@ -389,7 +389,7 @@ describe('OpenCodeSDKProtocol', () => {
     }
   });
 
-  it('pauses for a permission.asked decision and replies before the turn completes', async () => {
+  it.each([true, false])('only shows permission events when the host prompts (prompted=%s)', async (prompted) => {
     const sseEvents: OpenCodeSSEEvent[] = [
       {
         type: 'permission.asked',
@@ -398,18 +398,32 @@ describe('OpenCodeSDKProtocol', () => {
           patterns: ['/tmp/*'], always: ['/tmp/*'], metadata: { path: '/tmp/scratch.txt' },
         },
       },
+      { type: 'permission.replied', properties: { sessionID: 'oc-session-1', requestID: 'permission-1', reply: 'once' } },
       { type: 'session.idle', properties: { sessionID: 'oc-session-1' } },
     ];
     const { loadSdkModule, permissionReplyFn } = createMockSdkModule(sseEvents);
-    const resolvePermission = vi.fn(async () => ({ decision: 'allow' as const, scope: 'once' as const }));
+    const answer = Promise.withResolvers<void>();
+    const resolvePermission = vi.fn(async (_request: unknown, context: { onPrompt?: () => void }) => {
+      if (prompted) {
+        context.onPrompt?.();
+        await answer.promise;
+      }
+      return { decision: 'allow' as const, scope: 'once' as const };
+    });
     const protocol = new OpenCodeSDKProtocol(loadSdkModule, { resolvePermission });
     const session = await protocol.createSession({
       workspacePath: '/workspace',
       raw: { permissionsPath: '/project', abortSignal: new AbortController().signal },
     });
     const emitted: any[] = [];
-    for await (const event of protocol.sendMessage(session, { content: 'test', sessionId: 'nim-session-1' })) emitted.push(event);
+    for await (const event of protocol.sendMessage(session, { content: 'test', sessionId: 'nim-session-1' })) {
+      emitted.push(event);
+      if ((event.metadata?.rawEvent as OpenCodeSSEEvent)?.type === 'permission.asked') answer.resolve();
+    }
 
+    const permissions = emitted.map(event => event.metadata?.rawEvent?.type)
+      .filter(type => type?.startsWith('permission.'));
+    expect(permissions).toEqual(prompted ? ['permission.asked', 'permission.replied'] : []);
     expect(resolvePermission).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'permission-1', sessionId: 'oc-session-1', permission: 'external_directory', patterns: ['/tmp/*'], always: ['/tmp/*'] }),
       expect.objectContaining({ sessionId: 'nim-session-1', workspacePath: '/workspace', permissionsPath: '/project' }),

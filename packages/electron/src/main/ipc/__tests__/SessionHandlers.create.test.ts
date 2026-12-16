@@ -11,15 +11,15 @@ beforeAll(async () => {
   await registerSessionHandlers();
 }, 60_000);
 
-it('saves the bundled startup snapshot on an existing unsent session', async () => {
-  h.get.mockResolvedValueOnce({ id: 'profile', provider: 'openai-codex', workspacePath: '/p', messages: [] });
+it.each(['openai-codex', 'opencode'])('saves the bundled startup snapshot on an unsent %s session', async (provider) => {
+  h.get.mockResolvedValueOnce({ id: 'profile', provider, workspacePath: '/p', messages: [] });
   h.updateMetadata.mockClear();
   const toggle = h.handlers.get('sessions:set-development-profile');
   expect(toggle).toBeTypeOf('function');
   const selection = await toggle!({}, { sessionId: 'profile', workspacePath: '/p', enabled: true });
   expect(selection).toMatchObject({ skipDefaultInstructions: true, instructionSnapshot: { path: 'builtin:nimbalyst-development' } });
   expect(h.updateMetadata).toHaveBeenLastCalledWith('profile', expect.objectContaining({
-    startupInstructionGuard: { provider: 'openai-codex', workspacePath: '/p' },
+    startupInstructionGuard: { provider, workspacePath: '/p' },
     metadata: expect.objectContaining({ instructionSnapshot: selection.instructionSnapshot, skipDefaultInstructions: true }),
   }));
   h.updateMetadata.mockClear();

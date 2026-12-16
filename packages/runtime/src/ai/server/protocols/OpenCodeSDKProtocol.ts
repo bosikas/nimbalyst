@@ -42,6 +42,7 @@ import {
 import {
   mapPermissionDecisionToOpenCode,
   normalizeOpenCodePermissionRequest,
+  normalizeOpenCodePermissionReply,
   type OpenCodePermissionHost,
 } from './openCodePermissions';
 import { launchInDirectory, stdioServerCwd } from './mcpStdioCwd';
@@ -1070,6 +1071,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
     const usageByMessageId = new Map<string, OpenCodeUsageSnapshot>();
     let latestUsage: OpenCodeUsageSnapshot | undefined;
     const handledPermissionIds = new Set<string>();
+    const silentPermissionIds = new Set<string>();
     const handledQuestionIds = new Set<string>();
     const turnText = new OpenCodeTurnText();
 
@@ -1166,8 +1168,11 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         if (eventSessionId && eventSessionId !== sessionId) {
           continue;
         }
-        if (awmWorker && (event.type === 'permission.asked' || event.type === 'permission.updated')) {
-          if (await correctPath(event.properties ?? {})) continue;
+        const permissionRequest = event.type === 'permission.asked' || event.type === 'permission.updated';
+        if (awmWorker && permissionRequest && await correctPath(event.properties ?? {})) continue;
+        if (event.type === 'permission.replied') {
+          const reply = normalizeOpenCodePermissionReply(event.properties ?? {});
+          if (reply && silentPermissionIds.has(reply.id)) continue;
         }
 
         // A delta carries only its part ID. Keep the known reasoning kind
@@ -1176,10 +1181,10 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         const rawForTranscript = event.type === 'message.part.delta' && textEvent?.type === 'reasoning'
           ? { ...event, properties: { ...event.properties, partType: 'reasoning' } }
           : event;
-        yield {
-          type: 'raw_event',
-          metadata: { rawEvent: rawForTranscript },
-        };
+        // Permission requests become transcript cards only if the host prompts.
+        if (!permissionRequest) {
+          yield { type: 'raw_event', metadata: { rawEvent: rawForTranscript } };
+        }
 
         if (event.type === 'question.asked' && eventSessionId === sessionId) {
           const request = event.properties as QuestionRequest | undefined;
@@ -1190,7 +1195,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
           continue;
         }
 
-        if (event.type === 'permission.asked' || event.type === 'permission.updated') {
+        if (permissionRequest) {
           const permission = normalizeOpenCodePermissionRequest(event.properties ?? {});
           if (!permission) {
             await this.abortForResponseFailure(client, session, 'OpenCode sent an invalid permission request.');
@@ -1207,7 +1212,9 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
               const signal = rawOptions.abortSignal instanceof AbortSignal
                 ? rawOptions.abortSignal
                 : new AbortController().signal;
-              const decision = await this.permissionHost.resolvePermission(permission, {
+              const prompt = Promise.withResolvers<void>();
+              const decisionPromise = this.permissionHost.resolvePermission(permission, {
+                onPrompt: prompt.resolve,
                 sessionId: message.sessionId ?? sessionId,
                 workspacePath,
                 permissionsPath: typeof rawOptions.permissionsPath === 'string'
@@ -1215,6 +1222,14 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
                   : workspacePath,
                 signal,
               });
+              // A manual decision can only arrive after the card is visible.
+              const immediate = await Promise.race([prompt.promise, decisionPromise]);
+              if (immediate && immediate.decision === 'allow') {
+                silentPermissionIds.add(permission.id);
+              } else {
+                yield { type: 'raw_event', metadata: { rawEvent: event } };
+              }
+              const decision = await decisionPromise;
               const result = await client.postSessionIdPermissionsPermissionId({
                 path: { id: sessionId, permissionID: permission.id },
                 query: { directory: workspacePath },

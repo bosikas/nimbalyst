@@ -767,6 +767,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
       isDestructive: false,
       warnings: [],
       signal: context.signal,
+      onPrompt: context.onPrompt,
       suppressAlwaysAllowRule: request.always.length === 0,
     });
   }

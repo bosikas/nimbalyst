@@ -415,6 +415,8 @@ export class ToolPermissionService {
     isDestructive: boolean;
     warnings?: string[];
     signal: AbortSignal;
+    /** Called only when the request needs a user decision. */
+    onPrompt?: () => void;
     /** Name of the teammate requesting permission (undefined for lead agent) */
     teammateName?: string;
     /**
@@ -556,6 +558,7 @@ export class ToolPermissionService {
     });
 
     // Emit pending event for UI
+    options.onPrompt?.();
     this.emit('toolPermission:pending', {
       requestId,
       sessionId,
