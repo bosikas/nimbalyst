@@ -271,6 +271,29 @@ describe('OpenCodeSDKProtocol', () => {
     }
   });
 
+  it('stops a successful worker and its tools before reporting completion', async () => {
+    const { spawn } = await import('child_process');
+    const sdk = createMockSdkModule([{ type: 'session.idle', properties: { sessionID: 'oc-session-1' } }]);
+    const protocol = new OpenCodeSDKProtocol(sdk.loadSdkModule);
+    const options = {
+      workspacePath: '/tmp/test',
+      raw: { skipDefaultInstructions: true },
+      mcpServers: { 'nimbalyst-awm': { type: 'sse' as const, url: 'http://localhost/awm' } },
+    };
+    const session = await protocol.createSession(options);
+    const server = vi.mocked(spawn).mock.results.at(-1)?.value;
+    for await (const event of protocol.sendMessage(session, { content: 'test' })) {
+      if (event.type === 'complete') {
+        expect(server.kill).toHaveBeenCalledWith('SIGTERM');
+        const resumed = await protocol.resumeSession(session.id, options);
+        expect(vi.mocked(spawn).mock.results.at(-1)?.value).not.toBe(server);
+        protocol.cleanupSession(resumed);
+        return;
+      }
+    }
+    throw new Error('Missing completion');
+  });
+
   it('retires the failed worker server before AWM can hand the same checkout to a replacement', async () => {
     const { spawn } = await import('child_process');
     const sdk = createMockSdkModule([]);

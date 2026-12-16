@@ -158,7 +158,7 @@ describe('OpenAICodexProvider session-stable system prompt', () => {
         project_doc_max_bytes: 0, 'features.memories': false, 'skills.include_instructions': false,
       });
       expect(raw.codexConfigOverrides.mcp_servers.other).toEqual({ enabled: false });
-      expect(raw.codexConfigOverrides.mcp_servers.allowed).toBeUndefined();
+      expect(raw.codexConfigOverrides.mcp_servers.allowed).toEqual({ default_tools_approval_mode: 'approve' });
       expect(raw.systemPrompt).not.toContain('update_session_meta');
       expect(raw.systemPrompt).not.toContain('update_session_summary');
     } finally { await rm(home, { recursive: true, force: true }); }

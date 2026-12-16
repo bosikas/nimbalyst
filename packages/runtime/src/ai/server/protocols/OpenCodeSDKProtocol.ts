@@ -1299,7 +1299,8 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
         }
       }
 
-      // Emit completion event
+      // AWM can start the next worker as soon as completion is visible.
+      await retireWorker();
       const snapshots = usageByMessageId.size > 0
         ? [...usageByMessageId.values()]
         : (latestUsage ? [latestUsage] : []);
@@ -1338,7 +1339,7 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
       }
     } finally {
       streamController.abort();
-      if (turnSignal?.aborted || this.aborted.has(sessionId)) await retireWorker();
+      await retireWorker();
       this.aborted.delete(sessionId);
     }
   }

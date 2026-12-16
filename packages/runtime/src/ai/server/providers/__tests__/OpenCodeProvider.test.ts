@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
+import { ManualIdleScheduler } from './ManualIdleScheduler';
 import { OpenCodeProvider } from '../OpenCodeProvider';
 import { configureMcpServers } from '../../services/mcpServerConfig';
 import { EventEmitter } from 'events';
@@ -845,6 +846,44 @@ describe('OpenCodeProvider', () => {
     const sessionData = provider.getProviderSessionData('session-save');
     expect(sessionData.providerSessionId).toBe('oc-session-1');
     expect(sessionData.openCodeSessionId).toBe('oc-session-1');
+  });
+
+  it('expires idle servers but keeps the next turn alive and resumes the saved conversation', async () => {
+    const scheduler = new ManualIdleScheduler();
+    const protocol = createMockProtocol([{ type: 'text', content: 'hello' }]);
+    const provider = new OpenCodeProvider({ protocol, idleProtocolSessionScheduler: scheduler });
+    await provider.initialize({ model: 'opencode:default' });
+    const turn = () => provider.sendMessage('test', undefined, 'chat', [], process.cwd());
+    for await (const _ of turn()) { /* drain */ }
+    scheduler.advanceBy(59_999);
+    const active = turn();
+    await active.next();
+    scheduler.advanceBy(60_001);
+    expect(protocol.cleanupSession).not.toHaveBeenCalled();
+    for await (const _ of active) { /* drain */ }
+    scheduler.advanceBy(60_000);
+    expect(protocol.cleanupSession).toHaveBeenCalledOnce();
+    for await (const _ of turn()) { /* drain */ }
+    expect(protocol.resumeSession).toHaveBeenLastCalledWith('oc-session-1', expect.anything());
+    provider.destroy();
+    scheduler.advanceBy(60_000);
+    expect(protocol.cleanupSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the server alive during compaction and releases it after another idle minute', async () => {
+    const scheduler = new ManualIdleScheduler();
+    const protocol = createMockProtocol();
+    const provider = new OpenCodeProvider({ protocol, idleProtocolSessionScheduler: scheduler });
+    await provider.initialize({ model: 'opencode:default' });
+    for await (const _ of provider.sendMessage('test', undefined, 'chat', [], process.cwd())) { /* drain */ }
+    protocol.compactSession = vi.fn(async () => {
+      scheduler.advanceBy(90_000);
+      expect(protocol.cleanupSession).not.toHaveBeenCalled();
+    });
+    await provider.compactSession('chat');
+    scheduler.advanceBy(60_000);
+    expect(protocol.cleanupSession).toHaveBeenCalledOnce();
+    provider.destroy();
   });
 
   it('resumes existing session when provider session data exists', async () => {

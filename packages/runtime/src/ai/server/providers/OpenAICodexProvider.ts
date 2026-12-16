@@ -6,6 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
 import OpenAI from 'openai';
+import { ProtocolSessionIdle, type ProtocolSessionIdleScheduler } from './ProtocolSessionIdle';
 import { BaseAgentProvider } from './BaseAgentProvider';
 import { buildUserMessageAddition } from './documentContextUtils';
 import { describeUnusableWorkspacePath } from './workspacePreconditions';
@@ -78,11 +79,6 @@ export interface CodexProtocol extends AgentProtocol {
   setApiKey?(apiKey: string): void;
 }
 
-interface ProtocolSessionIdleScheduler {
-  setTimeout(callback: () => void, timeoutMs: number): ReturnType<typeof setTimeout>;
-  clearTimeout(handle: ReturnType<typeof setTimeout>): void;
-}
-
 interface OpenAICodexProviderDeps {
   protocol?: CodexProtocol;
   permissionService?: ToolPermissionService;
@@ -151,7 +147,6 @@ export function changedConfigurationParts(previousKey: string | undefined, nextK
 
 export class OpenAICodexProvider extends BaseAgentProvider {
   static readonly DEFAULT_MODEL = DEFAULT_MODELS['openai-codex'];
-  private static readonly APP_SERVER_IDLE_TIMEOUT_MS = 60_000;
   private static readonly CODEX_EXECUTION_PATTERN = 'OpenAICodex(agent-run:*)';
   private static readonly FALLBACK_MODELS: ReadonlyArray<{
     id: string;
@@ -285,13 +280,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
    */
   private readonly liveProtocolSessions = new Map<string, ProtocolSession>();
   private readonly liveProtocolSessionPermissionKeys = new Map<string, string>();
-  private readonly activeProtocolSessionCounts = new Map<string, number>();
-  private readonly protocolSessionIdleTimers = new Map<
-    string,
-    ReturnType<typeof setTimeout>
-  >();
-  private readonly idleProtocolSessionTimeoutMs: number;
-  private readonly idleProtocolSessionScheduler: ProtocolSessionIdleScheduler;
+  private readonly idle: ProtocolSessionIdle;
 
   // Analytics initialization data, captured during first sendMessage call
   private _initData: {
@@ -395,12 +384,11 @@ export class OpenAICodexProvider extends BaseAgentProvider {
   constructor(config?: { apiKey?: string }, deps?: OpenAICodexProviderDeps) {
     super();
     const apiKey = config?.apiKey || '';
-    this.idleProtocolSessionTimeoutMs = deps?.idleProtocolSessionTimeoutMs
-      ?? OpenAICodexProvider.APP_SERVER_IDLE_TIMEOUT_MS;
-    this.idleProtocolSessionScheduler = deps?.idleProtocolSessionScheduler ?? {
-      setTimeout: (callback, timeoutMs) => setTimeout(callback, timeoutMs),
-      clearTimeout: (handle) => clearTimeout(handle),
-    };
+    this.idle = new ProtocolSessionIdle(
+      (id, ms) => this.evictLiveProtocolSession(id, `idle for ${ms}ms`),
+      deps?.idleProtocolSessionScheduler,
+      deps?.idleProtocolSessionTimeoutMs,
+    );
 
     // Resolve transport: explicit dep > registered resolver > SDK-specific test
     // deps > default 'app-server'.
@@ -1170,9 +1158,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
       // The protocol turn owns the child from this point onward. Keeping the
       // prior idle deadline through prompt preparation means an early setup
       // error cannot accidentally remove the only eviction deadline.
-      this.cancelProtocolSessionIdleTimer(sessionId);
-      const activeCount = this.activeProtocolSessionCounts.get(sessionId) ?? 0;
-      this.activeProtocolSessionCounts.set(sessionId, activeCount + 1);
+      this.idle.begin(sessionId);
     }
 
     try {
@@ -1622,16 +1608,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
         this.codexApprovalTurns.delete(sessionId);
       }
       if (sessionId) {
-        const remainingTurns = Math.max(
-          0,
-          (this.activeProtocolSessionCounts.get(sessionId) ?? 1) - 1,
-        );
-        if (remainingTurns > 0) {
-          this.activeProtocolSessionCounts.set(sessionId, remainingTurns);
-        } else {
-          this.activeProtocolSessionCounts.delete(sessionId);
-          this.armProtocolSessionIdleTimer(sessionId);
-        }
+        this.idle.end(sessionId, this.transport === 'app-server' && this.liveProtocolSessions.has(sessionId));
       }
     }
   }
@@ -1642,7 +1619,7 @@ export class OpenAICodexProvider extends BaseAgentProvider {
    */
   private evictLiveProtocolSession(sessionId: string | undefined, reason: string): void {
     if (!sessionId) return;
-    this.cancelProtocolSessionIdleTimer(sessionId);
+    this.idle.cancel(sessionId);
     const cached = this.liveProtocolSessions.get(sessionId);
     this.liveProtocolSessionPermissionKeys.delete(sessionId);
     if (!cached) return;
@@ -1650,31 +1627,6 @@ export class OpenAICodexProvider extends BaseAgentProvider {
     console.log(`[CODEX] Stopping app-server for session ${sessionId}: ${reason}`);
     try { this.protocol.cleanupSession(cached); }
     catch (err) { console.warn('[CODEX] protocol.cleanupSession threw during eviction:', err); }
-  }
-
-  private cancelProtocolSessionIdleTimer(sessionId: string | undefined): void {
-    if (!sessionId) return;
-    const timer = this.protocolSessionIdleTimers.get(sessionId);
-    if (!timer) return;
-    this.protocolSessionIdleTimers.delete(sessionId);
-    this.idleProtocolSessionScheduler.clearTimeout(timer);
-  }
-
-  private armProtocolSessionIdleTimer(sessionId: string): void {
-    this.cancelProtocolSessionIdleTimer(sessionId);
-    if (this.transport !== 'app-server') return;
-    if (!this.liveProtocolSessions.has(sessionId)) return;
-    if (!Number.isFinite(this.idleProtocolSessionTimeoutMs) || this.idleProtocolSessionTimeoutMs < 0) return;
-
-    const timer = this.idleProtocolSessionScheduler.setTimeout(() => {
-      this.protocolSessionIdleTimers.delete(sessionId);
-      if ((this.activeProtocolSessionCounts.get(sessionId) ?? 0) > 0) return;
-      // evictLiveProtocolSession intentionally preserves ProviderSessionManager's
-      // persisted thread id so a later turn resumes instead of starting over.
-      this.evictLiveProtocolSession(sessionId, `idle for ${this.idleProtocolSessionTimeoutMs}ms`);
-    }, this.idleProtocolSessionTimeoutMs);
-    this.protocolSessionIdleTimers.set(sessionId, timer);
-    (timer as { unref?: () => void }).unref?.();
   }
 
   /**
@@ -2044,18 +1996,14 @@ export class OpenAICodexProvider extends BaseAgentProvider {
    * Call this when a session is deleted or no longer needed.
    */
   cleanupSession(sessionId: string): void {
-    this.activeProtocolSessionCounts.delete(sessionId);
+    this.idle.forget(sessionId);
     this.evictLiveProtocolSession(sessionId, 'session cleanup');
     this.sessions.deleteSession(sessionId);
     this.appServerNotificationDeduper.delete(sessionId);
   }
 
   destroy(): void {
-    for (const timer of this.protocolSessionIdleTimers.values()) {
-      this.idleProtocolSessionScheduler.clearTimeout(timer);
-    }
-    this.protocolSessionIdleTimers.clear();
-    this.activeProtocolSessionCounts.clear();
+    this.idle.clear();
     // Tear down every live ProtocolSession so we don't orphan codex child
     // processes when the provider is replaced (e.g., on API key rotation).
     if (this.liveProtocolSessions.size > 0) {

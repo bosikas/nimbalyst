@@ -39,6 +39,7 @@ import {
   type OpenCodePermissionContext,
   type OpenCodePermissionRequest,
 } from '../protocols/openCodePermissions';
+import { ProtocolSessionIdle, type ProtocolSessionIdleScheduler } from './ProtocolSessionIdle';
 import type { ProtocolSession } from '../protocols/ProtocolInterface';
 import {
   toAskUserQuestions,
@@ -65,6 +66,7 @@ import {
 } from './openCode/OpenCodeModelCatalog';
 
 interface OpenCodeProviderDeps {
+  idleProtocolSessionScheduler?: ProtocolSessionIdleScheduler;
   protocol?: OpenCodeSDKProtocol;
   permissionService?: ToolPermissionService;
 }
@@ -77,6 +79,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
   private readonly permissionService: ToolPermissionService | null;
   private readonly mcpConfigService: McpConfigService;
   private readonly liveProtocolSessions = new Map<string, ProtocolSession>();
+  private readonly idle: ProtocolSessionIdle;
   private readonly pendingQuestions = new Map<string, {
     sessionId: string;
     resolve: (result: OpenCodeQuestionAnswer) => void;
@@ -110,6 +113,12 @@ export class OpenCodeProvider extends BaseAgentProvider {
 
     // Initialize protocol (or use injected for testing)
     this.protocol = deps?.protocol || new OpenCodeSDKProtocol();
+    this.idle = new ProtocolSessionIdle(id => {
+      const session = this.liveProtocolSessions.get(id);
+      if (!session) return;
+      this.liveProtocolSessions.delete(id);
+      this.protocol.cleanupSession(session);
+    }, deps?.idleProtocolSessionScheduler);
     this.protocol.setPermissionHost?.({
       resolvePermission: (request, context) => this.resolveOpenCodePermission(request, context),
     });
@@ -226,9 +235,14 @@ export class OpenCodeProvider extends BaseAgentProvider {
     sessionId: string,
     options?: { workspacePath?: string; providerSessionId?: string },
   ): Promise<void> {
-    const session = this.liveProtocolSessions.get(sessionId)
-      ?? await this.resumeSessionForCompaction(sessionId, options);
-    await this.protocol.compactSession(session);
+    this.idle.begin(sessionId);
+    try {
+      const session = this.liveProtocolSessions.get(sessionId)
+        ?? await this.resumeSessionForCompaction(sessionId, options);
+      await this.protocol.compactSession(session);
+    } finally {
+      this.idle.end(sessionId, this.liveProtocolSessions.has(sessionId));
+    }
   }
 
   private async resumeSessionForCompaction(
@@ -369,6 +383,8 @@ export class OpenCodeProvider extends BaseAgentProvider {
 
     let fullText = '';
 
+    if (sessionId) this.idle.begin(sessionId);
+    let transient: ProtocolSession | undefined;
     try {
       // Get or create protocol session
       const existingSessionId = this.sessions.getSessionId(sessionId || '');
@@ -412,6 +428,8 @@ export class OpenCodeProvider extends BaseAgentProvider {
         ? await this.protocol.resumeSession(existingSessionId, sessionOptions)
         : await this.protocol.createSession(sessionOptions);
 
+      if (!sessionId || (skipDefaultInstructions && mcpServers['nimbalyst-awm'])) transient = session;
+
       // Persist the provider session ID before the turn runs so an aborted or
       // errored turn 1 still leaves a resumable OpenCode session behind.
       if (sessionId && session.id && session.id !== existingSessionId) {
@@ -440,8 +458,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
         }
       }
       if (abortController.signal.aborted) {
-        this.protocol.cleanupSession(session);
-        if (sessionId && this.liveProtocolSessions.get(sessionId) === session) this.liveProtocolSessions.delete(sessionId);
+        transient = session;
         return;
       }
 
@@ -583,25 +600,22 @@ export class OpenCodeProvider extends BaseAgentProvider {
         yield { type: 'error', error: errorMessage };
       }
     } finally {
+      // An immediate follow-up can already own the same native conversation.
+      if (transient && (!sessionId || this.liveProtocolSessions.get(sessionId) === transient)) {
+        if (sessionId) this.liveProtocolSessions.delete(sessionId);
+        this.protocol.cleanupSession(transient);
+      }
+      if (sessionId) this.idle.end(sessionId, this.liveProtocolSessions.has(sessionId));
       if (this.abortController === abortController) {
         this.abortController = null;
       }
     }
   }
 
-  /**
-   * Release every protocol session this instance opened.
-   *
-   * `destroy()` is the hook the host actually reaches --
-   * `ProviderFactory.destroyProvider` runs on session delete, archive, worktree
-   * teardown and app shutdown, and provider instances are cached per session,
-   * so there is no earlier point at which these entries stop being needed.
-   * Without this the ProtocolSession (and the OpenCode server reference behind
-   * it) was retained for the life of the process (#574).
-   */
   destroy(): void {
     this.permissionService?.rejectAllPending();
     this.permissionService?.clearSessionCache();
+    this.idle.clear();
     for (const session of this.liveProtocolSessions.values()) {
       try {
         this.protocol.cleanupSession(session);
