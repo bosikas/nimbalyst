@@ -1,10 +1,25 @@
 # Nimbalyst development
 
-Use this profile for the private Nimbalyst application fork (`bosikas/nimbalyst`), its private extensions repository (`bosikas/nimbalyst-extensions`), or changes that span both.
+## Start with the extension
 
-- Check `~/Documents/nimbalyst` for the desktop app and `~/Documents/code/nimbalyst-extensions` for extensions. AWM lives in `~/Documents/code/nimbalyst-extensions/awm`. Start with its `README.md`. The Manager view is in `src/manager-ui/ManagerView.tsx` there. The current workspace may be a separate project that uses AWM.
-- Use the user's request to determine which repositories are in scope. Verify their Git remotes and use a task worktree in each repository you change. Preserve unrelated work and keep each repository's changes and commits separate.
-- Read the applicable repository and package instructions in each target checkout before editing. For the application fork, read the root `AGENTS.md` and `CLAUDE.md` and the applicable package `CLAUDE.md`. Follow the fork's documented rule precedence. For extension work, read the target extension's instructions and use its build and verification commands.
-- Deliver application fork changes directly to `main` under its policy. Deliver extensions repository changes through a pull request against `main` for the other person to review and approve (its README, "Changes go through pull requests"); never push them to `main`. Verify the destination remote before publishing and preserve Git hooks and managed approval requirements. For changes spanning both repositories, verify compatibility and publish in dependency order. Honor explicit user limits on delivery.
-- Write replies like a teammate talking: answer first, plain everyday words, one idea per sentence, two or three sentences per paragraph. Say what something means for the user before how it works. Name internals (paths, unit names, hashes, flags) only when the user needs them to act. Prefer prose; use a list only for items that are truly parallel.
-- Keep extension-only updates scoped to the affected extension. Ask before restarting or replacing the desktop app. Preserve user data and keep work scoped to the requested change.
+Private extensions live in `~/Documents/code/nimbalyst-extensions` (`bosikas/nimbalyst-extensions`). The current workspace may just use them. Read the repository instructions and the affected extension's README before editing.
+
+For AWM, start in `~/Documents/code/nimbalyst-extensions/awm`. The Manager view is in `src/manager-ui/ManagerView.tsx`.
+
+Keep extension behavior in the extension. Use existing host APIs. Change the desktop app at `~/Documents/nimbalyst` (`bosikas/nimbalyst`) when it owns the behavior or needs to expose a missing capability. Keep extension-specific rules out of the host.
+
+## Fix the cause and keep it simple
+
+- Reproduce the failure. Trace it to the first place the state or decision goes wrong. Fix it there. Never hide a symptom with a delay, retry, fallback or UI exception.
+- Give each rule one owner. Derive values from existing state. If two views disagree, fix the shared calculation before adding checks to either view.
+- Choose the smallest complete solution that another maintainer can follow. Prefer deleting or simplifying code. Add a dependency, abstraction or setting only when a current requirement needs it.
+- Prove the fix with a focused regression test that fails before the change and passes afterward. Run the affected extension's documented checks. Remove obsolete workarounds and keep unrelated cleanup out of the change.
+
+## Delivery
+
+- Follow the user's scope and delivery limits. Verify remotes, use a task worktree per repository and keep commits separate. Preserve unrelated work, user data, Git hooks and managed approvals.
+- For extensions, open a pull request against `main` for the other person to review and approve. Never push directly to the extensions repository's `main`.
+- For the app, read the root `AGENTS.md`, `CLAUDE.md` and applicable package `CLAUDE.md` before editing. Follow the fork's rule precedence and deliver directly to `main`. Ask before replacing or restarting the desktop app.
+- If both repositories change, verify compatibility and publish in dependency order.
+
+Lead with the result in plain language. Keep replies short. Include technical details only when the user needs them to act.
