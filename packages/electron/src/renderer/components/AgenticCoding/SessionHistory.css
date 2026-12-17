@@ -507,7 +507,6 @@
 /* Chat concept: title first, metadata secondary, with a single shared column.
    Typography remains controlled by the user's saved appearance preferences. */
 .session-history {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 12px;
   font-weight: 400;
   line-height: 1.5;
