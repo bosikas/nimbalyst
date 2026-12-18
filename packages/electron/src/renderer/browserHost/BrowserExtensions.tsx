@@ -98,7 +98,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   const phone = narrow && phoneSessions;
   const [selection, setView] = useState(phone ? phonePanels.desk : 'sessions');
   const [chat, setChat] = useState<string>();
-  const [installed, setInstalled] = useState<BrowserHostExtension[]>([]);
+  const [installed, setInstalled] = useState<BrowserHostExtension[] | null>(null);
   const [error, setError] = useState('');
   const [navigationError, setNavigationError] = useState('');
   const refreshRailUsage = useBrowserRailStatus(request);
@@ -111,7 +111,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
     return () => controller.abort();
   }, [request]);
 
-  const panels = installed.flatMap((extension) =>
+  const panels = (installed ?? []).flatMap((extension) =>
     (extension.panels ?? []).map((panel) => ({ extensionId: extension.id, panel, viewId: `${extension.id}/${panel.id}` })),
   ).sort((a, b) => (a.panel.order ?? 100) - (b.panel.order ?? 100));
   const tabs = panels.filter(p => p.viewId === phonePanels.desk || p.viewId === phonePanels.backlog);
@@ -123,7 +123,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
     setView('sessions');
   }, [openSession]);
   const openPanel = useCallback((id: string) => {
-    const target = installed.flatMap(entry => (entry.panels ?? [])
+    const target = (installed ?? []).flatMap(entry => (entry.panels ?? [])
       .filter(panel => panel.id === id || `${entry.id}.${panel.id}` === id)
       .map(panel => `${entry.id}/${panel.id}`))[0];
     if (target) { setView(target); setChat(undefined); }
@@ -147,6 +147,9 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
       </button>
     );
   }
+
+  // Don't mount Sessions (including permission requests) while discovering the initial Desk tab.
+  if (phone && installed === null && !error) return <p role="status">Loading workspace…</p>;
 
   return (
     <div className={phone ? 'browser-host-layout browser-phone' : 'browser-host-layout'}>
@@ -175,7 +178,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
         {view === 'installed' && (
           <section className="browser-host-automations" aria-label="Installed extensions">
             {error && <p role="status">{error}</p>}
-            <ul>{installed.map((extension) => (
+            <ul>{installed?.map((extension) => (
               <li key={extension.id}>
                 {extension.name} {extension.version} · {extension.enabled ? 'Enabled' : 'Disabled'}
                 {extension.panels?.map((panel) => (

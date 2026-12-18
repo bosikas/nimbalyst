@@ -3,7 +3,8 @@ import { constants } from 'node:fs';
 import { open, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
+import { createGzip } from 'node:zlib';
 import type { SessionData } from '@nimbalyst/runtime/ai/server/types';
 import {
   browserPromptImageLimit, type BrowserPromptImage,
@@ -73,6 +74,7 @@ const scheduleTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const weekdays = new Set(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 const loopbackHost = /^127\.0\.0\.1(?::\d{1,5})?$/;
 const assetPath = /^\/assets\/[\w][\w./-]*$/;
+const fingerprinted = /^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|mjs|css|woff2?)$/;
 const publicFiles = new Set(['/prism.js', '/manifest.webmanifest', '/phone-192.png', '/phone-512.png', '/phone-worker.js']);
 const contentTypes: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
@@ -94,6 +96,14 @@ const securityHeaders = {
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: securityHeaders });
+}
+
+function snapshot(request: Request, body: string) {
+  // The same snapshot may travel as plain JSON or gzip.
+  const etag = 'W/"' + createHash('sha256').update(body).digest('base64url') + '"';
+  const headers = { ...securityHeaders, ETag: etag };
+  if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+  return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
 }
 
 function failure(error: string, status: number): Response {
@@ -236,7 +246,10 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
         });
       }
       return new Response(new Uint8Array(data), {
-        headers: { ...securityHeaders, 'Content-Type': type },
+        headers: {
+          ...securityHeaders, 'Content-Type': type,
+          ...(fingerprinted.test(pathname) && { 'Cache-Control': 'private, max-age=31536000, immutable' }),
+        },
       });
     }
 
@@ -275,7 +288,10 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       return json(services.readWorkspaceEvents());
     }
     if (request.method === 'GET' && pathname === '/api/session-history' && services.listSessionHistory) {
-      return json(await services.listSessionHistory());
+      const history = await services.listSessionHistory();
+      if (url.searchParams.get('view') !== 'phone') return json(history);
+      // Keep workstream parents for ownership and navigation, even though only chats render.
+      return snapshot(request, JSON.stringify(history.filter(row => !row.isArchived)));
     }
     if (request.method === 'POST' && pathname === '/api/session-history/command' && services.invokeSessionHistory) {
       const input = await readBody(request);
@@ -489,12 +505,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
         currentTodos: metadata.currentTodos,
       },
     } satisfies BrowserHostSession);
-    const etag = `"${createHash('sha256').update(body).digest('base64url')}"`;
-    const headers = { ...securityHeaders, ETag: etag };
-    if (request.headers.get('if-none-match') === etag) {
-      return new Response(null, { status: 304, headers });
-    }
-    return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
+    return snapshot(request, body);
   };
 }
 
@@ -663,8 +674,24 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
       result = failure('Linux host request failed', 500);
     }
     request.resume();
-    response.writeHead(result.status, Object.fromEntries(result.headers));
-    response.end(Buffer.from(await result.arrayBuffer()));
+    const type = result.headers.get('content-type');
+    const text = type === 'text/javascript' || type === 'text/css' || type === 'application/json';
+    const headers = Object.fromEntries(result.headers);
+    if (text || result.status === 304) headers.vary = 'Accept-Encoding';
+    const gzip = request.headers['accept-encoding']?.split(',').some(value => {
+      const [encoding, quality] = value.trim().toLowerCase().split(/\s*;\s*q=/);
+      return encoding === 'gzip' && (quality === undefined || Number(quality) > 0);
+    });
+    const data = Buffer.from(await result.arrayBuffer());
+    if (text && gzip && data.length >= 1024) {
+      response.writeHead(result.status, { ...headers, 'Content-Encoding': 'gzip' });
+      pipeline(Readable.from([data]), createGzip({ level: 4 }), response, error => {
+        if (error) response.destroy(error);
+      });
+    } else {
+      response.writeHead(result.status, headers);
+      response.end(data);
+    }
   });
   server.once('close', dispose);
   await new Promise<void>((resolve, reject) => {

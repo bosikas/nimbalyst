@@ -278,6 +278,19 @@ describe('browser host', () => {
     try {
       expect((await get('/', headers)).text).not.toContain('browser-host-loopback-token');
       expect((await get('/manifest.webmanifest', headers)).code).toBe(200);
+      const source = 'export const content = "'.padEnd(4000, 'a') + '";';
+      await mkdir(join(rendererPath, 'assets'));
+      await writeFile(join(rendererPath, 'assets', 'main-AbcDef23.js'), source);
+      const asset = 'http://127.0.0.1:' + port + '/assets/main-AbcDef23.js';
+      const zipped = await fetch(asset, { headers: { 'accept-encoding': 'gzip' } });
+      expect(zipped.headers.get('cache-control')).toContain('immutable');
+      expect(zipped.headers.get('content-encoding')).toBe('gzip');
+      expect(zipped.headers.get('vary')).toBe('Accept-Encoding');
+      expect(await zipped.text()).toBe(source);
+      const plain = await fetch(asset, { headers: { 'accept-encoding': 'gzip;q=0' } });
+      expect(plain.headers.has('content-encoding')).toBe(false);
+      expect(await plain.text()).toBe(source);
+      expect((await fetch(new URL('/', asset))).headers.get('cache-control')).toBe('no-store');
       expect((await get('/api/phone-push', headers)).code).toBe(401);
       expect((await get('/api', { ...auth, origin: 'https://another.example.ts.net' })).code).toBe(403);
       expect((await get('/api', { ...auth, host: 'another.example.ts.net' })).code).toBe(403);
@@ -414,7 +427,7 @@ describe('browser host', () => {
   });
 
   it('serves the native session list model only after authentication', async () => {
-    const { request, services } = setup();
+    const { request, services, handle } = setup();
     const history = [{
       id: 'local', title: 'Local session', provider: 'codex', sessionType: 'session',
       workspaceId: '/example', worktreeId: null, parentSessionId: null,
@@ -423,7 +436,20 @@ describe('browser host', () => {
     }];
     Object.assign(services, { listSessionHistory: vi.fn(async () => history) });
     expect((await request('/api/session-history', 'GET', false)).status).toBe(401);
+    const current = history[0];
+    history.push({ ...current, id: 'archived', isArchived: true });
     expect(await (await request('/api/session-history')).json()).toEqual(history);
+    const path = '/api/session-history?view=phone';
+    const initial = await request(path);
+    expect(await initial.json()).toEqual([current]);
+    const headers = { 'if-none-match': initial.headers.get('etag')! };
+    const check = () => handle(new Request('http://127.0.0.1:17864' + path, {
+      headers: { ...headers, authorization: 'Bearer ' + token },
+    }));
+    expect((await handle(new Request('http://127.0.0.1:17864' + path, { headers }))).status).toBe(401);
+    expect((await check()).status).toBe(304);
+    current.processing = false;
+    expect(await (await check()).json()).toEqual([current]);
     expect(services.listSessions).not.toHaveBeenCalled();
   });
 

@@ -158,6 +158,9 @@ it('opens Desk first on phones, follows panel links into chat and returns to a s
     render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
       openSession={openSession} onOpenFile={vi.fn()} phoneSessions={{
         history: [session, { ...session, id: 'ask', title: 'Choose', hasPendingInteractivePrompt: true },
+          { ...session, id: 'root', sessionType: 'workstream', title: 'AWM run' },
+          { ...session, id: 'job', parentSessionId: 'root', title: 'Build job' },
+          { ...session, id: 'owned', ownerExtensionId: 'com.marius.awm', title: 'QA worker' },
           { ...session, id: 'old', title: 'Archived', isArchived: true, hasPendingInteractivePrompt: true }],
         render: id => <p>Chat {id}</p>, create: async () => 'new',
       }}><p>Desktop history</p></BrowserWorkspaceViews>);
@@ -173,6 +176,15 @@ it('opens Desk first on phones, follows panel links into chat and returns to a s
     fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }));
     expect(screen.getAllByRole('heading').map(h => h.textContent)).toEqual(['Sessions', 'Waiting for you1', 'Running1']);
     expect(screen.queryByText('Archived')).toBeNull();
+    expect(screen.queryByText('Build job')).toBeNull();
+    expect(screen.queryByText('QA worker')).toBeNull();
+    const toggle = screen.getByRole('button', { name: /AWM sessions/ });
+    fireEvent.click(toggle);
+    expect(screen.getByText('Build job').closest('button')).not.toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'worker' } });
+    expect(screen.getByText('QA worker').closest('button')).not.toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
     await screen.findByText('Allow Bash: pnpm test');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Allow' })); });
     expect(request).toHaveBeenCalledWith('/sessions/ask/permission', expect.objectContaining({
@@ -181,9 +193,12 @@ it('opens Desk first on phones, follows panel links into chat and returns to a s
     expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'INBOX' } });
     expect(screen.queryByText('Choose')).toBeNull();
+    const list = screen.getByRole('searchbox').closest('.browser-phone-sessions')!;
+    list.scrollTop = 137;
     fireEvent.click(screen.getByText('Inbox'));
     expect(screen.queryByRole('searchbox')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }));
+    expect(screen.getByRole('searchbox').closest('.browser-phone-sessions')?.scrollTop).toBe(137);
     fireEvent.click(screen.getByRole('button', { name: 'New session' }));
     await screen.findByText('Chat new');
     fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }));

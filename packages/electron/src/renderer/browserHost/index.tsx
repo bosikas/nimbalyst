@@ -20,6 +20,7 @@ import type { BrowserAntigravityChallenge, BrowserHostInfo, BrowserHostPromptRec
 import { getTheme, registerThemeContribution } from '@nimbalyst/runtime';
 import { applyThemeToDOM } from '../hooks/useTheme';
 import { BrowserWorkspaceViews } from './BrowserExtensions';
+import { PhoneIcon, usePhoneWidth } from './BrowserPhone';
 import { PhoneAlerts } from './PhoneAlerts';
 import BrowserFileView from './BrowserFileView';
 import { BrowserAntigravitySignIn } from './BrowserAntigravitySignIn';
@@ -238,12 +239,19 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
   const panelComponents = React.useMemo(() => createPanelHostComponents(PanelSession, {
     token, workspacePath, onOpenFile: setFilePath,
   }), [token, workspacePath]);
+  const phone = usePhoneWidth();
+  const historyTag = React.useRef<string | null>(null);
   const loadSessions = React.useCallback(async (signal: AbortSignal) => {
     const observedAt = nextBrowserObservation();
-    const response = await request(token, '/session-history', { signal });
-    return { observedAt, snapshot: await response.json() as BrowserHostSessionHistory };
-  }, [token]);
-  const applyHistory = React.useCallback(({ snapshot, observedAt }: Awaited<ReturnType<typeof loadSessions>>) => {
+    const headers = phone && historyTag.current ? { 'if-none-match': historyTag.current } : undefined;
+    const response = await request(token, phone ? '/session-history?view=phone' : '/session-history', { signal, headers });
+    if (response.status === 304) return null;
+    return { observedAt, tag: response.headers.get('etag'), snapshot: await response.json() as BrowserHostSessionHistory };
+  }, [token, phone]);
+  const applyHistory = React.useCallback((data: Awaited<ReturnType<typeof loadSessions>>) => {
+    if (!data) return;
+    const { snapshot, observedAt, tag } = data;
+    historyTag.current = tag;
     store.set(activeWorkspacePathAtom, workspacePath);
     store.set(sessionListWorkspaceAtom, workspacePath);
     store.set(sessionRegistryAtom, new Map(snapshot.map((session) => [session.id, session])));
@@ -329,7 +337,7 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
         connectionControl={
           <button className="browser-host-disconnect" type="button" onClick={disconnect}
             title={`Disconnect from ${info.workspaceName}`} aria-label={`Disconnect from ${info.workspaceName}`}>
-            <MaterialSymbol icon="link_off" size={20} />
+            {phone ? <PhoneIcon name="disconnect" /> : <MaterialSymbol icon="link_off" size={20} />}
           </button>
         }
         registerPanelBridge={registerPanelBridge} pdf={info.pdfName ? (

@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 
 export function PhoneAlerts({ request }: { request: (path: string, init?: RequestInit) => Promise<Response> }) {
   const [enabled, setEnabled] = useState(false);
@@ -46,7 +45,10 @@ export function PhoneAlerts({ request }: { request: (path: string, init?: Reques
   return <div className="phone-alerts">
     <button type="button" disabled={busy} aria-label="Attention notifications" aria-pressed={enabled}
       title={enabled ? 'Turn off notifications' : 'Turn on notifications'} onClick={() => void toggle()}>
-      <MaterialSymbol icon={enabled ? 'notifications_active' : 'notifications_off'} size={20}/>
+      <svg className="browser-phone-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 8H4c0-2 2-3 2-8M10 20a2.5 2.5 0 0 0 4 0"/>
+        <path d={enabled ? 'M2 9a10 10 0 0 1 2-6m16 0a10 10 0 0 1 2 6' : 'm3 3 18 18'}/>
+      </svg>
     </button>
     {error && <p role="alert">{error}</p>}
   </div>;

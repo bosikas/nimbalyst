@@ -152,6 +152,30 @@
   font-weight: 500;
 }
 
+.browser-phone-awm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+  min-height: 44px;
+  width: 100%;
+  color: var(--nim-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.browser-phone-awm::before {
+  content: '';
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  width: 6px;
+  height: 6px;
+  transform: rotate(-45deg);
+}
+
+.browser-phone-awm[aria-expanded=true]::before { transform: rotate(45deg); }
+.browser-phone-awm strong { margin-left: auto; color: var(--nim-text); }
+
 .browser-phone-group {
   margin: 0 12px;
   background: var(--nim-bg-secondary);

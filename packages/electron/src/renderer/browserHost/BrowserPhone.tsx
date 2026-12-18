@@ -2,6 +2,7 @@ import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import type { BrowserHostSessionHistory } from '../../shared/browserHost';
 import { pendingBrowserPermissions } from '../../shared/browserHost';
 import { getPanelGutterBadge, subscribePanelGutterBadges } from '../extensions/panels/panelGutterBadges';
+import { isAwmSession, sessionListScope } from '../components/AgenticCoding/sessionTreeModel';
 import './browserPhone.css';
 
 export const phonePanels = {
@@ -18,6 +19,7 @@ export function usePhoneWidth() {
 }
 
 const icons = {
+  disconnect: <path d="m3 3 18 18M9 5l1-1a5 5 0 0 1 7 0l3 3a5 5 0 0 1 0 7l-1 1M5 9l-1 1a5 5 0 0 0 0 7l3 3a5 5 0 0 0 7 0l1-1"/>,
   Desk: <><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M9 9.5V20"/></>,
   Sessions: <path d="M5 18.5 3.8 21l3.6-1.2A9 9 0 1 0 5 18.5Z"/>,
   Backlog: <><path d="M9 6.5h11M9 12h11M9 17.5h11"/>{[6.5, 12, 17.5].map(y => <circle key={y} cx="4.75" cy={y} r=".9"/>)}</>,
@@ -26,7 +28,7 @@ const icons = {
   search: <><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></>,
 };
 
-function Icon({ name }: { name: keyof typeof icons }) {
+export function PhoneIcon({ name }: { name: keyof typeof icons }) {
   return <svg className="browser-phone-icon" viewBox="0 0 24 24" aria-hidden="true">{icons[name]}</svg>;
 }
 
@@ -39,7 +41,7 @@ export function PhoneTabs({ view, panels, waiting, select }: {
     if (id !== 'sessions' && !panels.some(panel => panel.viewId === id)) return null;
     return <button type="button" aria-label={label} aria-current={id === view ? 'page' : undefined}
       aria-description={count > 0 ? `${count} waiting for you` : undefined} onClick={() => select(id)}>
-      <Icon name={label}/>{label}
+      <PhoneIcon name={label}/>{label}
       {count > 0 && <span className="browser-phone-badge" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
     </button>;
   }
@@ -64,6 +66,8 @@ export function visibleSessions(history: BrowserHostSessionHistory = []) {
 
 function groupSessions(history: BrowserHostSessionHistory | undefined, query: string) {
   const groups = new Map<string, BrowserHostSessionHistory>([['Waiting for you', []], ['Running', []]]);
+  const byId = new Map(history?.map(s => [s.id, s]));
+  const awm: BrowserHostSessionHistory = [];
   const needle = query.trim().toLocaleLowerCase();
   const today = new Date();
   const yesterday = new Date(today);
@@ -71,6 +75,10 @@ function groupSessions(history: BrowserHostSessionHistory | undefined, query: st
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
   for (const session of visibleSessions(history).sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (!(session.title || 'Untitled session').toLocaleLowerCase().includes(needle)) continue;
+    if (isAwmSession(session) || sessionListScope(session, byId) === 'awm') {
+      awm.push(session);
+      continue;
+    }
     const day = new Date(session.updatedAt);
     const group = session.hasPendingInteractivePrompt ? 'Waiting for you' : session.processing ? 'Running'
       : day.toDateString() === today.toDateString() ? 'Today'
@@ -78,7 +86,12 @@ function groupSessions(history: BrowserHostSessionHistory | undefined, query: st
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group)!.push(session);
   }
-  return [...groups].filter(([, rows]) => rows.length);
+  const sections = [...groups].filter(([, rows]) => rows.length);
+  if (awm.length) {
+    awm.sort((a, b) => Number(!!b.hasPendingInteractivePrompt) - Number(!!a.hasPendingInteractivePrompt));
+    sections.unshift(['AWM sessions', awm]);
+  }
+  return sections;
 }
 
 function timeLabel(updated: number, active: boolean) {
@@ -142,13 +155,23 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
   chat?: string; open: (id: string) => void; back: () => void; connectionControl: React.ReactNode;
 }) {
   const [query, setQuery] = useState('');
+  const [showAwm, setShowAwm] = useState(false);
+  const list = React.useRef<HTMLDivElement>(null);
+  const position = React.useRef(0);
+  React.useLayoutEffect(() => {
+    if (!chat && list.current) list.current.scrollTop = position.current;
+  }, [chat]);
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState('');
   const groups = useMemo(() => chat ? [] : groupSessions(history, query), [history, query, chat]);
   async function start() {
     setCreating(true);
     setFailure('');
-    try { open(await create()); }
+    try {
+      const id = await create();
+      position.current = list.current?.scrollTop ?? 0;
+      open(id);
+    }
     catch (cause) { setFailure(cause instanceof Error ? cause.message : 'Could not create session'); }
     finally { setCreating(false); }
   }
@@ -156,22 +179,22 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
     const current = history?.find(s => s.id === chat);
     return <div className="browser-phone-chat">
       <header>
-        <button type="button" aria-label="Back to sessions" onClick={back}><Icon name="back"/></button>
+        <button type="button" aria-label="Back to sessions" onClick={back}><PhoneIcon name="back"/></button>
         <div><h1>{current?.title || 'Session'}</h1><span>{current?.model || current?.provider}</span></div>
         {connectionControl}
       </header>
       {render(chat)}
     </div>;
   }
-  return <div className="browser-phone-sessions">
+  return <div className="browser-phone-sessions" ref={list}>
     <header>
       <h1>Sessions</h1>
       {alerts}
       {connectionControl}
-      <button type="button" onClick={() => void start()} disabled={creating} aria-label="New session"><Icon name="compose"/></button>
+      <button type="button" onClick={() => void start()} disabled={creating} aria-label="New session"><PhoneIcon name="compose"/></button>
     </header>
     <label className="browser-phone-search">
-      <Icon name="search"/>
+      <PhoneIcon name="search"/>
       <input type="search" autoComplete="off" placeholder="Search sessions…" aria-label="Search sessions"
         value={query} onChange={event => setQuery(event.target.value)} />
     </label>
@@ -180,13 +203,23 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
     {history && !groups.length && <p role="status">{query.trim() ? 'No matching sessions' : 'No sessions yet'}</p>}
     {groups.map(([group, rows]) => {
       const active = group === 'Waiting for you' || group === 'Running';
+      const awm = group === 'AWM sessions';
+      const waiting = awm && rows.filter(s => s.hasPendingInteractivePrompt).length;
+      const disclosure = awm && !query.trim();
       return <section key={group}>
-        <h2>{group}{active && <span>{rows.length}</span>}</h2>
+        {disclosure ? <button type="button" className="browser-phone-awm" aria-expanded={showAwm}
+          onClick={() => setShowAwm(value => !value)}>
+          {group} <span>{rows.length}</span>{!!waiting && <strong>{waiting} waiting</strong>}
+        </button> : <h2>{group}{active && <span>{rows.length}</span>}</h2>}
+        {(!disclosure || showAwm) &&
         <div className="browser-phone-group">{rows.map(session => {
           const summary = session.workSummary;
           const detail = !session.hasPendingInteractivePrompt && (summary?.outcome || summary?.scope || session.model || session.provider);
           return <div className="browser-phone-row" key={session.id}>
-            <button type="button" onClick={() => open(session.id)}
+            <button type="button" onClick={() => {
+              position.current = list.current?.scrollTop ?? 0;
+              open(session.id);
+            }}
               data-state={session.hasPendingInteractivePrompt ? 'waiting' : session.processing ? 'running' : 'idle'}>
               <span className="browser-phone-title">{session.title || 'Untitled session'}</span>
               <time>{timeLabel(session.updatedAt, active)}</time>
@@ -194,7 +227,7 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
             </button>
             {session.hasPendingInteractivePrompt && <WaitingPermission session={session} request={request} />}
           </div>;
-        })}</div>
+        })}</div>}
       </section>;
     })}
   </div>;
