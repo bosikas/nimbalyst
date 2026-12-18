@@ -683,6 +683,8 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
       return encoding === 'gzip' && (quality === undefined || Number(quality) > 0);
     });
     const data = Buffer.from(await result.arrayBuffer());
+    // A mobile tab can close while the workspace is still producing the response.
+    if (response.destroyed || !response.socket || response.socket.destroyed) return;
     if (text && gzip && data.length >= 1024) {
       response.writeHead(result.status, { ...headers, 'Content-Encoding': 'gzip' });
       pipeline(Readable.from([data]), createGzip({ level: 4 }), response, error => {

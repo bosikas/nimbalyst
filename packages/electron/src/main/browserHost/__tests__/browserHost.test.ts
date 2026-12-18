@@ -290,6 +290,15 @@ describe('browser host', () => {
       const plain = await fetch(asset, { headers: { 'accept-encoding': 'gzip;q=0' } });
       expect(plain.headers.has('content-encoding')).toBe(false);
       expect(await plain.text()).toBe(source);
+      const pending = Promise.withResolvers<{ source: string; css: string }>();
+      services.readPanelAssets.mockReturnValueOnce(pending.promise);
+      const aborted = httpGet({ hostname: '127.0.0.1', port, path: '/api/extensions/example.extension/panel',
+        headers: { ...auth, 'accept-encoding': 'gzip' } });
+      aborted.on('error', () => {}); // The client deliberately hangs up before headers.
+      await vi.waitFor(() => expect(services.readPanelAssets).toHaveBeenCalled());
+      await new Promise<void>(resolve => { aborted.once('close', resolve); aborted.destroy(); });
+      pending.resolve({ source, css: '' });
+      expect((await get('/manifest.webmanifest', headers)).code).toBe(200);
       expect((await fetch(new URL('/', asset))).headers.get('cache-control')).toBe('no-store');
       expect((await get('/api/phone-push', headers)).code).toBe(401);
       expect((await get('/api', { ...auth, origin: 'https://another.example.ts.net' })).code).toBe(403);
