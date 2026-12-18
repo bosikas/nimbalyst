@@ -6,14 +6,18 @@ import { geminiUsageService } from '../services/GeminiUsageService';
 import { readVibeUsage } from '../services/VibeUsageService';
 import { openCodeUsageService } from '../services/OpenCodeUsageService';
 
-export async function readBrowserRailStatus(
-  workspacePaths: readonly string[], refresh?: BrowserUsageProvider,
-): Promise<BrowserHostRailStatus> {
-  const badges: BrowserHostRailStatus['badges'] = Object.fromEntries(
+export function browserBadges(workspacePaths: readonly string[]): BrowserHostRailStatus['badges'] {
+  return Object.fromEntries(
     listBackendPanelGutterBadges().flatMap(({ workspacePath, panelId, value, tone }) =>
       workspacePaths.includes(workspacePath) && value !== null
         ? [[panelId, { count: value, tone }]] : []),
   );
+}
+
+export async function readBrowserRailStatus(
+  workspacePaths: readonly string[], refresh?: BrowserUsageProvider,
+): Promise<BrowserHostRailStatus> {
+  const badges = browserBadges(workspacePaths);
   const [claude, codex, gemini, vibe, opencode] = await Promise.all([
     readUsage(claudeUsageService, refresh === 'claude'),
     readUsage(codexUsageService, refresh === 'codex'),

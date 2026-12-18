@@ -1,9 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readFile, realpath, stat } from 'node:fs/promises';
+import { open, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
+import { createGzip } from 'node:zlib';
 import type { SessionData } from '@nimbalyst/runtime/ai/server/types';
 import {
   browserPromptImageLimit, type BrowserPromptImage,
@@ -16,10 +17,17 @@ import {
   BrowserOpenCodeLoginStatus,
 } from '../../shared/browserHost';
 import { trackBrowserWorkspaceEvents } from './browserWorkspaceEvents';
+import { createPhonePush, phoneSubscription, type PhonePush } from './browserPush';
+import type { ManagedPhone } from './phoneAccess';
+import type { TrustedPhone } from '../../shared/phoneAccess';
+import { validPhone, verifyPhone } from './phoneIdentity';
 
 type BrowserHostAccess = { token: string; auth?: never } | { auth: 'loopback'; token?: never };
 
 export type BrowserHostConfig = BrowserHostAccess & {
+  phoneOrigin?: string;
+  managePhone?: boolean;
+  trustedPhone?: TrustedPhone;
   workspacePath: string;
   rendererPath: string;
   pdfPath?: string;
@@ -27,6 +35,8 @@ export type BrowserHostConfig = BrowserHostAccess & {
 };
 
 export interface BrowserHostServices {
+  readBadges?: () => BrowserHostRailStatus['badges'];
+  phonePush?: PhonePush;
   readRailStatus?: (refresh?: BrowserUsageProvider) => Promise<BrowserHostRailStatus>;
   getWorkspaceFolders?: () => string[];
   readWorkspaceEvents?: () => BrowserWorkspaceEvents;
@@ -51,7 +61,7 @@ export interface BrowserHostServices {
   saveDraft?: (id: string, draft: string) => Promise<boolean>;
   respondToPermission: (id: string, requestId: string, decision: BrowserHostApproval) => Promise<{ success: boolean }>;
   listExtensions: () => Promise<BrowserHostExtension[]>;
-  readPanelAssets?: (extensionId: string) => Promise<{ source: string; css: string } | null>;
+  readPanelAssets?: (extensionId: string, phone?: boolean) => Promise<{ source: string; css: string } | null>;
   callPanelTool?: (extensionId: string, toolName: string, args: Record<string, unknown>) => Promise<unknown>;
   invokePanel?: (extensionId: string, channel: string, args: unknown[]) => Promise<unknown>;
   listAutomations: () => Promise<string>;
@@ -64,7 +74,11 @@ const scheduleTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const weekdays = new Set(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 const loopbackHost = /^127\.0\.0\.1(?::\d{1,5})?$/;
 const assetPath = /^\/assets\/[\w][\w./-]*$/;
+const fingerprinted = /^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|mjs|css|woff2?)$/;
+const publicFiles = new Set(['/prism.js', '/manifest.webmanifest', '/phone-192.png', '/phone-512.png', '/phone-worker.js']);
 const contentTypes: Record<string, string> = {
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
   '.css': 'text/css',
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',
@@ -82,6 +96,22 @@ const securityHeaders = {
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: securityHeaders });
+}
+
+function acceptsEncoding(value: string | null, encoding: string) {
+  return value?.split(',').some(item => {
+    const [name, quality] = item.trim().toLowerCase().split(/\s*;\s*q=/);
+    return name === encoding && (quality === undefined || Number(quality) > 0);
+  });
+}
+
+function snapshot(request: Request, body: string, panelCode = false) {
+  // The same snapshot may travel as plain JSON or gzip.
+  const etag = 'W/"' + createHash('sha256').update(body).digest('base64url') + '"';
+  const headers = { ...securityHeaders, ETag: etag,
+    ...(panelCode && { 'Cache-Control': 'private, no-cache', Vary: 'Authorization' }) };
+  if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+  return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
 }
 
 function failure(error: string, status: number): Response {
@@ -188,28 +218,36 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
   const loopbackToken = config.auth === 'loopback' ? randomBytes(32).toString('hex') : undefined;
   const authorization = Buffer.from('Bearer ' + (loopbackToken ?? config.token));
 
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, verify?: (device: TrustedPhone) => Promise<boolean>): Promise<Response> => {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
-    if (!loopbackHost.test(url.host) || (origin && origin !== url.origin)) {
+    const phone = !!config.token && url.origin === config.phoneOrigin;
+    const forwarded = ['forwarded', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-for', 'tailscale-user-login']
+      .some(name => request.headers.has(name));
+    if ((!phone && (!loopbackHost.test(url.host) || forwarded)) || (origin && origin !== url.origin)) {
       return failure('Origin denied', 403);
     }
 
     const pathname = url.pathname;
-    if (request.method === 'GET' && (pathname === '/' || pathname === '/prism.js' || assetPath.test(pathname))) {
+    const device = phone && config.managePhone && config.trustedPhone;
+    const deviceAccess = () => device && verify ? verify(device) : false;
+    if (request.method === 'GET' && (pathname === '/' || publicFiles.has(pathname) || assetPath.test(pathname))) {
       const file = pathname === '/' ? 'browser-host.html' : pathname.slice(1);
       const filePath = resolve(config.rendererPath, file);
       const type = pathname === '/' ? 'text/html; charset=utf-8' : contentTypes[extname(file)];
       if (!type || !isInside(config.rendererPath, filePath)) return failure('Not found', 404);
 
-      const data = await readFile(filePath).catch(() => null);
+      const compressed = fingerprinted.test(pathname) && acceptsEncoding(request.headers.get('accept-encoding'), 'br')
+        ? await readFile(filePath + '.br').catch(() => null) : null;
+      const data = compressed ?? await readFile(filePath).catch(() => null);
       if (!data) return failure('Browser build asset unavailable', 404);
       if (pathname === '/') {
         const nonce = randomBytes(18).toString('base64');
         const policy = securityHeaders['Content-Security-Policy'].replace(
           "script-src 'self'", `script-src 'self' blob: 'nonce-${nonce}'`,
         );
-        const accessMeta = loopbackToken ? `<meta name="browser-host-loopback-token" content="${loopbackToken}">` : '';
+        const accessMeta = loopbackToken ? `<meta name="browser-host-loopback-token" content="${loopbackToken}">`
+          : await deviceAccess() ? '<meta name="browser-host-trusted-phone" content="true">' : '';
         return new Response(data.toString('utf8').replace('<head>', `<head><meta name="extension-import-map" content="${nonce}">${accessMeta}`), {
           headers: {
             ...securityHeaders, 'Content-Type': type, 'Content-Security-Policy': policy,
@@ -218,17 +256,38 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
         });
       }
       return new Response(new Uint8Array(data), {
-        headers: { ...securityHeaders, 'Content-Type': type },
+        headers: {
+          ...securityHeaders, 'Content-Type': type,
+          ...(compressed && { 'Content-Encoding': 'br' }),
+          ...(fingerprinted.test(pathname) && { 'Cache-Control': 'private, max-age=31536000, immutable' }),
+        },
       });
     }
 
     const supplied = Buffer.from(request.headers.get('authorization') ?? '');
-    if (supplied.length !== authorization.length || !timingSafeEqual(supplied, authorization)) {
+    // The phone marker is public. Device authorization comes only from the verified Serve request.
+    const deviceRequest = request.headers.get('authorization') === 'Bearer phone-device';
+    if (deviceRequest ? !await deviceAccess() :
+        supplied.length !== authorization.length || !timingSafeEqual(supplied, authorization)) {
       return failure('Access token required', 401);
     }
 
+    if (phone && services.phonePush && pathname === '/api/phone-push') {
+      if (request.method === 'GET') return json({ publicKey: services.phonePush.publicKey });
+      if (request.method === 'POST') {
+        const body = await readBody(request, 4096);
+        if (!phoneSubscription(body?.subscription) || typeof body?.enabled !== 'boolean') return failure('Invalid phone subscription', 400);
+        try {
+          await services.phonePush.subscribe(body.subscription, body.enabled, body.confirm === true);
+        } catch {
+          return failure('Could not update notifications. Try again or check Chrome site permissions.', 502);
+        }
+        return json({ success: true });
+      }
+    }
     if (request.method === 'GET' && pathname === '/api') {
       const info: BrowserHostInfo = {
+        ...(phone && services.phonePush && { phonePush: true }),
         workspaceName: basename(config.workspacePath),
         workspacePath: config.workspacePath,
         appearance: await services.getAppearance?.(),
@@ -244,7 +303,30 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       return json(services.readWorkspaceEvents());
     }
     if (request.method === 'GET' && pathname === '/api/session-history' && services.listSessionHistory) {
-      return json(await services.listSessionHistory());
+      const history = await services.listSessionHistory();
+      if (url.searchParams.get('view') !== 'phone') return json(history);
+      const active = history.filter(row => !row.isArchived);
+      const waiting = active.filter(row => row.sessionType !== 'workstream' && row.hasPendingInteractivePrompt).length;
+      if (url.searchParams.get('count') === '1') return json({ waiting });
+      const days = url.searchParams.get('days');
+      if (days === null) return snapshot(request, JSON.stringify(active)); // Older phone clients.
+      if (days !== 'all' && (!Number.isSafeInteger(Number(days)) || Number(days) < 1)) return failure('Invalid history window', 400);
+      const cutoff = days === 'all' ? -Infinity : Date.now() - Number(days) * 86400000;
+      const chats = active.filter(row => row.sessionType !== 'workstream');
+      const selected = url.searchParams.get('selected');
+      const ids = new Set(chats.filter(row => row.updatedAt >= cutoff || row.isPinned || row.processing ||
+        row.hasPendingInteractivePrompt || row.id === selected).map(row => row.id));
+      const hasOlder = ids.size < chats.length;
+      // Preserve the tree for grouping without showing older parents as recent chats.
+      const byId = new Map(active.map(row => [row.id, row]));
+      const included = new Set(ids);
+      for (const id of included) {
+        const parent = byId.get(id)?.parentSessionId;
+        if (parent) included.add(parent);
+      }
+      const sessions = active.filter(row => included.has(row.id)).map(row =>
+        ids.has(row.id) ? row : { ...row, contextOnly: true });
+      return snapshot(request, JSON.stringify({ sessions, hasOlder, waiting }));
     }
     if (request.method === 'POST' && pathname === '/api/session-history/command' && services.invokeSessionHistory) {
       const input = await readBody(request);
@@ -277,8 +359,9 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     if (extension) {
       const [, id, action] = extension;
       if (action === 'panel' && request.method === 'GET') {
-        const assets = await services.readPanelAssets?.(id);
-        return assets ? json(assets) : failure('Extension panel unavailable', 404);
+        const mobile = url.searchParams.get('view') === 'phone';
+        const assets = await services.readPanelAssets?.(id, mobile);
+        return assets ? snapshot(request, JSON.stringify(assets), mobile) : failure('Extension panel unavailable', 404);
       }
       if (action === 'invoke' && request.method === 'POST' && services.invokePanel) {
         const input = await readBody(request);
@@ -458,12 +541,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
         currentTodos: metadata.currentTodos,
       },
     } satisfies BrowserHostSession);
-    const etag = `"${createHash('sha256').update(body).digest('base64url')}"`;
-    const headers = { ...securityHeaders, ETag: etag };
-    if (request.headers.get('if-none-match') === etag) {
-      return new Response(null, { status: 304, headers });
-    }
-    return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
+    return snapshot(request, body);
   };
 }
 
@@ -472,7 +550,7 @@ export async function startBrowserHosts(
   rendererPath: string,
   createServices: (workspacePath: string) => BrowserHostServices,
 ) {
-  const text = await readFile(configPath, 'utf8');
+  let text = await readFile(configPath, 'utf8');
   let input: unknown;
   try {
     input = JSON.parse(text);
@@ -482,6 +560,7 @@ export async function startBrowserHosts(
   const entries = Array.isArray(input) ? input : [input];
   if (entries.length === 0) throw new Error('Browser host requires at least one workspace');
   const configs = await Promise.all(entries.map((entry: unknown) => resolveBrowserHostConfig(entry, rendererPath)));
+  if (configs.filter(c => c.managePhone).length > 1) throw Error('Choose a single managed phone listener');
   const tokens = configs.flatMap(({ token }) => token === undefined ? [] : [token]);
   if (new Set(configs.map(({ port }) => port)).size !== configs.length ||
       new Set(tokens).size !== tokens.length) {
@@ -491,15 +570,53 @@ export async function startBrowserHosts(
 
   const hosts: Array<Awaited<ReturnType<typeof listenBrowserHost>>> = [];
   try {
-    for (const { workspacePath, workspaceRoot, port, ...config } of configs) {
+    for (const [index, { workspacePath, workspaceRoot, port, ...config }] of configs.entries()) {
       const services = createServices(workspacePath);
       const events = trackBrowserWorkspaceEvents(services.getWorkspaceFolders ?? (() => [workspacePath]));
+      let phonePush: PhonePush | undefined;
       try {
-        const handle = createBrowserHostHandler({ ...config, workspacePath: workspaceRoot }, {
-          ...services, readWorkspaceEvents: events.read,
+        const push = (origin?: string, token?: string) => origin && token
+          ? createPhonePush(configPath + '.' + port + '.push', origin, workspaceRoot, token, async () => ({
+            desk: services.readBadges?.()['com.marius.awm.awm']?.count ?? 0,
+            sessions: (await services.listSessionHistory?.() ?? [])
+              .filter(s => !s.isArchived && s.sessionType !== 'workstream' && s.hasPendingInteractivePrompt).map(s => s.id),
+          })) : undefined;
+        phonePush = await push(config.phoneOrigin, config.token);
+        const handler = () => createBrowserHostHandler({ ...config, workspacePath: workspaceRoot }, {
+          ...services, phonePush, readWorkspaceEvents: events.read,
         });
-        hosts.push(await listenBrowserHost(port, handle, events.dispose));
+        let handle = handler();
+        const phone: ManagedPhone | undefined = config.managePhone && config.token ? {
+          port, workspace: basename(workspaceRoot),
+          get origin() { return config.phoneOrigin; },
+          get trustedPhone() { return config.trustedPhone; },
+          token: () => config.token!,
+          async change(origin, trustedPhone) {
+            const sameOrigin = !!origin && origin === config.phoneOrigin;
+            const token = sameOrigin ? config.token : randomBytes(32).toString('hex');
+            const next = entries.slice();
+            next[index] = { ...entries[index], phoneOrigin: origin, token, trustedPhone };
+            await resolveBrowserHostConfig(next[index], rendererPath);
+            if (await readFile(configPath, 'utf8') !== text) throw Error('Browser host settings changed. Restart before retrying.');
+            const nextText = JSON.stringify(Array.isArray(input) ? next : next[0], null, 2) + '\n';
+            const nextPush = sameOrigin ? phonePush : await push(origin, token);
+            try {
+              const tmp = configPath + '.' + randomBytes(12).toString('hex');
+              await writeFile(tmp, nextText, { mode: 0o600, flag: 'wx' });
+              await rename(tmp, configPath);
+            } catch (error) { if (!sameOrigin) nextPush?.close(); throw error; }
+            text = nextText;
+            entries[index] = next[index];
+            Object.assign(config, { phoneOrigin: origin, token, trustedPhone });
+            if (!sameOrigin) phonePush?.close();
+            phonePush = nextPush;
+            handle = handler();
+          },
+        } : undefined;
+        hosts.push(await listenBrowserHost(port, (request, verify) => handle(request, verify),
+          () => { phonePush?.close(); events.dispose(); }, () => config.phoneOrigin, phone));
       } catch (error) {
+        phonePush?.close();
         events.dispose();
         throw error;
       }
@@ -533,6 +650,17 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
     throw new Error('Browser host requires a workspace-relative PDF path');
   }
   const port = config.port ?? 17864;
+  const phoneOrigin = config.phoneOrigin;
+  const managePhone = config.managePhone === true;
+  const trustedPhone = config.trustedPhone;
+  if (trustedPhone !== undefined && (!managePhone || !phoneOrigin || !validPhone(trustedPhone)))
+    throw Error('Automatic sign-in requires a managed phone origin and a valid device');
+  if (managePhone && !access.token) throw Error('Managed phone access requires a token');
+  if (phoneOrigin !== undefined && (!access.token || typeof phoneOrigin !== 'string' ||
+      !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d{1,5})?$/.test(phoneOrigin) ||
+      new URL(phoneOrigin).origin !== phoneOrigin)) {
+    throw new Error('Phone access requires token authentication and an exact private Tailscale HTTPS origin');
+  }
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new Error('Browser host port must be between 1024 and 65535');
   }
@@ -547,15 +675,18 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
   if (resolvedFileLinkPaths.some((path) => resolve(path, '..') === path)) {
     throw new Error('Browser host fileLinkPaths cannot share a filesystem root');
   }
-  return { ...access, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
+  return { ...access, phoneOrigin, managePhone, trustedPhone, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
 }
 
-async function listenBrowserHost(port: number, handle: ReturnType<typeof createBrowserHostHandler>, dispose: () => void) {
+async function listenBrowserHost(port: number, handle: ReturnType<typeof createBrowserHostHandler>, dispose: () => void,
+  origin: () => string | undefined, managed?: ManagedPhone) {
   const server = createServer(async (request, response) => {
+    const phoneOrigin = origin();
     const host = request.headers.host ?? '';
     let result: Response;
     try {
-      if (!loopbackHost.test(host)) {
+      const phone = phoneOrigin === 'https://' + host;
+      if (!loopbackHost.test(host) && !phone) {
         result = failure('Host denied', 403);
       } else {
         const target = request.url ?? '/';
@@ -570,15 +701,32 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
             init.body = Readable.toWeb(request) as ReadableStream<Uint8Array>;
             init.duplex = 'half';
           }
-          result = await handle(new Request('http://' + host + target, init));
+          const incoming = new Request((phone ? phoneOrigin : 'http://' + host) + target, init);
+          result = await handle(incoming, phone && phoneOrigin
+            ? device => verifyPhone(request.socket, device, phoneOrigin, incoming.headers) : undefined);
         }
       }
     } catch {
       result = failure('Linux host request failed', 500);
     }
     request.resume();
-    response.writeHead(result.status, Object.fromEntries(result.headers));
-    response.end(Buffer.from(await result.arrayBuffer()));
+    const type = result.headers.get('content-type');
+    const text = type === 'text/javascript' || type === 'text/css' || type === 'application/json';
+    const headers = Object.fromEntries(result.headers);
+    if (text || result.status === 304) headers.vary = [headers.vary, 'Accept-Encoding'].filter(Boolean).join(', ');
+    const gzip = !headers['content-encoding'] && acceptsEncoding(request.headers['accept-encoding'] ?? null, 'gzip');
+    const data = Buffer.from(await result.arrayBuffer());
+    // A mobile tab can close while the workspace is still producing the response.
+    if (response.destroyed || !response.socket || response.socket.destroyed) return;
+    if (text && gzip && data.length >= 1024) {
+      response.writeHead(result.status, { ...headers, 'Content-Encoding': 'gzip' });
+      pipeline(Readable.from([data]), createGzip({ level: 4 }), response, error => {
+        if (error) response.destroy(error);
+      });
+    } else {
+      response.writeHead(result.status, headers);
+      response.end(data);
+    }
   });
   server.once('close', dispose);
   await new Promise<void>((resolve, reject) => {
@@ -588,5 +736,5 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
       resolve();
     });
   });
-  return { port, close: () => server.close() };
+  return { port, phone: managed, close: () => server.close() };
 }

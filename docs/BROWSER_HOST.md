@@ -40,6 +40,34 @@ ssh -N -L 17864:127.0.0.1:17864 you@linux-pc
 
 The browser keeps the token in memory until you disconnect or close the page.
 
+## Phone layout
+
+Below 600 pixels, use the bottom tabs to switch between Desk, Sessions and Backlog. Desk opens first when the AWM panel is available. If either extension is missing or disabled, its tab stays hidden. Sessions works on its own.
+
+Sessions lists pending questions and permissions first, then running sessions, then recent conversations by day. Search by title or use the compose button to start a session. Tap a row to open the full conversation and use the back button to return. You can answer a single permission request from the list when it has a command and no warnings or destructive flag. Open chat for other requests. Approvals apply once.
+
+Desk shows decisions first, then running work. Open a run for progress, its session or a question. Backlog hands a ticket to AWM for confirmation. Install updated AWM and Backlog extensions to use these layouts.
+
+## Install on Android over private HTTPS
+
+In Nimbalyst on Linux, open **Settings → Account → Mobile App → Android workspace**. The project name identifies the workspace that the phone controls. Anyone with the token and network access can operate it. Restrict tailnet access to your devices.
+
+1. Choose **Sign in to Tailscale** and finish authentication in your browser. Sign in to the same network on your phone.
+2. Choose **Turn on phone access** and accept the operating system prompt if requested. Tailscale needs MagicDNS, HTTPS and a free private HTTPS port 443. Nimbalyst leaves conflicting routes alone.
+3. For automatic sign-in, choose **Trust** next to your connected Android phone. Only phones on the desktop owner's Tailscale account are eligible. Anyone using the selected phone can operate the workspace. Other devices still need the token.
+4. Scan the address QR code with Android Chrome and use **Install app**. The QR contains only the address. Each automatic request checks the selected device and owner with the local Tailscale service. If verification is unavailable, choose **Show token** on the desktop to sign in manually.
+5. Choose **Require token again** to remove automatic sign-in. **Turn off access** also rotates the token and ends access for all phones. Neither action requires restarting Nimbalyst.
+
+For a new Linux installation, provision one separate browser host entry with `"managePhone": true`, a unique port such as 17866, the absolute workspace path and a unique 32-byte hex token. The settings panel manages its `phoneOrigin` and rotates its token. Keep the config file private and writable. Automatic loopback entries cannot be managed or shared this way. For an existing host config, the optional provisioning command creates a new file without changing the original.
+
+```sh
+node scripts/prepare-phone.mjs "$HOME/.config/nimbalyst-browser-host.json" /absolute/workspace "$HOME/.config/nimbalyst-phone.json"
+```
+
+Set `NIMBALYST_BROWSER_HOST_CONFIG` to that file on the initial desktop launch.
+
+The Sessions bell opts this browser into Web Push. The desktop checks for increases in Desk attention counts and new pending session IDs every 30 seconds. A generic message goes through Google’s push service. It contains no ticket, transcript or workspace details. The worker stores no workspace data. Tap the bell again to unsubscribe. The host keeps private VAPID keys and subscriptions beside the config in a mode-600 file ending in `.17866.push`. Changing the token, workspace or origin resets subscriptions. Re-enable notifications after rotation.
+
 ## Schedule automations
 
 Keep the configured workspace open in Nimbalyst on Linux with the Automations extension enabled. In the browser, open **Automations** from the left rail to view schedules and create daily, weekly, or interval runs. Daily and weekly times use the Linux host's time zone. The existing extension stores schedules in the workspace and runs them while the host app is open, including when the browser is disconnected.

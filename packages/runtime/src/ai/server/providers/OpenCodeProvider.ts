@@ -392,7 +392,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
       // pause in the stream. Hidden rows don't emit visible batch events.
       refresh ??= Promise.resolve().then(() => {
         refresh = undefined;
-        if (sessionId) return this.processTranscriptMessages(sessionId);
+        return sessionId ? this.processTranscriptMessages(sessionId) : undefined;
       });
       return refresh;
     };

@@ -7,30 +7,35 @@ import {
 } from '../store/atoms/sessions';
 import { reconcileTranscriptMessages } from '../store/transcriptReconciliation';
 
-export function hydrateBrowserTranscript(messages: TranscriptViewMessage[]): TranscriptViewMessage[] {
+import { observation } from './browserObservation';
+export { nextBrowserObservation } from './browserObservation';
+
+export function hydrateBrowserTranscript(messages: TranscriptViewMessage[], phone = false): TranscriptViewMessage[] {
   return messages.map((message) => ({
     ...message,
     createdAt: new Date(message.createdAt),
+    // The browser permission endpoint only accepts a decision for this request.
+    ...(phone && message.interactivePrompt?.promptType === 'permission_request' && message.toolCall && {
+      toolCall: {
+        ...message.toolCall,
+        arguments: { ...message.toolCall.arguments, suppressAlwaysAllowRule: true },
+      },
+    }),
     ...(message.subagent && {
       subagent: {
         ...message.subagent,
-        childEvents: hydrateBrowserTranscript(message.subagent.childEvents),
+        childEvents: hydrateBrowserTranscript(message.subagent.childEvents, phone),
       },
     }),
   }));
 }
 
-let observation = 0;
 const activityObservations = new Map<string, number>();
 const draftWrites = new Map<string, Promise<void>>();
 const pendingPrompts = new Map<string, {
   message: TranscriptViewMessage;
   receipt?: BrowserHostPromptReceipt & { acceptedAt: number };
 }>();
-
-export function nextBrowserObservation() {
-  return ++observation;
-}
 
 export function watchBrowserDraft(id: string, save: (draft: string) => Promise<void>) {
   const draftAtom = sessionDraftInputAtom(id);

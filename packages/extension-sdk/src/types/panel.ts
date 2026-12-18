@@ -257,6 +257,8 @@ export interface PanelGutterButtonProps {
  * Panels receive this as a prop and use it for navigation, state, and AI coordination.
  */
 export interface PanelHost {
+  /** True while an extension occupies the phone layout of the browser host. */
+  readonly browserPhone?: boolean;
   // ============ IDENTITY ============
 
   /**

@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(save?: Promise<unknown>, prepareImageAttachment?: React.ComponentProps<typeof AIInput>['prepareImageAttachment']) {
+function setup(save?: Promise<unknown>, prepareImageAttachment?: React.ComponentProps<typeof AIInput>['prepareImageAttachment'], phoneComposer = false) {
   let resolveClipboard!: (image: { mimeType: string; data: Uint8Array } | null) => void;
   const clipboard = new Promise<{ mimeType: string; data: Uint8Array } | null>(resolve => { resolveClipboard = resolve; });
   const onAttachmentAdd = vi.fn();
@@ -38,7 +38,7 @@ function setup(save?: Promise<unknown>, prepareImageAttachment?: React.Component
   function Harness({ sessionId = 'clipboard-test' }: { sessionId?: string }) {
     const [value, setValue] = useState('original');
     return <AIInput value={value} onChange={setValue} onSend={onSend}
-      sessionId={sessionId} remoteSession onAttachmentAdd={onAttachmentAdd}
+      sessionId={sessionId} remoteSession phoneComposer={phoneComposer} onAttachmentAdd={onAttachmentAdd}
       prepareImageAttachment={prepareImageAttachment} />;
   }
   const store = createStore();
@@ -49,6 +49,20 @@ function setup(save?: Promise<unknown>, prepareImageAttachment?: React.Component
     switchSession: () => view.rerender(<Provider store={store}><Harness sessionId="other-session" /></Provider>),
   };
 }
+
+it('adds an image chosen on a phone through the browser attachment handler', async () => {
+  const file = new File(['abc'], 'phone.png', { type: 'image/png' });
+  const attachment = { id: 'phone', filename: file.name, filepath: '', mimeType: file.type,
+    type: 'image' as const, size: 3, addedAt: 0 };
+  const { input, onAttachmentAdd } = setup(undefined, async () => attachment, true);
+  const picker = screen.getByLabelText('Choose image');
+  const click = vi.spyOn(picker, 'click');
+  fireEvent.click(screen.getByRole('button', { name: 'Attach image' }));
+  expect(click).toHaveBeenCalledOnce();
+  await act(async () => { fireEvent.change(picker, { target: { files: [file] } }); });
+  expect(onAttachmentAdd).toHaveBeenCalledWith(attachment);
+  expect(input.value).toBe('original @phone.png ');
+});
 
 describe('Windows clipboard image paste', () => {
   it('attaches a browser clipboard image without calling desktop attachment IPC', async () => {
@@ -118,18 +132,24 @@ describe('Windows clipboard image paste', () => {
 });
 
 describe('dictation in the agent input', () => {
-  function renderInput(enabled: boolean) {
+  function renderInput(enabled: boolean, phoneComposer = false) {
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: { invoke: vi.fn(async () => ({})) } });
     const onSend = vi.fn();
     function Harness() {
       const [value, setValue] = useState('fix the bug');
-      return <AIInput value={value} onChange={setValue} onSend={onSend} sessionId="dictation-test" remoteSession />;
+      return <AIInput value={value} onChange={setValue} onSend={onSend} sessionId="dictation-test" phoneComposer={phoneComposer} remoteSession />;
     }
     const store = createStore();
     store.set(dictationSettingsAtom, { ...DEFAULT_DICTATION_SETTINGS, enabled });
     render(<Provider store={store}><Harness /></Provider>);
     return { input: screen.getByRole('textbox') as HTMLTextAreaElement, onSend };
   }
+
+  it('does not register dictation on the phone even when enabled on desktop', () => {
+    renderInput(true, true);
+    expect(screen.queryByTestId('dictation-button')).toBeNull();
+    expect(getDictationTarget('agent-input:dictation-test')).toBeFalsy();
+  });
 
   it('renders no mic button when dictation is disabled in Settings', () => {
     renderInput(false);

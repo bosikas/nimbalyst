@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { brotliCompressSync } from 'node:zlib';
+import { get as httpGet } from 'node:http';
+import { stat } from 'node:fs/promises';
+import { createPhonePush } from '../browserPush';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -135,6 +139,27 @@ describe('browser host', () => {
     expect(services.readRailStatus).toHaveBeenCalledWith('vibe');
   });
 
+  it('only reuses authenticated panel code while the source and style are unchanged', async () => {
+    const { handle, request, services } = setup();
+    const path = '/api/extensions/example.extension/panel';
+    const initial = await request(path);
+    expect(initial.headers.get('cache-control')).toBe('no-store');
+    const mobile = await request(path + '?view=phone');
+    expect(mobile.headers.get('cache-control')).toBe('private, no-cache');
+    expect(mobile.headers.get('vary')).toContain('Authorization');
+    expect(services.readPanelAssets).toHaveBeenLastCalledWith('example.extension', true);
+    const headers = { 'if-none-match': initial.headers.get('etag')! };
+    const check = (auth = true) => handle(new Request('http://127.0.0.1:17864' + path, {
+      headers: { ...headers, ...(auth && { authorization: 'Bearer ' + token }) },
+    }));
+    expect((await check(false)).status).toBe(401);
+    expect((await check()).status).toBe(304);
+    services.readPanelAssets.mockResolvedValueOnce({ source: 'export const panels = {};', css: 'p {}' });
+    expect((await (await check()).json()).css).toBe('p {}');
+    services.readPanelAssets.mockResolvedValueOnce(null);
+    expect((await check()).status).toBe(404);
+  });
+
   it('authenticates appearance, extension assets and extension tool calls', async () => {
     const { request, post, services } = setup();
     expect((await request('/api', 'GET', false)).status).toBe(401);
@@ -189,6 +214,177 @@ describe('browser host', () => {
     expect(await sessions.json()).toEqual([{ id: 'local', title: 'Local session' }]);
     const other = createBrowserHostHandler({ auth: 'loopback', workspacePath, rendererPath }, services);
     expect((await other(new Request(url + '/api/sessions', { headers }))).status).toBe(401);
+  });
+
+  it('enables and revokes a managed phone address without restarting other hosts', async () => {
+    const configPath = join(root, 'managed.json');
+    const server = createServer();
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (!address || typeof address === 'string') throw Error('Missing test port');
+    const { port } = address;
+    await writeFile(configPath, JSON.stringify([{ workspacePath, token, port, managePhone: true }]));
+    const [host] = await startBrowserHosts(configPath, rendererPath, () => setup().services);
+    const request = (key: string) => new Promise<number | undefined>((resolve, reject) => {
+      httpGet({ hostname: '127.0.0.1', port, path: '/api', headers: {
+        host: 'desk.test.ts.net', authorization: 'Bearer ' + key,
+      } }, res => { res.resume(); resolve(res.statusCode); }).on('error', reject);
+    });
+    try {
+      expect(await request(token)).toBe(403);
+      await host.phone!.change('https://desk.test.ts.net');
+      expect(await request(host.phone!.token())).toBe(200);
+      const old = host.phone!.token();
+      await host.phone!.change(undefined);
+      expect(await request(old)).toBe(403);
+      await host.phone!.change('https://desk.test.ts.net');
+      expect(await request(old)).toBe(401);
+      expect(await request(host.phone!.token())).toBe(200);
+      expect((await stat(configPath)).mode & 0o777).toBe(0o600);
+      await writeFile(configPath, '[]');
+      await expect(host.phone!.change(undefined)).rejects.toThrow('changed');
+    } finally { host.close(); }
+    await writeFile(configPath, JSON.stringify({ auth: 'loopback', workspacePath, port, managePhone: true }));
+    await expect(startBrowserHosts(configPath, rendererPath, () => setup().services)).rejects.toThrow('token');
+  });
+
+  it('rechecks the trusted phone for each request and keeps the host token out of HTML', async () => {
+    const phoneOrigin = 'https://desk.example.ts.net';
+    const trustedPhone = { id: 'android', owner: 54, name: 'Phone' };
+    const handle = createBrowserHostHandler({ token, workspacePath, rendererPath, phoneOrigin, managePhone: true, trustedPhone }, setup().services);
+    const allow = vi.fn(async () => true);
+    const page = await handle(new Request(phoneOrigin), allow);
+    const html = await page.text();
+    expect(html).toContain('browser-host-trusted-phone');
+    expect(html).not.toContain(token);
+    expect(html).not.toContain('browser-host-loopback-token');
+    const request = () => new Request(phoneOrigin + '/api', { headers: { authorization: 'Bearer phone-device' } });
+    expect((await handle(request(), allow)).status).toBe(200);
+    expect((await handle(request())).status).toBe(401);
+    expect((await handle(new Request(phoneOrigin + '/api'), allow)).status).toBe(401);
+    allow.mockResolvedValue(false);
+    expect((await handle(request(), allow)).status).toBe(401);
+    expect(await (await handle(new Request(phoneOrigin), allow)).text()).not.toContain('browser-host-trusted-phone');
+    expect((await handle(new Request(phoneOrigin + '/api', { headers: { authorization: 'Bearer ' + token } }), allow)).status).toBe(200);
+    expect((await handle(new Request('http://127.0.0.1/api', { headers: { authorization: 'Bearer phone-device' } }), async () => true)).status).toBe(401);
+  });
+
+  it('only serves phone APIs behind the configured HTTPS host and a valid token', async () => {
+    const phoneOrigin = 'https://desk.example.ts.net';
+    const { services } = setup();
+    const configPath = join(root, 'phone.json');
+    for (const invalid of [{ auth: 'loopback', phoneOrigin }, { token, phoneOrigin: 'https://desk.example.ts.net.evil' },
+      { token, phoneOrigin: 'http://desk.example.ts.net' }]) {
+      await writeFile(configPath, JSON.stringify({ workspacePath, ...invalid }));
+      await expect(startBrowserHosts(configPath, rendererPath, () => services)).rejects.toThrow('Phone access');
+    }
+    const server = createServer();
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (!address || typeof address === 'string') throw Error('Missing test port');
+    const { port } = address;
+    await writeFile(configPath, JSON.stringify({ workspacePath, port, phoneOrigin, token }));
+    await writeFile(join(rendererPath, 'manifest.webmanifest'), '{}');
+    const [host] = await startBrowserHosts(configPath, rendererPath, () => services);
+    const headers = { host: new URL(phoneOrigin).host, origin: phoneOrigin, 'x-forwarded-proto': 'https' };
+    const auth = { ...headers, authorization: 'Bearer ' + token };
+    const get = (path: string, values: Record<string, string>) => new Promise<{ code?: number; text: string }>((resolve, reject) => {
+      httpGet({ hostname: '127.0.0.1', port, path, headers: values }, res => {
+        let text = '';
+        res.on('data', chunk => { text += chunk; });
+        res.on('end', () => resolve({ code: res.statusCode, text }));
+      }).on('error', reject);
+    });
+    try {
+      expect((await get('/', headers)).text).not.toContain('browser-host-loopback-token');
+      expect((await get('/manifest.webmanifest', headers)).code).toBe(200);
+      const source = 'export const content = "'.padEnd(4000, 'a') + '";';
+      await mkdir(join(rendererPath, 'assets'));
+      await writeFile(join(rendererPath, 'assets', 'main-AbcDef23.js'), source);
+      const asset = 'http://127.0.0.1:' + port + '/assets/main-AbcDef23.js';
+      const zipped = await fetch(asset, { headers: { 'accept-encoding': 'gzip' } });
+      expect(zipped.headers.get('cache-control')).toContain('immutable');
+      expect(zipped.headers.get('content-encoding')).toBe('gzip');
+      expect(zipped.headers.get('vary')).toBe('Accept-Encoding');
+      expect(await zipped.text()).toBe(source);
+      await writeFile(join(rendererPath, 'assets', 'main-AbcDef23.js.br'), brotliCompressSync(source));
+      const compact = await fetch(asset, { headers: { 'accept-encoding': 'gzip, br' } });
+      expect(compact.headers.get('content-encoding')).toBe('br');
+      expect(await compact.text()).toBe(source);
+      const plain = await fetch(asset, { headers: { 'accept-encoding': 'gzip;q=0' } });
+      expect(plain.headers.has('content-encoding')).toBe(false);
+      expect(await plain.text()).toBe(source);
+      const pending = Promise.withResolvers<{ source: string; css: string }>();
+      services.readPanelAssets.mockReturnValueOnce(pending.promise);
+      const aborted = httpGet({ hostname: '127.0.0.1', port, path: '/api/extensions/example.extension/panel',
+        headers: { ...auth, 'accept-encoding': 'gzip' } });
+      aborted.on('error', () => {}); // The client deliberately hangs up before headers.
+      await vi.waitFor(() => expect(services.readPanelAssets).toHaveBeenCalled());
+      await new Promise<void>(resolve => { aborted.once('close', resolve); aborted.destroy(); });
+      pending.resolve({ source, css: '' });
+      expect((await get('/manifest.webmanifest', headers)).code).toBe(200);
+      expect((await fetch(new URL('/', asset))).headers.get('cache-control')).toBe('no-store');
+      expect((await get('/api/phone-push', headers)).code).toBe(401);
+      expect((await get('/api', { ...auth, origin: 'https://another.example.ts.net' })).code).toBe(403);
+      expect((await get('/api', { ...auth, host: 'another.example.ts.net' })).code).toBe(403);
+      expect(JSON.parse((await get('/api', auth)).text).phonePush).toBe(true);
+      expect(JSON.parse((await get('/api/phone-push', auth)).text).publicKey).toHaveLength(87);
+      const local = createBrowserHostHandler({ auth: 'loopback', workspacePath, rendererPath }, services);
+      expect((await local(new Request('http://127.0.0.1/', { headers: { 'x-forwarded-for': '100.1.1.1' } }))).status).toBe(403);
+    } finally { host.close(); }
+  });
+
+  it('confirms explicit enrollment through the push provider and silently restores matching devices', async () => {
+    const send = vi.fn(async () => ({ statusCode: 201, body: '', headers: {} }));
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc-_:1',
+      keys: { auth: 'a'.repeat(22), p256dh: 'b'.repeat(87) } };
+    const push = await createPhonePush(join(root, 'push'), 'https://desk.example.ts.net', workspacePath,
+      token, async () => ({ desk: 0, sessions: [] }), send);
+    try {
+      send.mockRejectedValueOnce({ statusCode: 410 });
+      await expect(push.subscribe(sub, true, true)).rejects.toThrow();
+      await push.subscribe(sub, true, true);
+      expect(send).toHaveBeenLastCalledWith(sub, 'subscribed', expect.anything());
+      await push.subscribe(sub, true);
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally { push.close(); }
+  });
+
+  it('restricts push targets, deduplicates attention and retires lost devices and rotated keys', async () => {
+    const file = join(root, 'push');
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc-_:1',
+      keys: { auth: 'a'.repeat(22), p256dh: 'b'.repeat(87) } };
+    const read = vi.fn(async () => ({ desk: 1, sessions: ['one'] }));
+    const send = vi.fn(async () => ({ statusCode: 201, body: '', headers: {} }));
+    const create = (key: string) => createPhonePush(file, 'https://desk.example.ts.net', workspacePath, key, read, send);
+    const push = await create(token);
+    try {
+      await expect(push.subscribe({ ...sub, endpoint: 'https://fcm.googleapis.com@localhost/fcm/send/abc' }, true)).rejects.toThrow();
+      await push.poll();
+      expect(read).not.toHaveBeenCalled();
+      await push.subscribe(sub, true);
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+      await push.poll();
+      await push.poll();
+      expect(send).toHaveBeenCalledTimes(1);
+      read.mockResolvedValue({ desk: 1, sessions: ['two'] });
+      await push.poll();
+      expect(send).toHaveBeenCalledTimes(2);
+      read.mockResolvedValue({ desk: 2, sessions: ['two'] });
+      send.mockRejectedValueOnce({ statusCode: 410 });
+      await push.poll();
+      await push.poll();
+      expect(send).toHaveBeenCalledTimes(3);
+      await push.subscribe(sub, true);
+    } finally { push.close(); }
+    const rotated = await create('b'.repeat(64));
+    try {
+      expect(rotated.publicKey).not.toBe(push.publicKey);
+      await rotated.poll();
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally { rotated.close(); }
   });
 
   it('binds each configured workspace to its own loopback port and token', async () => {
@@ -281,8 +477,31 @@ describe('browser host', () => {
     expect((await setup([await realpath(privateFile)]).request(link(privateFile))).status).toBe(200);
   });
 
-  it('serves the native session list model only after authentication', async () => {
+  it('limits phone history to recent chats, pinned and active work with their ancestors', async () => {
     const { request, services } = setup();
+    const ago = (hours: number) => Date.now() - hours * 3600000;
+    const history = [
+      { id: 'group', updatedAt: ago(80), sessionType: 'workstream' },
+      { id: 'today', updatedAt: ago(23), parentSessionId: 'group' },
+      { id: 'yesterday', updatedAt: ago(25) },
+      { id: 'pinned', updatedAt: ago(72), isPinned: true },
+      { id: 'active', updatedAt: ago(75), processing: true },
+      { id: 'waiting', updatedAt: ago(76), hasPendingInteractivePrompt: true },
+      { id: 'hidden', updatedAt: ago(1), isArchived: true, hasPendingInteractivePrompt: true },
+    ];
+    Object.assign(services, { listSessionHistory: async () => history });
+    const path = '/api/session-history?view=phone&';
+    expect(await (await request(path + 'count=1')).json()).toEqual({ waiting: 1 });
+    const day = await (await request(path + 'days=1')).json();
+    expect(day.sessions.map((row: { id: string }) => row.id)).toEqual(['group', 'today', 'pinned', 'active', 'waiting']);
+    expect(day.hasOlder).toBe(true);
+    expect((await (await request(path + 'days=2')).json()).hasOlder).toBe(false);
+    expect((await (await request(path + 'days=all')).json()).sessions).toHaveLength(6);
+    expect((await request(path + 'days=0')).status).toBe(400);
+  });
+
+  it('serves the native session list model only after authentication', async () => {
+    const { request, services, handle } = setup();
     const history = [{
       id: 'local', title: 'Local session', provider: 'codex', sessionType: 'session',
       workspaceId: '/example', worktreeId: null, parentSessionId: null,
@@ -291,7 +510,20 @@ describe('browser host', () => {
     }];
     Object.assign(services, { listSessionHistory: vi.fn(async () => history) });
     expect((await request('/api/session-history', 'GET', false)).status).toBe(401);
+    const current = history[0];
+    history.push({ ...current, id: 'archived', isArchived: true });
     expect(await (await request('/api/session-history')).json()).toEqual(history);
+    const path = '/api/session-history?view=phone';
+    const initial = await request(path);
+    expect(await initial.json()).toEqual([current]);
+    const headers = { 'if-none-match': initial.headers.get('etag')! };
+    const check = () => handle(new Request('http://127.0.0.1:17864' + path, {
+      headers: { ...headers, authorization: 'Bearer ' + token },
+    }));
+    expect((await handle(new Request('http://127.0.0.1:17864' + path, { headers }))).status).toBe(401);
+    expect((await check()).status).toBe(304);
+    current.processing = false;
+    expect(await (await check()).json()).toEqual([current]);
     expect(services.listSessions).not.toHaveBeenCalled();
   });
 

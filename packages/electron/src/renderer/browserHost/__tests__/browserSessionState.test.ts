@@ -26,6 +26,24 @@ it('hydrates timestamps on nested subagent tool events from browser session JSON
   expect(child.subagent!.childEvents[0].createdAt.getTime()).toBe(3_000);
 });
 
+it('restricts phone permission widgets to one-time decisions without mutating desktop history', () => {
+  const messages: BrowserHostSession['messages'] = [{
+    id: 5, sequence: 5, createdAt: new Date(), type: 'interactive_prompt', subagentId: null,
+    interactivePrompt: {
+      promptType: 'permission_request', requestId: 'request', status: 'pending', toolName: 'Bash',
+      rawCommand: 'pnpm test', pattern: 'Bash', patternDisplayName: 'Bash', isDestructive: false, warnings: [],
+    },
+    toolCall: {
+      toolName: 'ToolPermission', toolDisplayName: 'ToolPermission', status: 'running', description: null,
+      arguments: { rawCommand: 'pnpm test' }, targetFilePath: null, mcpServer: null, mcpTool: null,
+      providerToolCallId: 'request', progress: [],
+    },
+  }];
+  expect(hydrateBrowserTranscript(messages, true)[0].toolCall?.arguments)
+    .toEqual({ rawCommand: 'pnpm test', suppressAlwaysAllowRule: true });
+  expect(hydrateBrowserTranscript(messages)[0].toolCall?.arguments).toEqual({ rawCommand: 'pnpm test' });
+});
+
 function session(id: string): BrowserHostSession & { workspacePath: string } {
   return {
     id, title: id, workspacePath: '/workspace', provider: 'mistral-vibe',

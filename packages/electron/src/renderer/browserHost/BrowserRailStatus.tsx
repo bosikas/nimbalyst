@@ -66,6 +66,11 @@ export function useBrowserRailStatus(request: Request) {
   return refresh;
 }
 
+export default function DesktopUsage({ request }: { request: Request }) {
+  const refresh = useBrowserRailStatus(request);
+  return <BrowserUsageIndicators request={request} refresh={refresh} />;
+}
+
 export function BrowserUsageIndicators({ request, refresh }: {
   request: Request;
   refresh: (provider: BrowserUsageProvider) => Promise<void>;

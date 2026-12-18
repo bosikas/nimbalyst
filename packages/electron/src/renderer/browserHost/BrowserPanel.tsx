@@ -1,12 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import * as ReactDOM from 'react-dom';
-import * as ReactDOMClient from 'react-dom/client';
 import * as JSXRuntime from 'react/jsx-runtime';
-import * as JSXDevRuntime from 'react/jsx-dev-runtime';
-import * as ExtensionSDK from '@nimbalyst/extension-sdk';
 import type { ExtensionStorage, PanelHost, PanelHostComponents, PanelHostProps } from '@nimbalyst/extension-sdk';
-import { navigateToTrackerReference } from '@nimbalyst/runtime';
-import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { BrowserHostPanel, BrowserWorkspaceEvents } from '../../shared/browserHost';
 import { createBrowserPanelWorkspace } from './browserPanelWorkspace';
 import { useBrowserRefresh } from './useBrowserRefresh';
@@ -50,24 +44,22 @@ function panelStorage(
   };
 }
 
-const dependencies = {
-  react: React,
-  'react-dom': ReactDOM,
-  'react-dom/client': ReactDOMClient,
-  'react/jsx-runtime': JSXRuntime,
-  'react/jsx-dev-runtime': JSXDevRuntime,
-  '@nimbalyst/extension-sdk': ExtensionSDK,
-  '@nimbalyst/runtime': { navigateToTrackerReference, MaterialSymbol },
-};
-let modulesRegistered = false;
+const modules: Record<string, object> = {};
 
-function registerPanelModules() {
-  if (modulesRegistered) return;
+async function registerPanelModules(source: string) {
+  // Phone panels normally import only React. Keep the desktop extension runtime
+  // out of this path, including its transitive editor and transcript imports.
+  const extras = /['"](?:@nimbalyst\/|react-dom|react\/jsx-dev-runtime)/.test(source)
+    ? (await import('./panelDependencies')).default : {};
+  const dependencies = { react: React, 'react/jsx-runtime': JSXRuntime, ...extras };
+  const missing = Object.entries(dependencies).filter(([name]) => !Object.hasOwn(modules, name));
+  if (!missing.length) return;
   const nonce = document.querySelector<HTMLMetaElement>('meta[name="extension-import-map"]')?.content;
   if (!nonce) throw new Error('Browser extension loader is unavailable');
-  Object.defineProperty(window, '__nimbalystBrowserPanelModules', { value: dependencies });
+  if (!Object.keys(modules).length) Object.defineProperty(window, '__nimbalystBrowserPanelModules', { value: modules });
   const imports: Record<string, string> = {};
-  for (const [name, values] of Object.entries(dependencies)) {
+  for (const [name, values] of missing) {
+    modules[name] = values;
     const bindings = Object.keys(values)
       .filter((key) => key !== 'default' && /^[A-Za-z_$][\w$]*$/.test(key))
       .map((key) => `export const ${key} = m[${JSON.stringify(key)}];`);
@@ -81,11 +73,10 @@ function registerPanelModules() {
   map.nonce = nonce;
   map.textContent = JSON.stringify({ imports });
   document.head.appendChild(map);
-  modulesRegistered = true;
 }
 
 async function loadPanel(source: string, panel: BrowserHostPanel): Promise<PanelComponent> {
-  registerPanelModules();
+  await registerPanelModules(source);
   const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
   try {
     const module = await import(/* @vite-ignore */ url) as PanelModule;
@@ -96,6 +87,11 @@ async function loadPanel(source: string, panel: BrowserHostPanel): Promise<Panel
     URL.revokeObjectURL(url);
   }
 }
+
+// The request function belongs to one signed-in workspace. Revalidate before
+// reusing a compiled panel, and never cache its storage, data or credentials.
+type LoadedPanel = { component: PanelComponent; css: string; tag: string };
+const compiled = new WeakMap<PanelRequest, Map<string, LoadedPanel>>();
 
 class PanelBoundary extends React.Component<{ children: React.ReactNode }, { error: string }> {
   state = { error: '' };
@@ -109,10 +105,10 @@ class PanelBoundary extends React.Component<{ children: React.ReactNode }, { err
   }
 }
 
-export function BrowserPanel({ request, extensionId, panel, workspacePath, openPanel, close, openFile, openSession, components, registerBridge }:
+export function BrowserPanel({ request, extensionId, panel, browserPhone, workspacePath, openPanel, close, openFile, openSession, components, registerBridge }:
   { request: PanelRequest; extensionId: string; panel: BrowserHostPanel; workspacePath: string;
     openPanel: (id: string) => void; close: () => void; openFile: (path: string) => void; openSession: (id: string) => void;
-    components?: PanelHostComponents; registerBridge?: RegisterBrowserPanelBridge }) {
+    browserPhone?: boolean; components?: PanelHostComponents; registerBridge?: RegisterBrowserPanelBridge }) {
   const [component, setComponent] = useState<PanelComponent | null>(null);
   const [storage, setStorage] = useState<ExtensionStorage>();
   const [error, setError] = useState('');
@@ -154,27 +150,45 @@ export function BrowserPanel({ request, extensionId, panel, workspacePath, openP
     const controller = new AbortController();
     let style: HTMLStyleElement | undefined;
     void (async () => {
+      const phoneEntry = browserPhone && !location.hash;
+      const key = extensionId + '/' + panel.id + (phoneEntry ? '?view=phone' : '');
+      const previous = browserPhone && compiled.get(request)?.get(key);
       const [response, settings] = await Promise.all([
-        request(`/extensions/${encodeURIComponent(extensionId)}/panel`, { signal: controller.signal }),
+        request(`/extensions/${encodeURIComponent(extensionId)}/panel${phoneEntry ? '?view=phone' : ''}`, {
+          signal: controller.signal,
+          headers: previous ? { 'if-none-match': previous.tag } : undefined,
+        }),
         invoke('extension:storage:get') as Promise<Record<StorageScope, Record<string, unknown>>>,
       ]);
-      const assets = await response.json() as { source: string; css: string };
+      let loaded: LoadedPanel;
+      if (response.status === 304 && previous) {
+        loaded = previous;
+      } else {
+        const { source, css } = await response.json() as { source: string; css: string };
+        if (controller.signal.aborted) return;
+        const component = await loadPanel(source, panel);
+        if (controller.signal.aborted) return;
+        loaded = { component, css, tag: response.headers.get('etag') ?? '' };
+        if (browserPhone && loaded.tag) {
+          const panels = compiled.get(request) ?? new Map<string, LoadedPanel>();
+          panels.set(key, loaded);
+          compiled.set(request, panels);
+        }
+      }
       if (controller.signal.aborted) return;
-      const Component = await loadPanel(assets.source, panel);
-      if (controller.signal.aborted) return;
-      if (assets.css) {
+      if (loaded.css) {
         style = document.createElement('style');
-        style.textContent = assets.css;
+        style.textContent = loaded.css;
         document.head.appendChild(style);
       }
       setStorage(panelStorage(settings, invoke));
-      setComponent(() => Component);
+      setComponent(() => loaded.component);
     })().catch((error: Error) => { if (!controller.signal.aborted) setError(error.message); });
     return () => {
       controller.abort();
       style?.remove();
     };
-  }, [extensionId, invoke, panel, request]);
+  }, [browserPhone, extensionId, invoke, panel, request]);
 
   const host = useMemo(() => {
     const root = document.documentElement;
@@ -213,8 +227,8 @@ export function BrowserPanel({ request, extensionId, panel, workspacePath, openP
         return (await response.json() as { result: unknown }).result;
       },
     };
-    return Object.assign(host, { sessions: { open: openSession } }) as PanelHost;
-  }, [close, components, extensionId, invoke, openFile, openPanel, openSession, panel.id, panel.sessionAccess, request, storage, workspace, workspacePath]);
+    return Object.assign(host, { browserPhone, sessions: { open: openSession } }) as PanelHost;
+  }, [browserPhone, close, components, extensionId, invoke, openFile, openPanel, openSession, panel.id, panel.sessionAccess, request, storage, workspace, workspacePath]);
 
   if (error) return <p role="alert">{error}</p>;
   const Component = component;

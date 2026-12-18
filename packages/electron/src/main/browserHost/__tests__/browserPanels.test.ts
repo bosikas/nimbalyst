@@ -48,6 +48,18 @@ it('advertises embedded session components only to extensions with AI permission
   expect(withAi.panels?.[0]?.sessionAccess).toBe(true);
 });
 
+it('uses an optional phone entry only for phone requests and applies the same path checks', async () => {
+  const manifest = { main: 'panel.js', phoneMain: 'phone.js', contributions: { panels: [{ id: 'panel' }] } };
+  listManifests.mockReturnValue([{ id: 'test', extensionPath, manifest }]);
+  await writeFile(join(extensionPath, 'panel.js'), 'desktop');
+  await writeFile(join(extensionPath, 'phone.js'), 'phone');
+  expect((await readBrowserPanelAssets('test'))?.source).toBe('desktop');
+  expect((await readBrowserPanelAssets('test', true))?.source).toBe('phone');
+  manifest.phoneMain = '../outside.js';
+  await writeFile(join(root, 'outside.js'), 'private');
+  expect(await readBrowserPanelAssets('test', true)).toBeNull();
+});
+
 it('serves only enabled extension bundles and blocks asset symlinks outside the bundle', async () => {
   const path = join(extensionPath, 'panel.js');
   await writeFile(path, 'export const panels = {};');

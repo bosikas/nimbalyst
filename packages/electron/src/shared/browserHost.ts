@@ -23,7 +23,7 @@ export interface BrowserHostSessionSummary {
   title: string;
 }
 
-export type BrowserHostSessionHistory = (SessionMeta & { processing?: boolean })[];
+export type BrowserHostSessionHistory = (SessionMeta & { processing?: boolean; contextOnly?: boolean })[];
 
 export interface BrowserHostPromptReceipt {
   id: string;
@@ -50,6 +50,7 @@ export type BrowserHostSession = Pick<SessionData,
 };
 
 export interface BrowserHostInfo {
+  phonePush?: boolean;
   workspaceName: string;
   workspacePath?: string;
   pdfName: string | null;

@@ -32,7 +32,7 @@ export async function findPanelExtension(id: string) {
   return null;
 }
 
-export async function readBrowserPanelAssets(id: string): Promise<{ source: string; css: string } | null> {
+export async function readBrowserPanelAssets(id: string, phone = false): Promise<{ source: string; css: string } | null> {
   const extension = await findPanelExtension(id);
   if (!extension) return null;
   const { extensionPath, manifest } = extension;
@@ -61,7 +61,7 @@ export async function readBrowserPanelAssets(id: string): Promise<{ source: stri
   try {
     const root = await realpath(extensionPath);
     const [source, css] = await Promise.all([
-      readAsset(root, manifest.main, ['.js', '.mjs']),
+      readAsset(root, phone && 'phoneMain' in manifest ? manifest.phoneMain : manifest.main, ['.js', '.mjs']),
       manifest.styles ? readAsset(root, manifest.styles, ['.css']) : '',
     ]);
     return { source, css };
