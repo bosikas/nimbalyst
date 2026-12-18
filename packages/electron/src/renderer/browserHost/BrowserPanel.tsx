@@ -1,12 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import * as ReactDOM from 'react-dom';
-import * as ReactDOMClient from 'react-dom/client';
 import * as JSXRuntime from 'react/jsx-runtime';
-import * as JSXDevRuntime from 'react/jsx-dev-runtime';
-import * as ExtensionSDK from '@nimbalyst/extension-sdk';
 import type { ExtensionStorage, PanelHost, PanelHostComponents, PanelHostProps } from '@nimbalyst/extension-sdk';
-import { navigateToTrackerReference } from '@nimbalyst/runtime';
-import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { BrowserHostPanel, BrowserWorkspaceEvents } from '../../shared/browserHost';
 import { createBrowserPanelWorkspace } from './browserPanelWorkspace';
 import { useBrowserRefresh } from './useBrowserRefresh';
@@ -50,24 +44,22 @@ function panelStorage(
   };
 }
 
-const dependencies = {
-  react: React,
-  'react-dom': ReactDOM,
-  'react-dom/client': ReactDOMClient,
-  'react/jsx-runtime': JSXRuntime,
-  'react/jsx-dev-runtime': JSXDevRuntime,
-  '@nimbalyst/extension-sdk': ExtensionSDK,
-  '@nimbalyst/runtime': { navigateToTrackerReference, MaterialSymbol },
-};
-let modulesRegistered = false;
+const modules: Record<string, object> = {};
 
-function registerPanelModules() {
-  if (modulesRegistered) return;
+async function registerPanelModules(source: string) {
+  // Phone panels normally import only React. Keep the desktop extension runtime
+  // out of this path, including its transitive editor and transcript imports.
+  const extras = /['"](?:@nimbalyst\/|react-dom|react\/jsx-dev-runtime)/.test(source)
+    ? (await import('./panelDependencies')).default : {};
+  const dependencies = { react: React, 'react/jsx-runtime': JSXRuntime, ...extras };
+  const missing = Object.entries(dependencies).filter(([name]) => !Object.hasOwn(modules, name));
+  if (!missing.length) return;
   const nonce = document.querySelector<HTMLMetaElement>('meta[name="extension-import-map"]')?.content;
   if (!nonce) throw new Error('Browser extension loader is unavailable');
-  Object.defineProperty(window, '__nimbalystBrowserPanelModules', { value: dependencies });
+  if (!Object.keys(modules).length) Object.defineProperty(window, '__nimbalystBrowserPanelModules', { value: modules });
   const imports: Record<string, string> = {};
-  for (const [name, values] of Object.entries(dependencies)) {
+  for (const [name, values] of missing) {
+    modules[name] = values;
     const bindings = Object.keys(values)
       .filter((key) => key !== 'default' && /^[A-Za-z_$][\w$]*$/.test(key))
       .map((key) => `export const ${key} = m[${JSON.stringify(key)}];`);
@@ -81,11 +73,10 @@ function registerPanelModules() {
   map.nonce = nonce;
   map.textContent = JSON.stringify({ imports });
   document.head.appendChild(map);
-  modulesRegistered = true;
 }
 
 async function loadPanel(source: string, panel: BrowserHostPanel): Promise<PanelComponent> {
-  registerPanelModules();
+  await registerPanelModules(source);
   const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
   try {
     const module = await import(/* @vite-ignore */ url) as PanelModule;
@@ -159,10 +150,11 @@ export function BrowserPanel({ request, extensionId, panel, browserPhone, worksp
     const controller = new AbortController();
     let style: HTMLStyleElement | undefined;
     void (async () => {
-      const key = extensionId + '/' + panel.id;
+      const phoneEntry = browserPhone && !location.hash;
+      const key = extensionId + '/' + panel.id + (phoneEntry ? '?view=phone' : '');
       const previous = browserPhone && compiled.get(request)?.get(key);
       const [response, settings] = await Promise.all([
-        request(`/extensions/${encodeURIComponent(extensionId)}/panel`, {
+        request(`/extensions/${encodeURIComponent(extensionId)}/panel${phoneEntry ? '?view=phone' : ''}`, {
           signal: controller.signal,
           headers: previous ? { 'if-none-match': previous.tag } : undefined,
         }),

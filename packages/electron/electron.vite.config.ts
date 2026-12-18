@@ -570,6 +570,15 @@ const config = {
       rollupOptions: {
         // Rollup options also reach worker builds; inject only the free identifier.
         plugins: [inject({ process: browserProcess })],
+        output: {
+          // These leaves are shared with the desktop. Rollup otherwise puts
+          // them in the desktop runtime, making it a phone startup dependency.
+          manualChunks(id) {
+            if (id === '\0vite/preload-helper.js' || id.endsWith('/AgenticCoding/sessionTreeModel.ts')) {
+              return 'browser-shared';
+            }
+          },
+        },
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
           island: resolve(__dirname, 'src/renderer/island.html'),

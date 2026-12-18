@@ -144,6 +144,10 @@ describe('browser host', () => {
     const path = '/api/extensions/example.extension/panel';
     const initial = await request(path);
     expect(initial.headers.get('cache-control')).toBe('no-store');
+    const mobile = await request(path + '?view=phone');
+    expect(mobile.headers.get('cache-control')).toBe('private, no-cache');
+    expect(mobile.headers.get('vary')).toContain('Authorization');
+    expect(services.readPanelAssets).toHaveBeenLastCalledWith('example.extension', true);
     const headers = { 'if-none-match': initial.headers.get('etag')! };
     const check = (auth = true) => handle(new Request('http://127.0.0.1:17864' + path, {
       headers: { ...headers, ...(auth && { authorization: 'Bearer ' + token }) },
@@ -471,6 +475,29 @@ describe('browser host', () => {
     expect(downloaded.headers.get('cache-control')).toBe('no-store');
     expect(await downloaded.text()).toBe('<h1>AWM mock</h1>');
     expect((await setup([await realpath(privateFile)]).request(link(privateFile))).status).toBe(200);
+  });
+
+  it('limits phone history to recent chats, pinned and active work with their ancestors', async () => {
+    const { request, services } = setup();
+    const ago = (hours: number) => Date.now() - hours * 3600000;
+    const history = [
+      { id: 'group', updatedAt: ago(80), sessionType: 'workstream' },
+      { id: 'today', updatedAt: ago(23), parentSessionId: 'group' },
+      { id: 'yesterday', updatedAt: ago(25) },
+      { id: 'pinned', updatedAt: ago(72), isPinned: true },
+      { id: 'active', updatedAt: ago(75), processing: true },
+      { id: 'waiting', updatedAt: ago(76), hasPendingInteractivePrompt: true },
+      { id: 'hidden', updatedAt: ago(1), isArchived: true, hasPendingInteractivePrompt: true },
+    ];
+    Object.assign(services, { listSessionHistory: async () => history });
+    const path = '/api/session-history?view=phone&';
+    expect(await (await request(path + 'count=1')).json()).toEqual({ waiting: 1 });
+    const day = await (await request(path + 'days=1')).json();
+    expect(day.sessions.map((row: { id: string }) => row.id)).toEqual(['group', 'today', 'pinned', 'active', 'waiting']);
+    expect(day.hasOlder).toBe(true);
+    expect((await (await request(path + 'days=2')).json()).hasOlder).toBe(false);
+    expect((await (await request(path + 'days=all')).json()).sessions).toHaveLength(6);
+    expect((await request(path + 'days=0')).status).toBe(400);
   });
 
   it('serves the native session list model only after authentication', async () => {

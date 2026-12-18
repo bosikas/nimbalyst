@@ -23,7 +23,7 @@ export interface BrowserHostSessionSummary {
   title: string;
 }
 
-export type BrowserHostSessionHistory = (SessionMeta & { processing?: boolean })[];
+export type BrowserHostSessionHistory = (SessionMeta & { processing?: boolean; contextOnly?: boolean })[];
 
 export interface BrowserHostPromptReceipt {
   id: string;

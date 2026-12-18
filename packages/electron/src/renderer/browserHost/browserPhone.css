@@ -1,3 +1,8 @@
+/* The phone shell loads before the editor and its global reset. */
+body:has(.browser-phone), body:has(.browser-host-sign-in) { margin: 0; font-family: system-ui, sans-serif; }
+.browser-phone, .browser-phone *, .browser-host-sign-in * { box-sizing: border-box; }
+.browser-phone :where(h1, h2, p) { margin: 0; }
+.browser-phone :where(button, input) { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
 .browser-phone {
   flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);

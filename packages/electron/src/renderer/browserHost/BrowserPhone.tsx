@@ -57,13 +57,19 @@ export function PhoneTabs({ view, panels, waiting, select, alerts }: {
 export interface PhoneSessionProps {
   alerts?: React.ReactNode;
   history?: BrowserHostSessionHistory;
+  waiting?: number;
+  onSessions?: (visible: boolean, chat?: string) => void;
+  hasOlder?: boolean;
+  loading?: boolean;
+  loadOlder?: () => void;
+  searchAll?: (active: boolean) => void;
   error?: string;
   create: () => Promise<string>;
   render: (id: string) => React.ReactNode;
 }
 
 export function visibleSessions(history: BrowserHostSessionHistory = []) {
-  return history.filter(s => !s.isArchived && s.sessionType !== 'workstream');
+  return history.filter(s => !s.contextOnly && !s.isArchived && s.sessionType !== 'workstream');
 }
 
 function groupSessions(history: BrowserHostSessionHistory | undefined, query: string) {
@@ -152,7 +158,7 @@ function WaitingPermission({ session, request }: { session: BrowserHostSessionHi
   </div>;
 }
 
-export function PhoneSessions({ history, error, chat, open, back, create, render, connectionControl, request }: PhoneSessionProps & {
+export function PhoneSessions({ history, hasOlder, loading, loadOlder, searchAll, error, chat, open, back, create, render, connectionControl, request }: PhoneSessionProps & {
   request: Request;
   chat?: string; open: (id: string) => void; back: () => void; connectionControl: React.ReactNode;
 }) {
@@ -197,11 +203,14 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
     <label className="browser-phone-search">
       <PhoneIcon name="search"/>
       <input type="search" autoComplete="off" placeholder="Search sessions…" aria-label="Search sessions"
-        value={query} onChange={event => setQuery(event.target.value)} />
+        value={query} onChange={event => {
+          setQuery(event.target.value);
+          searchAll?.(!!event.target.value.trim());
+        }} />
     </label>
     {(failure || error) && <p role="alert" className="select-text">{failure || error}</p>}
-    {!history && !error && <p role="status">Loading sessions…</p>}
-    {history && !groups.length && <p role="status">{query.trim() ? 'No matching sessions' : 'No sessions yet'}</p>}
+    {(loading || !history) && !error && <p role="status">Loading sessions…</p>}
+    {history && !loading && !groups.length && <p role="status">{query.trim() ? 'No matching sessions' : 'No sessions yet'}</p>}
     {groups.map(([group, rows]) => {
       const active = group === 'Waiting for you' || group === 'Running';
       const awm = group === 'AWM sessions';
@@ -231,5 +240,7 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
         })}</div>}
       </section>;
     })}
+    {hasOlder && !query.trim() && <button className="browser-phone-awm" type="button"
+      disabled={loading} onClick={loadOlder}>Load older</button>}
   </div>;
 }

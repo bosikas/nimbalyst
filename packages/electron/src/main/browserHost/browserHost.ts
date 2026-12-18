@@ -61,7 +61,7 @@ export interface BrowserHostServices {
   saveDraft?: (id: string, draft: string) => Promise<boolean>;
   respondToPermission: (id: string, requestId: string, decision: BrowserHostApproval) => Promise<{ success: boolean }>;
   listExtensions: () => Promise<BrowserHostExtension[]>;
-  readPanelAssets?: (extensionId: string) => Promise<{ source: string; css: string } | null>;
+  readPanelAssets?: (extensionId: string, phone?: boolean) => Promise<{ source: string; css: string } | null>;
   callPanelTool?: (extensionId: string, toolName: string, args: Record<string, unknown>) => Promise<unknown>;
   invokePanel?: (extensionId: string, channel: string, args: unknown[]) => Promise<unknown>;
   listAutomations: () => Promise<string>;
@@ -105,10 +105,11 @@ function acceptsEncoding(value: string | null, encoding: string) {
   });
 }
 
-function snapshot(request: Request, body: string) {
+function snapshot(request: Request, body: string, panelCode = false) {
   // The same snapshot may travel as plain JSON or gzip.
   const etag = 'W/"' + createHash('sha256').update(body).digest('base64url') + '"';
-  const headers = { ...securityHeaders, ETag: etag };
+  const headers = { ...securityHeaders, ETag: etag,
+    ...(panelCode && { 'Cache-Control': 'private, no-cache', Vary: 'Authorization' }) };
   if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
   return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
 }
@@ -304,8 +305,28 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     if (request.method === 'GET' && pathname === '/api/session-history' && services.listSessionHistory) {
       const history = await services.listSessionHistory();
       if (url.searchParams.get('view') !== 'phone') return json(history);
-      // Keep workstream parents for ownership and navigation, even though only chats render.
-      return snapshot(request, JSON.stringify(history.filter(row => !row.isArchived)));
+      const active = history.filter(row => !row.isArchived);
+      const waiting = active.filter(row => row.sessionType !== 'workstream' && row.hasPendingInteractivePrompt).length;
+      if (url.searchParams.get('count') === '1') return json({ waiting });
+      const days = url.searchParams.get('days');
+      if (days === null) return snapshot(request, JSON.stringify(active)); // Older phone clients.
+      if (days !== 'all' && (!Number.isSafeInteger(Number(days)) || Number(days) < 1)) return failure('Invalid history window', 400);
+      const cutoff = days === 'all' ? -Infinity : Date.now() - Number(days) * 86400000;
+      const chats = active.filter(row => row.sessionType !== 'workstream');
+      const selected = url.searchParams.get('selected');
+      const ids = new Set(chats.filter(row => row.updatedAt >= cutoff || row.isPinned || row.processing ||
+        row.hasPendingInteractivePrompt || row.id === selected).map(row => row.id));
+      const hasOlder = ids.size < chats.length;
+      // Preserve the tree for grouping without showing older parents as recent chats.
+      const byId = new Map(active.map(row => [row.id, row]));
+      const included = new Set(ids);
+      for (const id of included) {
+        const parent = byId.get(id)?.parentSessionId;
+        if (parent) included.add(parent);
+      }
+      const sessions = active.filter(row => included.has(row.id)).map(row =>
+        ids.has(row.id) ? row : { ...row, contextOnly: true });
+      return snapshot(request, JSON.stringify({ sessions, hasOlder, waiting }));
     }
     if (request.method === 'POST' && pathname === '/api/session-history/command' && services.invokeSessionHistory) {
       const input = await readBody(request);
@@ -338,8 +359,9 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     if (extension) {
       const [, id, action] = extension;
       if (action === 'panel' && request.method === 'GET') {
-        const assets = await services.readPanelAssets?.(id);
-        return assets ? snapshot(request, JSON.stringify(assets)) : failure('Extension panel unavailable', 404);
+        const mobile = url.searchParams.get('view') === 'phone';
+        const assets = await services.readPanelAssets?.(id, mobile);
+        return assets ? snapshot(request, JSON.stringify(assets), mobile) : failure('Extension panel unavailable', 404);
       }
       if (action === 'invoke' && request.method === 'POST' && services.invokePanel) {
         const input = await readBody(request);
@@ -691,7 +713,7 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
     const type = result.headers.get('content-type');
     const text = type === 'text/javascript' || type === 'text/css' || type === 'application/json';
     const headers = Object.fromEntries(result.headers);
-    if (text || result.status === 304) headers.vary = 'Accept-Encoding';
+    if (text || result.status === 304) headers.vary = [headers.vary, 'Accept-Encoding'].filter(Boolean).join(', ');
     const gzip = !headers['content-encoding'] && acceptsEncoding(request.headers['accept-encoding'] ?? null, 'gzip');
     const data = Buffer.from(await result.arrayBuffer());
     // A mobile tab can close while the workspace is still producing the response.

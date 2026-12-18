@@ -2,7 +2,9 @@ import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { BrowserHostPanel } from '../../../shared/browserHost';
+import { PhoneWorkspace } from '../PhoneWorkspace';
 import { BrowserWorkspaceViews } from '../BrowserExtensions';
+import '../BrowserRailStatus'; // Preload the lazy desktop chunk for these sign-in tests.
 
 vi.mock('../BrowserPanel', () => ({
   BrowserPanel: ({ panel, openSession, openFile }: {
@@ -259,4 +261,40 @@ it('keeps Sessions available without extensions and reserves destructive permiss
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('only reads the waiting count before Sessions, then loads older chats and searches all days', async () => {
+  const size = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal('matchMedia', () => size);
+  const calls: string[] = [];
+  const send = async (path: string) => {
+    calls.push(path);
+    if (path === '/extensions') return Response.json([
+      { id: 'com.marius.awm', enabled: true, panels: [{ id: 'awm', title: 'AWM' }] },
+    ]);
+    if (path === '/rail-status') return Response.json({ badges: {} });
+    if (path.endsWith('count=1')) return Response.json({ waiting: 4 });
+    const days = new URLSearchParams(path.split('?')[1]).get('days');
+    const sessions = ['Current chat', 'Older chat', 'Deep history'].slice(0, days === 'all' ? 3 : Number(days))
+      .map(title => ({ id: title, title, updatedAt: Date.now() }));
+    return Response.json({ sessions, hasOlder: days !== 'all', waiting: 0 });
+  };
+  try {
+    render(<PhoneWorkspace info={{ workspaceName: 'Test', pdfName: null }} token="test" send={send} disconnect={vi.fn()} />);
+    await screen.findByRole('region', { name: 'AWM' });
+    await screen.findByText('4');
+    expect(calls.filter(p => p.startsWith('/session-history'))).toEqual(['/session-history?view=phone&count=1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));
+    await screen.findByText('Current chat');
+    expect(screen.queryByText('Older chat')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Load older' }));
+    await screen.findByText('Older chat');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'deep' } });
+    await screen.findByText('Deep history');
+    expect(screen.queryByText('Older chat')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+    expect(screen.queryByText('Deep history')).toBeNull();
+    await screen.findByRole('button', { name: 'Load older' });
+    expect(calls.at(-1)).toContain('days=2');
+  } finally { vi.unstubAllGlobals(); }
 });

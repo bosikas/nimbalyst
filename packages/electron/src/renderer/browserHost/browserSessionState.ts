@@ -7,6 +7,9 @@ import {
 } from '../store/atoms/sessions';
 import { reconcileTranscriptMessages } from '../store/transcriptReconciliation';
 
+import { observation } from './browserObservation';
+export { nextBrowserObservation } from './browserObservation';
+
 export function hydrateBrowserTranscript(messages: TranscriptViewMessage[], phone = false): TranscriptViewMessage[] {
   return messages.map((message) => ({
     ...message,
@@ -27,17 +30,12 @@ export function hydrateBrowserTranscript(messages: TranscriptViewMessage[], phon
   }));
 }
 
-let observation = 0;
 const activityObservations = new Map<string, number>();
 const draftWrites = new Map<string, Promise<void>>();
 const pendingPrompts = new Map<string, {
   message: TranscriptViewMessage;
   receipt?: BrowserHostPromptReceipt & { acceptedAt: number };
 }>();
-
-export function nextBrowserObservation() {
-  return ++observation;
-}
 
 export function watchBrowserDraft(id: string, save: (draft: string) => Promise<void>) {
   const draftAtom = sessionDraftInputAtom(id);

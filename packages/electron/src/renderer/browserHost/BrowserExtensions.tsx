@@ -3,11 +3,27 @@ import type { PanelHostComponents } from '@nimbalyst/extension-sdk';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import type { BrowserHostExtension, BrowserHostSchedule } from '../../shared/browserHost';
 import { BrowserPanel, type RegisterBrowserPanelBridge } from './BrowserPanel';
-import { BrowserUsageIndicators, useBrowserRailStatus } from './BrowserRailStatus';
+import { useBrowserRefresh } from './useBrowserRefresh';
+import { prunePanelGutterBadges, setPanelGutterBadge } from '../extensions/panels/panelGutterBadges';
+import type { BrowserHostRailStatus } from '../../shared/browserHost';
 import { PanelGutterBadgeBubble } from '../extensions/panels/PanelGutterBadgeBubble';
 import { PhoneSessions, PhoneTabs, type PhoneSessionProps, usePhoneWidth, phonePanels, visibleSessions } from './BrowserPhone';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
+const DesktopUsage = React.lazy(() => import('./BrowserRailStatus'));
+
+function PhoneBadges({ request }: { request: Request }) {
+  const load = useCallback(async (signal: AbortSignal) =>
+    (await request('/rail-status', { signal })).json() as Promise<BrowserHostRailStatus>, [request]);
+  const apply = useCallback(({ badges }: BrowserHostRailStatus) => {
+    prunePanelGutterBadges(new Set(Object.keys(badges)));
+    for (const [id, badge] of Object.entries(badges)) setPanelGutterBadge(id, badge.count, badge.tone);
+  }, []);
+  useBrowserRefresh(load, apply, 5000);
+  useEffect(() => () => prunePanelGutterBadges(new Set()), []);
+  return null;
+}
+
 const week = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 function Automations({ request }: { request: Request }) {
@@ -115,7 +131,6 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   const [installed, setInstalled] = useState<BrowserHostExtension[] | null>(null);
   const [error, setError] = useState('');
   const [navigationError, setNavigationError] = useState('');
-  const refreshRailUsage = useBrowserRailStatus(request);
   useEffect(() => {
     const controller = new AbortController();
     void request('/extensions', { signal: controller.signal })
@@ -130,6 +145,11 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   ).sort((a, b) => (a.panel.order ?? 100) - (b.panel.order ?? 100));
   const tabs = panels.filter(p => p.viewId === phonePanels.desk || p.viewId === phonePanels.backlog);
   const view = phone && !tabs.some(p => p.viewId === selection) ? 'sessions' : selection;
+  const showSessions = view === 'sessions' && (installed !== null || !!error);
+  const onSessions = phone && phone.onSessions;
+  React.useLayoutEffect(() => {
+    if (onSessions) onSessions(showSessions, showSessions ? chat : undefined);
+  }, [onSessions, showSessions, chat]);
   const active = panels.find(({ viewId }) => view === viewId);
   React.useLayoutEffect(() => {
     if (!onPhone || (!installed && !error) || history.state?.phonePage?.scope === scope) return;
@@ -197,7 +217,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
         {railButton('automations', 'Automations', 'schedule')}
         {railButton('installed', 'Installed extensions', 'extension')}
         {connectionControl}
-        <BrowserUsageIndicators request={request} refresh={refreshRailUsage} />
+        <React.Suspense fallback={null}><DesktopUsage request={request} /></React.Suspense>
       </nav>}
       <section className="browser-host-extension">
         {view === 'sessions' && (phone
@@ -227,8 +247,9 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
           </section>
         )}
       </section>
+      {phone && <PhoneBadges request={request} />}
       {phone && !(view === 'sessions' && chat) && <PhoneTabs view={view} panels={tabs} alerts={phone.alerts}
-        waiting={visibleSessions(phone.history).filter(s => s.hasPendingInteractivePrompt).length}
+        waiting={phone.waiting ?? visibleSessions(phone.history).filter(s => s.hasPendingInteractivePrompt).length}
         select={setView} />}
     </div>
   );
