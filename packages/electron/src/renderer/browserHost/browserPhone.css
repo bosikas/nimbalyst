@@ -98,9 +98,11 @@
 }
 
 .browser-phone .browser-host-disconnect { color: var(--nim-text-muted); }
-.phone-alerts [aria-pressed=false] { color: var(--nim-text-muted); }
+.phone-alerts { display: contents; }
+.phone-alerts button[aria-pressed=true] { color: var(--nim-primary); }
 .phone-alerts p {
-  position: absolute;
+  position: fixed;
+  bottom: calc(68px + env(safe-area-inset-bottom));
   z-index: 1;
   inset-inline: 16px;
   padding: 10px;

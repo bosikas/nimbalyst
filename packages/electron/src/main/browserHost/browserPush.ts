@@ -47,6 +47,7 @@ export async function createPhonePush(file: string, origin: string, workspace: s
     return next;
   }
   if (state !== parsed) await update(() => []);
+  const options = { vapidDetails: { ...state.keys, subject: origin }, TTL: 300, timeout: 10000 };
   const previous = new Map<string, Attention>();
   let closed = false;
   let polling = false;
@@ -60,7 +61,7 @@ export async function createPhonePush(file: string, origin: string, workspace: s
         const last = previous.get(sub.endpoint);
         if (now.desk > (last?.desk ?? 0) || now.sessions.some(id => !last?.sessions.includes(id))) {
           try {
-            await send(sub, 'attention', { vapidDetails: { ...state.keys, subject: origin }, TTL: 300, timeout: 10000 });
+            await send(sub, 'attention', options);
           } catch (error) {
             const status = (error as { statusCode?: number }).statusCode;
             if (status === 404 || status === 410) {
@@ -81,13 +82,20 @@ export async function createPhonePush(file: string, origin: string, workspace: s
   return {
     publicKey: state.keys.publicKey,
     poll,
-    async subscribe(sub: PushSubscription, enabled: boolean) {
+    async subscribe(sub: PushSubscription, enabled: boolean, confirm = false) {
       if (!phoneSubscription(sub)) throw Error('Invalid phone subscription');
+      const device = { endpoint: sub.endpoint, keys: { auth: sub.keys.auth, p256dh: sub.keys.p256dh } };
+      if (enabled && confirm) {
+        try { await send(device, 'subscribed', options); }
+        catch { throw Error('Phone notification confirmation failed'); }
+      }
+      if (enabled && state.devices.some(d => d.endpoint === device.endpoint &&
+        d.keys.auth === device.keys.auth && d.keys.p256dh === device.keys.p256dh)) return;
       await update(devices => {
         const other = devices.filter(d => d.endpoint !== sub.endpoint);
         if (!enabled) return other;
         if (other.length >= 10) throw Error('Device limit reached');
-        return [...other, { endpoint: sub.endpoint, keys: { auth: sub.keys.auth, p256dh: sub.keys.p256dh } }];
+        return [...other, device];
       });
       if (!enabled) previous.delete(sub.endpoint);
     },

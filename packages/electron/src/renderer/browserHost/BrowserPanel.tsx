@@ -97,6 +97,11 @@ async function loadPanel(source: string, panel: BrowserHostPanel): Promise<Panel
   }
 }
 
+// The request function belongs to one signed-in workspace. Revalidate before
+// reusing a compiled panel, and never cache its storage, data or credentials.
+type LoadedPanel = { component: PanelComponent; css: string; tag: string };
+const compiled = new WeakMap<PanelRequest, Map<string, LoadedPanel>>();
+
 class PanelBoundary extends React.Component<{ children: React.ReactNode }, { error: string }> {
   state = { error: '' };
 
@@ -154,27 +159,44 @@ export function BrowserPanel({ request, extensionId, panel, browserPhone, worksp
     const controller = new AbortController();
     let style: HTMLStyleElement | undefined;
     void (async () => {
+      const key = extensionId + '/' + panel.id;
+      const previous = browserPhone && compiled.get(request)?.get(key);
       const [response, settings] = await Promise.all([
-        request(`/extensions/${encodeURIComponent(extensionId)}/panel`, { signal: controller.signal }),
+        request(`/extensions/${encodeURIComponent(extensionId)}/panel`, {
+          signal: controller.signal,
+          headers: previous ? { 'if-none-match': previous.tag } : undefined,
+        }),
         invoke('extension:storage:get') as Promise<Record<StorageScope, Record<string, unknown>>>,
       ]);
-      const assets = await response.json() as { source: string; css: string };
+      let loaded: LoadedPanel;
+      if (response.status === 304 && previous) {
+        loaded = previous;
+      } else {
+        const { source, css } = await response.json() as { source: string; css: string };
+        if (controller.signal.aborted) return;
+        const component = await loadPanel(source, panel);
+        if (controller.signal.aborted) return;
+        loaded = { component, css, tag: response.headers.get('etag') ?? '' };
+        if (browserPhone && loaded.tag) {
+          const panels = compiled.get(request) ?? new Map<string, LoadedPanel>();
+          panels.set(key, loaded);
+          compiled.set(request, panels);
+        }
+      }
       if (controller.signal.aborted) return;
-      const Component = await loadPanel(assets.source, panel);
-      if (controller.signal.aborted) return;
-      if (assets.css) {
+      if (loaded.css) {
         style = document.createElement('style');
-        style.textContent = assets.css;
+        style.textContent = loaded.css;
         document.head.appendChild(style);
       }
       setStorage(panelStorage(settings, invoke));
-      setComponent(() => Component);
+      setComponent(() => loaded.component);
     })().catch((error: Error) => { if (!controller.signal.aborted) setError(error.message); });
     return () => {
       controller.abort();
       style?.remove();
     };
-  }, [extensionId, invoke, panel, request]);
+  }, [browserPhone, extensionId, invoke, panel, request]);
 
   const host = useMemo(() => {
     const root = document.documentElement;

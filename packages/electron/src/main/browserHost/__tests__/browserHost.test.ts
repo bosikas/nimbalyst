@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { brotliCompressSync } from 'node:zlib';
 import { get as httpGet } from 'node:http';
 import { stat } from 'node:fs/promises';
 import { createPhonePush } from '../browserPush';
@@ -136,6 +137,23 @@ describe('browser host', () => {
       claude: null, codex: null, gemini: null, vibe: null, opencode: null, badges: {},
     });
     expect(services.readRailStatus).toHaveBeenCalledWith('vibe');
+  });
+
+  it('only reuses authenticated panel code while the source and style are unchanged', async () => {
+    const { handle, request, services } = setup();
+    const path = '/api/extensions/example.extension/panel';
+    const initial = await request(path);
+    expect(initial.headers.get('cache-control')).toBe('no-store');
+    const headers = { 'if-none-match': initial.headers.get('etag')! };
+    const check = (auth = true) => handle(new Request('http://127.0.0.1:17864' + path, {
+      headers: { ...headers, ...(auth && { authorization: 'Bearer ' + token }) },
+    }));
+    expect((await check(false)).status).toBe(401);
+    expect((await check()).status).toBe(304);
+    services.readPanelAssets.mockResolvedValueOnce({ source: 'export const panels = {};', css: 'p {}' });
+    expect((await (await check()).json()).css).toBe('p {}');
+    services.readPanelAssets.mockResolvedValueOnce(null);
+    expect((await check()).status).toBe(404);
   });
 
   it('authenticates appearance, extension assets and extension tool calls', async () => {
@@ -287,6 +305,10 @@ describe('browser host', () => {
       expect(zipped.headers.get('content-encoding')).toBe('gzip');
       expect(zipped.headers.get('vary')).toBe('Accept-Encoding');
       expect(await zipped.text()).toBe(source);
+      await writeFile(join(rendererPath, 'assets', 'main-AbcDef23.js.br'), brotliCompressSync(source));
+      const compact = await fetch(asset, { headers: { 'accept-encoding': 'gzip, br' } });
+      expect(compact.headers.get('content-encoding')).toBe('br');
+      expect(await compact.text()).toBe(source);
       const plain = await fetch(asset, { headers: { 'accept-encoding': 'gzip;q=0' } });
       expect(plain.headers.has('content-encoding')).toBe(false);
       expect(await plain.text()).toBe(source);
@@ -308,6 +330,22 @@ describe('browser host', () => {
       const local = createBrowserHostHandler({ auth: 'loopback', workspacePath, rendererPath }, services);
       expect((await local(new Request('http://127.0.0.1/', { headers: { 'x-forwarded-for': '100.1.1.1' } }))).status).toBe(403);
     } finally { host.close(); }
+  });
+
+  it('confirms explicit enrollment through the push provider and silently restores matching devices', async () => {
+    const send = vi.fn(async () => ({ statusCode: 201, body: '', headers: {} }));
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc-_:1',
+      keys: { auth: 'a'.repeat(22), p256dh: 'b'.repeat(87) } };
+    const push = await createPhonePush(join(root, 'push'), 'https://desk.example.ts.net', workspacePath,
+      token, async () => ({ desk: 0, sessions: [] }), send);
+    try {
+      send.mockRejectedValueOnce({ statusCode: 410 });
+      await expect(push.subscribe(sub, true, true)).rejects.toThrow();
+      await push.subscribe(sub, true, true);
+      expect(send).toHaveBeenLastCalledWith(sub, 'subscribed', expect.anything());
+      await push.subscribe(sub, true);
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally { push.close(); }
   });
 
   it('restricts push targets, deduplicates attention and retires lost devices and rotated keys', async () => {

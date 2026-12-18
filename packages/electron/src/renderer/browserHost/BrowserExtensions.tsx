@@ -191,7 +191,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
           </section>
         )}
       </section>
-      {phone && !(view === 'sessions' && chat) && <PhoneTabs view={view} panels={tabs}
+      {phone && !(view === 'sessions' && chat) && <PhoneTabs view={view} panels={tabs} alerts={phone.alerts}
         waiting={visibleSessions(phone.history).filter(s => s.hasPendingInteractivePrompt).length}
         select={id => { setChat(undefined); setView(id); }} />}
     </div>

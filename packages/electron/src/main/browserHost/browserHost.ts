@@ -98,6 +98,13 @@ function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: securityHeaders });
 }
 
+function acceptsEncoding(value: string | null, encoding: string) {
+  return value?.split(',').some(item => {
+    const [name, quality] = item.trim().toLowerCase().split(/\s*;\s*q=/);
+    return name === encoding && (quality === undefined || Number(quality) > 0);
+  });
+}
+
 function snapshot(request: Request, body: string) {
   // The same snapshot may travel as plain JSON or gzip.
   const etag = 'W/"' + createHash('sha256').update(body).digest('base64url') + '"';
@@ -229,7 +236,9 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       const type = pathname === '/' ? 'text/html; charset=utf-8' : contentTypes[extname(file)];
       if (!type || !isInside(config.rendererPath, filePath)) return failure('Not found', 404);
 
-      const data = await readFile(filePath).catch(() => null);
+      const compressed = fingerprinted.test(pathname) && acceptsEncoding(request.headers.get('accept-encoding'), 'br')
+        ? await readFile(filePath + '.br').catch(() => null) : null;
+      const data = compressed ?? await readFile(filePath).catch(() => null);
       if (!data) return failure('Browser build asset unavailable', 404);
       if (pathname === '/') {
         const nonce = randomBytes(18).toString('base64');
@@ -248,6 +257,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       return new Response(new Uint8Array(data), {
         headers: {
           ...securityHeaders, 'Content-Type': type,
+          ...(compressed && { 'Content-Encoding': 'br' }),
           ...(fingerprinted.test(pathname) && { 'Cache-Control': 'private, max-age=31536000, immutable' }),
         },
       });
@@ -266,7 +276,11 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       if (request.method === 'POST') {
         const body = await readBody(request, 4096);
         if (!phoneSubscription(body?.subscription) || typeof body?.enabled !== 'boolean') return failure('Invalid phone subscription', 400);
-        await services.phonePush.subscribe(body.subscription, body.enabled);
+        try {
+          await services.phonePush.subscribe(body.subscription, body.enabled, body.confirm === true);
+        } catch {
+          return failure('Could not update notifications. Try again or check Chrome site permissions.', 502);
+        }
         return json({ success: true });
       }
     }
@@ -325,7 +339,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       const [, id, action] = extension;
       if (action === 'panel' && request.method === 'GET') {
         const assets = await services.readPanelAssets?.(id);
-        return assets ? json(assets) : failure('Extension panel unavailable', 404);
+        return assets ? snapshot(request, JSON.stringify(assets)) : failure('Extension panel unavailable', 404);
       }
       if (action === 'invoke' && request.method === 'POST' && services.invokePanel) {
         const input = await readBody(request);
@@ -678,10 +692,7 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
     const text = type === 'text/javascript' || type === 'text/css' || type === 'application/json';
     const headers = Object.fromEntries(result.headers);
     if (text || result.status === 304) headers.vary = 'Accept-Encoding';
-    const gzip = request.headers['accept-encoding']?.split(',').some(value => {
-      const [encoding, quality] = value.trim().toLowerCase().split(/\s*;\s*q=/);
-      return encoding === 'gzip' && (quality === undefined || Number(quality) > 0);
-    });
+    const gzip = !headers['content-encoding'] && acceptsEncoding(request.headers['accept-encoding'] ?? null, 'gzip');
     const data = Buffer.from(await result.arrayBuffer());
     // A mobile tab can close while the workspace is still producing the response.
     if (response.destroyed || !response.socket || response.socket.destroyed) return;

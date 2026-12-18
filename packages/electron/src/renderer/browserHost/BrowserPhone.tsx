@@ -32,7 +32,8 @@ export function PhoneIcon({ name }: { name: keyof typeof icons }) {
   return <svg className="browser-phone-icon" viewBox="0 0 24 24" aria-hidden="true">{icons[name]}</svg>;
 }
 
-export function PhoneTabs({ view, panels, waiting, select }: {
+export function PhoneTabs({ view, panels, waiting, select, alerts }: {
+  alerts?: React.ReactNode;
   view: string; panels: { viewId: string }[]; waiting: number; select: (id: string) => void;
 }) {
   const desk = useSyncExternalStore(subscribePanelGutterBadges,
@@ -49,6 +50,7 @@ export function PhoneTabs({ view, panels, waiting, select }: {
     {tab('Desk', phonePanels.desk, desk?.count)}
     {tab('Sessions', 'sessions', waiting)}
     {tab('Backlog', phonePanels.backlog)}
+    {alerts}
   </nav>;
 }
 
@@ -150,7 +152,7 @@ function WaitingPermission({ session, request }: { session: BrowserHostSessionHi
   </div>;
 }
 
-export function PhoneSessions({ history, error, chat, open, back, create, render, connectionControl, request, alerts }: PhoneSessionProps & {
+export function PhoneSessions({ history, error, chat, open, back, create, render, connectionControl, request }: PhoneSessionProps & {
   request: Request;
   chat?: string; open: (id: string) => void; back: () => void; connectionControl: React.ReactNode;
 }) {
@@ -189,7 +191,6 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
   return <div className="browser-phone-sessions" ref={list}>
     <header>
       <h1>Sessions</h1>
-      {alerts}
       {connectionControl}
       <button type="button" onClick={() => void start()} disabled={creating} aria-label="New session"><PhoneIcon name="compose"/></button>
     </header>

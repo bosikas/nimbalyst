@@ -132,18 +132,24 @@ describe('Windows clipboard image paste', () => {
 });
 
 describe('dictation in the agent input', () => {
-  function renderInput(enabled: boolean) {
+  function renderInput(enabled: boolean, phoneComposer = false) {
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: { invoke: vi.fn(async () => ({})) } });
     const onSend = vi.fn();
     function Harness() {
       const [value, setValue] = useState('fix the bug');
-      return <AIInput value={value} onChange={setValue} onSend={onSend} sessionId="dictation-test" remoteSession />;
+      return <AIInput value={value} onChange={setValue} onSend={onSend} sessionId="dictation-test" phoneComposer={phoneComposer} remoteSession />;
     }
     const store = createStore();
     store.set(dictationSettingsAtom, { ...DEFAULT_DICTATION_SETTINGS, enabled });
     render(<Provider store={store}><Harness /></Provider>);
     return { input: screen.getByRole('textbox') as HTMLTextAreaElement, onSend };
   }
+
+  it('does not register dictation on the phone even when enabled on desktop', () => {
+    renderInput(true, true);
+    expect(screen.queryByTestId('dictation-button')).toBeNull();
+    expect(getDictationTarget('agent-input:dictation-test')).toBeFalsy();
+  });
 
   it('renders no mic button when dictation is disabled in Settings', () => {
     renderInput(false);

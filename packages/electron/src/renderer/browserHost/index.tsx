@@ -3,9 +3,7 @@ import type { PanelSessionTranscriptProps } from '@nimbalyst/extension-sdk';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'jotai';
 import { store } from '@nimbalyst/runtime/store';
-import { AgentSessionPanel } from '../components/AgentMode/AgentSessionPanel';
 import { sessionSelectionRootId } from '../components/AgenticCoding/sessionTreeModel';
-import { registerContextInspectionDialog } from '../components/UnifiedAI/ContextInspectionDialog';
 import { DialogProvider } from '../contexts/DialogContext';
 import { createPanelHostComponents } from '../extensions/panels/panelHostComponents';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
@@ -34,6 +32,14 @@ import '../index.css';
 import '../styles/components.css';
 import './browserHost.css';
 
+const AgentSessionPanel = lazy(async () => {
+  const [session, inspection] = await Promise.all([
+    import('../components/AgentMode/AgentSessionPanel'),
+    import('../components/UnifiedAI/ContextInspectionDialog'),
+  ]);
+  inspection.registerContextInspectionDialog();
+  return { default: session.AgentSessionPanel };
+});
 const BrowserPdf = lazy(() => import('./BrowserPdf'));
 const BrowserSessionHistory = lazy(() => import('./BrowserSessionHistory'));
 const BrowserWorkstream = lazy(() => import('./BrowserWorkstream'));
@@ -177,29 +183,32 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
           setSignedIn(true);
           setRefresh((previous) => previous + 1);
         }} />}
-      <AgentSessionPanel sessionId={id} workspacePath={workspacePath} collapseTranscript={collapseTranscript}
-        onFileClick={onOpenFile}
-        browserSession={{
-          phone,
-          submit,
-          prepareImageAttachment,
-          interrupt: async () => {
-            await mutate('interrupt');
-            setRefresh((previous) => previous + 1);
-          },
-          sendQueuedPromptNow: async (promptId) => {
-            await request(token, path + '/send-now', postJson({ promptId }));
-            setRefresh((previous) => previous + 1);
-          },
-          error: feedback || error,
-        }} />
+      <Suspense fallback={<p role="status">Loading session…</p>}>
+        <AgentSessionPanel sessionId={id} workspacePath={workspacePath} collapseTranscript={collapseTranscript}
+          onFileClick={onOpenFile}
+          browserSession={{
+            phone,
+            submit,
+            prepareImageAttachment,
+            interrupt: async () => {
+              await mutate('interrupt');
+              setRefresh((previous) => previous + 1);
+            },
+            sendQueuedPromptNow: async (promptId) => {
+              await request(token, path + '/send-now', postJson({ promptId }));
+              setRefresh((previous) => previous + 1);
+            },
+            error: feedback || error,
+          }} />
+      </Suspense>
     </section>
   );
 }
 
 function PanelSession({ token, workspacePath, sessionId, ...props }:
   PanelSessionTranscriptProps & { token: string; workspacePath: string; onOpenFile: (path: string) => void }) {
-  return <Session key={sessionId} token={token} id={sessionId} workspacePath={workspacePath} {...props} />;
+  const phone = usePhoneWidth();
+  return <Session key={sessionId} phone={phone} token={token} id={sessionId} workspacePath={workspacePath} {...props} />;
 }
 
 const sessionComponentCommands = new Set([
@@ -370,12 +379,6 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
 }
 
 function App() {
-  useEffect(() => {
-    if ('serviceWorker' in navigator && window.isSecureContext) {
-      void navigator.serviceWorker.register('/phone-worker.js')
-        .catch(() => console.warn('Phone notification worker unavailable'));
-    }
-  }, []);
   const loopbackToken = document.querySelector<HTMLMetaElement>('meta[name="browser-host-loopback-token"]')?.content;
   const [device, setDevice] = useState(() => !!document.querySelector('meta[name="browser-host-trusted-phone"]'));
   const automatic = loopbackToken ?? (device ? 'phone-device' : undefined);
@@ -437,5 +440,4 @@ function App() {
   );
 }
 
-registerContextInspectionDialog();
 createRoot(document.getElementById('root')!).render(<App />);

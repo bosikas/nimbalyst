@@ -7,6 +7,7 @@ import viteNimbalystPlugin from '../shared/viteNimbalystPlugin.ts'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 import inject from '@rollup/plugin-inject'
 import fs from 'fs'
+import { brotliCompressSync, constants as zlib } from 'node:zlib'
 import { findMainBundleGraphViolations } from '../../scripts/main-bundle-graph-policy.mjs'
 import {
   findRequireCacheSelfEviction,
@@ -422,6 +423,23 @@ const config = {
     },
     plugins: [
       dedupeWatcherAddsPlugin(),
+      {
+        name: 'browser-host-compression',
+        apply: 'build',
+        // Only the browser entry travels over the network. Keep the desktop files intact.
+        writeBundle({ dir }) {
+          if (!dir) return;
+          const page = fs.readFileSync(resolve(dir, 'browser-host.html'), 'utf8');
+          for (const [, asset] of page.matchAll(/\.\/(assets\/[\w.-]+\.(?:js|css))"/g)) {
+            const path = resolve(dir, asset);
+            const bytes = fs.readFileSync(path);
+            if (bytes.length < 32768) continue;
+            fs.writeFileSync(path + '.br', brotliCompressSync(bytes, {
+              params: { [zlib.BROTLI_PARAM_QUALITY]: 9 },
+            }));
+          }
+        },
+      },
       // The Anthropic SDK's agent-toolset (server-side file tools, added in
       // @anthropic-ai/sdk 0.100.x) is dragged into the renderer bundle via the
       // runtime barrel (ai/models.ts value-imports the SDK for the model

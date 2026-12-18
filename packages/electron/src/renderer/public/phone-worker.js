@@ -1,8 +1,9 @@
 // Never store authenticated pages, access tokens, extension code or API responses.
 self.addEventListener('push', event => {
+  const confirmation = event.data?.text() === 'subscribed';
   event.waitUntil(self.registration.showNotification('Nimbalyst', {
-    body: 'Something needs your attention.',
-    tag: 'attention',
+    body: confirmation ? 'Notifications are on.' : 'Something needs your attention.',
+    tag: confirmation ? 'subscribed' : 'attention',
     renotify: true,
     icon: '/phone-192.png',
   }));

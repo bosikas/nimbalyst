@@ -275,6 +275,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     const pushSnapshotRef = useRef(pushSnapshot);
     pushSnapshotRef.current = pushSnapshot;
     useEffect(() => {
+      if (phoneComposer) return;
       const live = dictationLiveRef.current;
       const applyResult = (result: { value: string; cursor: number }) => {
         live.value = result.value; // events can outrun the re-render
@@ -339,7 +340,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
         if (controller.isRecording(dictationKey)) controller.stop(true);
         dictationStateRef.current = null;
       };
-    }, [dictationKey]);
+    }, [dictationKey, phoneComposer]);
 
     // Sending or queueing ends dictation in this input. The text on screen,
     // pending partial included, is what gets sent, so forget the dictation
@@ -456,9 +457,9 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     // Register the pending voice command setter with VoiceModeButton's global listener
     // Only register if we have a sessionId
     useEffect(() => {
-      if (!sessionId) return;
+      if (!sessionId || phoneComposer) return;
       return registerPendingVoiceCommandSetter(sessionId, setPendingVoiceCommand);
-    }, [sessionId, setPendingVoiceCommand]);
+    }, [sessionId, setPendingVoiceCommand, phoneComposer]);
 
     // Prompt box resize state
     // userSetHeight: null means auto-size to content, number means user manually resized
@@ -1521,7 +1522,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
         />
 
         {/* Pending voice command with countdown */}
-        {sessionId && <PendingVoiceCommand sessionId={sessionId} onSubmit={handlePendingVoiceCommandSubmit} />}
+        {!phoneComposer && sessionId && <PendingVoiceCommand sessionId={sessionId} onSubmit={handlePendingVoiceCommandSubmit} />}
 
         {/* Memory mode indicator */}
         {isMemoryMode && (
@@ -1668,7 +1669,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             />
           )}
           </div>
-          {!isMemoryMode && <DictationButton targetKey={dictationKey} disabled={disabled} />}
+          {!phoneComposer && !isMemoryMode && <DictationButton targetKey={dictationKey} disabled={disabled} />}
           {isMemoryMode ? (
             // Memory mode: show save button
             <MemorySaveButton
