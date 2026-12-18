@@ -96,8 +96,22 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
     connectionControl?: React.ReactNode; phoneSessions?: PhoneSessionProps; children: React.ReactNode }) {
   const narrow = usePhoneWidth();
   const phone = narrow && phoneSessions;
-  const [selection, setView] = useState(phone ? phonePanels.desk : 'sessions');
+  const [selection, setSelection] = useState(phone ? phonePanels.desk : 'sessions');
   const [chat, setChat] = useState<string>();
+  const onPhone = !!phone;
+  const scope = performance.timeOrigin + React.useId();
+  React.useLayoutEffect(() => {
+    if (!onPhone) return;
+    const restore = (event: PopStateEvent) => {
+      const page = event.state?.phonePage;
+      if (page?.scope !== scope) return;
+      setSelection(page.view);
+      setChat(page.chat);
+      if (page.chat) openSession(page.chat);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [onPhone, scope, openSession]);
   const [installed, setInstalled] = useState<BrowserHostExtension[] | null>(null);
   const [error, setError] = useState('');
   const [navigationError, setNavigationError] = useState('');
@@ -117,24 +131,46 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   const tabs = panels.filter(p => p.viewId === phonePanels.desk || p.viewId === phonePanels.backlog);
   const view = phone && !tabs.some(p => p.viewId === selection) ? 'sessions' : selection;
   const active = panels.find(({ viewId }) => view === viewId);
+  React.useLayoutEffect(() => {
+    if (!onPhone || (!installed && !error) || history.state?.phonePage?.scope === scope) return;
+    history.replaceState({ phonePage: { scope, view, chat } }, '');
+  }, [onPhone, installed, error, scope, view, chat]);
+  const setView = useCallback((next: string, id?: string) => {
+    if (onPhone) {
+      const previous = history.state?.phonePage;
+      if (previous?.scope === scope && previous.view === next && previous.chat === id) return;
+      const fromList = previous?.view === 'sessions' && !previous.chat;
+      const state = { phonePage: { scope, view: next, chat: id, fromList } };
+      // A panel link that just changed the hash already created a browser entry.
+      if (!previous && location.hash) history.replaceState(state, '');
+      else history.pushState(state, '', location.pathname + location.search);
+    }
+    setChat(id);
+    setSelection(next);
+  }, [onPhone, scope]);
+  function backToSessions() {
+    if (history.state?.phonePage?.fromList) return history.back();
+    // The header always leads to Sessions, even when Desk opened the chat.
+    history.replaceState({ phonePage: { scope, view: 'sessions' } }, '');
+    setChat(undefined);
+  }
   const goToSession = useCallback((id: string) => {
     openSession(id);
-    setChat(id);
-    setView('sessions');
-  }, [openSession]);
+    setView('sessions', id);
+  }, [openSession, setView]);
   const openPanel = useCallback((id: string) => {
     const target = (installed ?? []).flatMap(entry => (entry.panels ?? [])
       .filter(panel => panel.id === id || `${entry.id}.${panel.id}` === id)
       .map(panel => `${entry.id}/${panel.id}`))[0];
-    if (target) { setView(target); setChat(undefined); }
+    if (target) setView(target);
     else setNavigationError('Extension panel is unavailable');
-  }, [installed]);
+  }, [installed, setView]);
   const openFile = useCallback((path: string) => {
     if (path.startsWith('session://')) goToSession(path.slice('session://'.length).split('/')[0]);
     else if (pdfName && path === `${workspacePath}/${pdfName}`) setView('pdf');
     else onOpenFile(path.startsWith('/') ? path : `${workspacePath}/${path}`);
-  }, [goToSession, onOpenFile, pdfName, workspacePath]);
-  const close = useCallback(() => setView('sessions'), []);
+  }, [goToSession, onOpenFile, pdfName, workspacePath, setView]);
+  const close = useCallback(() => setView('sessions'), [setView]);
   useEffect(() => setNavigationError(''), [view]);
 
   function railButton(id: string, label: string, icon: string, panelId?: string) {
@@ -165,7 +201,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
       </nav>}
       <section className="browser-host-extension">
         {view === 'sessions' && (phone
-          ? <PhoneSessions {...phone} request={request} chat={chat} open={goToSession} back={() => setChat(undefined)}
+          ? <PhoneSessions {...phone} request={request} chat={chat} open={goToSession} back={backToSessions}
               connectionControl={connectionControl} />
           : children)}
         {view === 'pdf' && pdf}
@@ -193,7 +229,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
       </section>
       {phone && !(view === 'sessions' && chat) && <PhoneTabs view={view} panels={tabs} alerts={phone.alerts}
         waiting={visibleSessions(phone.history).filter(s => s.hasPendingInteractivePrompt).length}
-        select={id => { setChat(undefined); setView(id); }} />}
+        select={setView} />}
     </div>
   );
 }
