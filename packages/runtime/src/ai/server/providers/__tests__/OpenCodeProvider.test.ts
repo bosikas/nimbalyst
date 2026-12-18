@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerSessionStoreFixture } from '../../../adapters/__tests__/sessionStoreFixture';
 import { ManualIdleScheduler } from './ManualIdleScheduler';
 import { OpenCodeProvider } from '../OpenCodeProvider';
+import { AgentMessagesRepository } from '../../../../storage/repositories/AgentMessagesRepository';
 import { configureMcpServers } from '../../services/mcpServerConfig';
 import { EventEmitter } from 'events';
 import {
@@ -123,6 +124,7 @@ registerSessionStoreFixture(async id => id === 'reviewer' || id === 'worker' ? {
     instructionSnapshot: { path: 'review.md', content: 'Review the complete diff.' },
     startupSkills: ['pr-review (tools/pr-review/SKILL.md)'],
     mcpServerAllowlist: id === 'worker' ? ['nimbalyst-awm'] : ['gopls'],
+    skipDefaultInstructions: id === 'worker',
   },
 } : null);
 
@@ -715,6 +717,96 @@ describe('OpenCodeProvider', () => {
     expect(chunks).toEqual([]);
     expect(protocol.cleanupSession).toHaveBeenCalledOnce();
     expect(protocol.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(['complete', 'abort', 'error'])('batches ordered raw events and drains the transcript on %s', async end => {
+    OpenCodeProvider.setMcpConfigLoader(async () => ({ 'nimbalyst-awm': { command: 'awm', args: [] } }));
+    const protocol = createMockProtocol();
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:default' });
+    const gate = Promise.withResolvers<void>();
+    const writes: number[] = [];
+    const refresh = vi.spyOn(provider as any, 'processTranscriptMessages').mockResolvedValue(undefined);
+    vi.spyOn(provider as any, 'logAgentMessageBestEffort').mockImplementation(async (...args: unknown[]) => {
+      if (args[1] === 'output') {
+        writes.push(JSON.parse(String(args[2])).id);
+        await gate.promise;
+      }
+    });
+    protocol.sendMessage.mockImplementation(async function* () {
+      for (let id = 1; id <= 3; id++) {
+        yield { type: 'raw_event', metadata: { rawEvent: { type: 'message.part.delta', id } } };
+      }
+      if (end === 'abort') provider.abort();
+      if (end === 'error') throw new Error('test disconnect');
+      yield { type: 'complete', content: 'done' };
+    });
+    const stream = provider.sendMessage('test', undefined, 'worker', [], process.cwd());
+    const observed: string[] = [];
+    const consume = (async () => {
+      for await (const chunk of stream) observed.push(chunk.type);
+    })();
+    try {
+      await vi.waitFor(() => expect(writes).toEqual([1, 2, 3]));
+      expect(refresh).not.toHaveBeenCalled();
+      expect(observed).toEqual([]);
+      expect(protocol.cleanupSession).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+      await consume;
+    }
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(observed).toEqual(end === 'abort' ? [] : [end]);
+    expect(protocol.cleanupSession).toHaveBeenCalledOnce();
+  });
+
+  it('persists an ordered burst through the shared queue before yielding completion', async () => {
+    const ids = Array.from({ length: 205 }, (_, i) => i);
+    const protocol = createMockProtocol([
+      ...ids.map(id => ({ type: 'raw_event', metadata: { rawEvent: { type: 'message.part.delta', id } } })),
+      { type: 'complete', content: 'done' },
+    ]);
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:default' });
+    const batches: number[][] = [];
+    AgentMessagesRepository.setStore({
+      create: vi.fn(), list: vi.fn(),
+      createMany: async rows => {
+        const outputs = rows.filter(r => r.direction === 'output');
+        if (outputs.length) batches.push(outputs.map(r => JSON.parse(r.content).id));
+      },
+    });
+    try {
+      const refresh = vi.spyOn(provider as any, 'processTranscriptMessages').mockResolvedValue(undefined);
+      const stream = provider.sendMessage('test', undefined, 'chat', [], process.cwd());
+      try {
+        expect((await stream.next()).value).toMatchObject({ type: 'complete' });
+        expect(batches.flat()).toEqual(ids);
+        expect(batches.length).toBeLessThan(ids.length);
+        expect(refresh).toHaveBeenCalledTimes(batches.length);
+      } finally {
+        await stream.return?.(undefined);
+      }
+    } finally {
+      provider.destroy();
+      AgentMessagesRepository.clearStore();
+    }
+  });
+
+  it('renders a pending question before the stream waits for the user', async () => {
+    const protocol = createMockProtocol();
+    const provider = new OpenCodeProvider({ protocol });
+    await provider.initialize({ model: 'opencode:default' });
+    const refresh = vi.spyOn(provider as any, 'processTranscriptMessages').mockResolvedValue(undefined);
+    vi.spyOn(provider as any, 'logAgentMessageBestEffort').mockResolvedValue(undefined);
+    let visible = false;
+    protocol.sendMessage.mockImplementation(async function* () {
+      yield { type: 'raw_event', metadata: { rawEvent: { type: 'question.asked' } } };
+      visible = refresh.mock.calls.length === 1;
+    });
+    for await (const _ of provider.sendMessage('test', undefined, 'chat', [], process.cwd())) { /* drain */ }
+    expect(visible).toBe(true);
+    provider.destroy();
   });
 
   it('streams text chunks from protocol text events', async () => {
