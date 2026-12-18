@@ -67,6 +67,7 @@ export interface AIInputProps {
   workspacePath?: string;
   /** Host catalogs replace local file/command discovery for remote sessions. */
   remoteSession?: boolean;
+  phoneComposer?: boolean;
   remoteFiles?: string[];
   remoteCommands?: SlashCommandEntry[];
   sessionId?: string;
@@ -185,6 +186,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     placeholder = "Type your message... (Enter to send, Shift+Enter for new line, @ for files, @@ for sessions, / for commands)",
     workspacePath,
     remoteSession = false,
+    phoneComposer = false,
     prepareImageAttachment,
     remoteFiles,
     remoteCommands,
@@ -223,6 +225,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     onLaunchActionInNewSession,
   }, ref) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const imagePicker = useRef<HTMLInputElement>(null);
     const [typeaheadMatch, setTypeaheadMatch] = useState<TriggerMatch | null>(null);
     const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
     const [selectedOption, setSelectedOption] = useState<TypeaheadOption | null>(null);
@@ -1549,7 +1552,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
         />
 
         {/* Inline controls row - hidden in memory mode */}
-        {!isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
+        {!phoneComposer && !isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
           <AIInputControls
             sessionId={sessionId}
             onModeChange={onModeChange}
@@ -1601,6 +1604,19 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             padding: dragActive ? '4px' : '0'
           }}
         >
+          {phoneComposer && prepareImageAttachment && onAttachmentAdd && <>
+            <input ref={imagePicker} type="file" accept="image/*" hidden aria-label="Choose image"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void handleFileAttachment(file);
+              }} />
+            <button type="button" className="ai-chat-attach-image" aria-label="Attach image"
+              disabled={disabled} onClick={() => imagePicker.current?.click()}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+            </button>
+          </>}
           <div className="ai-chat-input-textarea-wrap relative flex flex-1 min-w-0">
           <textarea
             ref={textareaRef}

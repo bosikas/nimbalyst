@@ -11,7 +11,7 @@ import { createPanelHostComponents } from '../extensions/panels/panelHostCompone
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { activeWorkspacePathAtom } from '../store/atoms/openProjects';
 import {
-  sessionDraftHydratedAtom, sessionDraftInputAtom, sessionHasPendingInteractivePromptAtom, sessionListWorkspaceAtom,
+  activeSessionIdAtom, sessionDraftHydratedAtom, sessionDraftInputAtom, sessionHasPendingInteractivePromptAtom, sessionListWorkspaceAtom,
   sessionRegistryAtom,
 } from '../store/atoms/sessions';
 import type { ChatAttachment } from '@nimbalyst/runtime/ai/server/types';
@@ -54,8 +54,9 @@ function postJson(input: unknown): RequestInit {
   return { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) };
 }
 
-function Session({ token, id, workspacePath, collapseTranscript, className, onOpenFile }: {
+function Session({ token, id, workspacePath, collapseTranscript, className, onOpenFile, phone = false }: {
   token: string; id: string; workspacePath: string; collapseTranscript?: boolean; className?: string;
+  phone?: boolean;
   onOpenFile: (path: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
@@ -68,6 +69,11 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
     snapshot: BrowserHostSession & { workspacePath: string };
   }>(null);
   const path = '/sessions/' + encodeURIComponent(id);
+  useLayoutEffect(() => {
+    if (!phone) return;
+    store.set(activeSessionIdAtom, id);
+    return () => { if (store.get(activeSessionIdAtom) === id) store.set(activeSessionIdAtom, null); };
+  }, [phone, id]);
   const loadSession = React.useCallback(async (signal: AbortSignal) => {
     const observedAt = nextBrowserObservation();
     const previous = cached.current;
@@ -82,7 +88,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
       snapshot: {
         ...data,
         workspacePath,
-        messages: hydrateBrowserTranscript(data.messages),
+        messages: hydrateBrowserTranscript(data.messages, phone),
       },
     };
   }, [token, path, workspacePath]);
@@ -106,7 +112,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
       setFeedback(err instanceof Error ? err.message : 'Session request failed');
       throw err;
     }
-  }, [token, path]);
+  }, [token, path, phone]);
   useEffect(() => watchBrowserDraft(id, async (draft) => { await mutate('draft', { draft }); }), [id, mutate]);
   const error = useBrowserRefresh(loadSession, updateSnapshot, 3000, refresh);
 
@@ -172,6 +178,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
       <AgentSessionPanel sessionId={id} workspacePath={workspacePath} collapseTranscript={collapseTranscript}
         onFileClick={onOpenFile}
         browserSession={{
+          phone,
           submit,
           prepareImageAttachment,
           interrupt: async () => {
@@ -254,7 +261,7 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
   const workspaceCommand = React.useCallback(async (channel: string, ...args: unknown[]) => {
     const { result } = await (await extensionRequest('/session-history/command', postJson({ channel, args }))).json();
     if (result?.success === false) throw new Error(result.error ?? 'Session action failed');
-    if (channel === 'sessions:create-child' || channel.startsWith('sessions:update-')) refreshHistory();
+    if (channel === 'sessions:create' || channel === 'sessions:create-child' || channel.startsWith('sessions:update-')) refreshHistory();
     return result;
   }, [extensionRequest, refreshHistory]);
   const activePanelBridge = React.useRef<BrowserPanelBridge | undefined>(undefined);
@@ -308,6 +315,15 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
     <main className="browser-host-workspace">
       <BrowserWorkspaceViews request={extensionRequest} pdfName={info.pdfName}
         workspacePath={workspacePath} openSession={setSelected} onOpenFile={setFilePath} components={panelComponents}
+        phoneSessions={{
+          history: sessions, error,
+          create: async () => {
+            const result = await workspaceCommand('sessions:create');
+            if (!result?.success || !result.id) throw new Error('Could not create session');
+            return result.id;
+          },
+          render: id => <Session phone key={id} token={token} id={id} workspacePath={workspacePath} onOpenFile={setFilePath} />,
+        }}
         connectionControl={
           <button className="browser-host-disconnect" type="button" onClick={disconnect}
             title={`Disconnect from ${info.workspaceName}`} aria-label={`Disconnect from ${info.workspaceName}`}>

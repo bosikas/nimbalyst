@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(save?: Promise<unknown>, prepareImageAttachment?: React.ComponentProps<typeof AIInput>['prepareImageAttachment']) {
+function setup(save?: Promise<unknown>, prepareImageAttachment?: React.ComponentProps<typeof AIInput>['prepareImageAttachment'], phoneComposer = false) {
   let resolveClipboard!: (image: { mimeType: string; data: Uint8Array } | null) => void;
   const clipboard = new Promise<{ mimeType: string; data: Uint8Array } | null>(resolve => { resolveClipboard = resolve; });
   const onAttachmentAdd = vi.fn();
@@ -38,7 +38,7 @@ function setup(save?: Promise<unknown>, prepareImageAttachment?: React.Component
   function Harness({ sessionId = 'clipboard-test' }: { sessionId?: string }) {
     const [value, setValue] = useState('original');
     return <AIInput value={value} onChange={setValue} onSend={onSend}
-      sessionId={sessionId} remoteSession onAttachmentAdd={onAttachmentAdd}
+      sessionId={sessionId} remoteSession phoneComposer={phoneComposer} onAttachmentAdd={onAttachmentAdd}
       prepareImageAttachment={prepareImageAttachment} />;
   }
   const store = createStore();
@@ -49,6 +49,20 @@ function setup(save?: Promise<unknown>, prepareImageAttachment?: React.Component
     switchSession: () => view.rerender(<Provider store={store}><Harness sessionId="other-session" /></Provider>),
   };
 }
+
+it('adds an image chosen on a phone through the browser attachment handler', async () => {
+  const file = new File(['abc'], 'phone.png', { type: 'image/png' });
+  const attachment = { id: 'phone', filename: file.name, filepath: '', mimeType: file.type,
+    type: 'image' as const, size: 3, addedAt: 0 };
+  const { input, onAttachmentAdd } = setup(undefined, async () => attachment, true);
+  const picker = screen.getByLabelText('Choose image');
+  const click = vi.spyOn(picker, 'click');
+  fireEvent.click(screen.getByRole('button', { name: 'Attach image' }));
+  expect(click).toHaveBeenCalledOnce();
+  await act(async () => { fireEvent.change(picker, { target: { files: [file] } }); });
+  expect(onAttachmentAdd).toHaveBeenCalledWith(attachment);
+  expect(input.value).toBe('original @phone.png ');
+});
 
 describe('Windows clipboard image paste', () => {
   it('attaches a browser clipboard image without calling desktop attachment IPC', async () => {

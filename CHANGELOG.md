@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- On phones, the browser workspace opens with bottom tabs, a searchable list of sessions that puts pending requests first, and full-screen chat.
 - Settings → Agent setup → Effective setup shows a new session's whole startup prompt for each provider, section by section, with sizes, a total and on/off switches, including a switch for Claude Agent CLAUDE.md loading. Built-in guidance is shorter, and Vibe's edit-recovery guidance can be turned off or replaced.
 - Little Automaton is simpler to program: one Next cell tile walks the garden, Auto-build writes the best program from your tiles, and program tiles can be dragged to reorder.
 - The idle games now last for weeks and are paced for a visit every few hours. Deep Drill adds Overdrive heat, artifacts and planets with their own rules. Spire Siege adds boss boons, Rally, Titans, Ember perks and a Transcend layer, and keeps climbing while you are away. Little Automaton adds soil that wears without crop rotation, compost, sunflowers and selling the farm for Blueprints.

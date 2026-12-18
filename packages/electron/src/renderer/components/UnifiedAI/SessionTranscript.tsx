@@ -251,6 +251,7 @@ export interface SessionTranscriptProps {
   // Used when editor is maximized but we still want to show the AI input
   collapseTranscript?: boolean;
   browserSession?: {
+    phone?: boolean;
     submit: (prompt: string, attachments?: ChatAttachment[]) => Promise<void>;
     prepareImageAttachment: (file: File) => Promise<ChatAttachment>;
     interrupt: () => Promise<void>;
@@ -2900,6 +2901,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         enableAttachments={enableAttachments}
         prepareImageAttachment={browserSession?.prepareImageAttachment}
         remoteSession={!!browserSession}
+        phoneComposer={browserSession?.phone}
         disabled={profileSaving || (!!browserSession && isQueueing)}
         developmentProfile={canEditDevelopmentProfile ? {
           enabled: developmentProfileEnabled,
@@ -2911,7 +2913,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         enableSlashCommands={!browserSession && enableSlashCommands}
         onNavigateHistory={enableHistoryNavigation ? handleNavigateHistory : undefined}
         placeholder={
-          mode === 'chat'
+          browserSession?.phone ? 'Message' : mode === 'chat'
             ? "Ask a question. @ for files, @@ for sessions, / for commands"
             : enableSlashCommands
               ? "Type your message... (Enter to send, Shift+Enter for new line, @ for files, @@ for sessions, / for commands)"

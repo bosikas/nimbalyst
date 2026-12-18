@@ -5,6 +5,7 @@ import type { BrowserHostExtension, BrowserHostSchedule } from '../../shared/bro
 import { BrowserPanel, type RegisterBrowserPanelBridge } from './BrowserPanel';
 import { BrowserUsageIndicators, useBrowserRailStatus } from './BrowserRailStatus';
 import { PanelGutterBadgeBubble } from '../extensions/panels/PanelGutterBadgeBubble';
+import { PhoneSessions, PhoneTabs, type PhoneSessionProps, usePhoneWidth, phonePanels, visibleSessions } from './BrowserPhone';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
 const week = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -88,12 +89,15 @@ function Automations({ request }: { request: Request }) {
   );
 }
 
-export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, openSession, onOpenFile, components, registerPanelBridge, connectionControl, children }:
+export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, openSession, onOpenFile, components, registerPanelBridge, connectionControl, phoneSessions, children }:
   { request: Request; pdf: React.ReactNode; pdfName: string | null; workspacePath: string;
     openSession: (id: string) => void; onOpenFile: (path: string) => void;
     components?: PanelHostComponents; registerPanelBridge?: RegisterBrowserPanelBridge;
-    connectionControl?: React.ReactNode; children: React.ReactNode }) {
-  const [view, setView] = useState('sessions');
+    connectionControl?: React.ReactNode; phoneSessions?: PhoneSessionProps; children: React.ReactNode }) {
+  const narrow = usePhoneWidth();
+  const phone = narrow && phoneSessions;
+  const [selection, setView] = useState(phone ? phonePanels.desk : 'sessions');
+  const [chat, setChat] = useState<string>();
   const [installed, setInstalled] = useState<BrowserHostExtension[]>([]);
   const [error, setError] = useState('');
   const [navigationError, setNavigationError] = useState('');
@@ -110,9 +114,12 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   const panels = installed.flatMap((extension) =>
     (extension.panels ?? []).map((panel) => ({ extensionId: extension.id, panel, viewId: `${extension.id}/${panel.id}` })),
   ).sort((a, b) => (a.panel.order ?? 100) - (b.panel.order ?? 100));
+  const tabs = panels.filter(p => p.viewId === phonePanels.desk || p.viewId === phonePanels.backlog);
+  const view = phone && !tabs.some(p => p.viewId === selection) ? 'sessions' : selection;
   const active = panels.find(({ viewId }) => view === viewId);
   const goToSession = useCallback((id: string) => {
     openSession(id);
+    setChat(id);
     setView('sessions');
   }, [openSession]);
   const openPanel = useCallback((id: string) => {
@@ -140,8 +147,8 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   }
 
   return (
-    <div className="browser-host-layout">
-      <nav className="browser-host-rail" aria-label="Workspace views">
+    <div className={phone ? 'browser-host-layout browser-phone' : 'browser-host-layout'}>
+      {!phone && <nav className="browser-host-rail" aria-label="Workspace views">
         {railButton('sessions', 'Sessions', 'forum')}
         {panels.map(({ extensionId, viewId, panel }) =>
           railButton(viewId, panel.title, panel.icon || 'extension', `${extensionId}.${panel.id}`))}
@@ -150,9 +157,12 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
         {railButton('installed', 'Installed extensions', 'extension')}
         {connectionControl}
         <BrowserUsageIndicators request={request} refresh={refreshRailUsage} />
-      </nav>
+      </nav>}
       <section className="browser-host-extension">
-        {view === 'sessions' && children}
+        {view === 'sessions' && (phone
+          ? <PhoneSessions {...phone} request={request} chat={chat} open={goToSession} back={() => setChat(undefined)}
+              connectionControl={connectionControl} />
+          : children)}
         {view === 'pdf' && pdf}
         {view === 'automations' && <Automations request={request} />}
         {navigationError && <p role="alert">{navigationError}</p>}
@@ -176,6 +186,9 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
           </section>
         )}
       </section>
+      {phone && !(view === 'sessions' && chat) && <PhoneTabs view={view} panels={tabs}
+        waiting={visibleSessions(phone.history).filter(s => s.hasPendingInteractivePrompt).length}
+        select={id => { setChat(undefined); setView(id); }} />}
     </div>
   );
 }

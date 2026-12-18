@@ -40,6 +40,14 @@ ssh -N -L 17864:127.0.0.1:17864 you@linux-pc
 
 The browser keeps the token in memory until you disconnect or close the page.
 
+## Phone layout
+
+Below 600 pixels, use the bottom tabs to switch between Desk, Sessions and Backlog. Desk opens first when the AWM panel is available. If either extension is missing or disabled, its tab stays hidden. Sessions works on its own.
+
+Sessions lists pending questions and permissions first, then running sessions, then recent conversations by day. Search by title or use the compose button to start a session. Tap a row to open the full conversation and use the back button to return. You can answer a single permission request from the list when it has a command and no warnings or destructive flag. Open chat for other requests. Approvals apply once.
+
+The same connection rules apply on a phone. Keep the listener private and use the SSH tunnel described above.
+
 ## Schedule automations
 
 Keep the configured workspace open in Nimbalyst on Linux with the Automations extension enabled. In the browser, open **Automations** from the left rail to view schedules and create daily, weekly, or interval runs. Daily and weekly times use the Linux host's time zone. The existing extension stores schedules in the workspace and runs them while the host app is open, including when the browser is disconnected.
