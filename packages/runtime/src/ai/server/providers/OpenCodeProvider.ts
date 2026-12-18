@@ -383,6 +383,23 @@ export class OpenCodeProvider extends BaseAgentProvider {
 
     let fullText = '';
 
+    // The shared FIFO resolves a batch of writes together. Awaiting each row
+    // in the SSE loop serializes its idle timer ahead of the next event.
+    const writes: Promise<void>[] = [];
+    let refresh: Promise<void> | undefined;
+    const afterWrite = () => {
+      // One transcript pass for rows committed together, even during a
+      // pause in the stream. Hidden rows don't emit visible batch events.
+      refresh ??= Promise.resolve().then(() => {
+        refresh = undefined;
+        if (sessionId) return this.processTranscriptMessages(sessionId);
+      });
+      return refresh;
+    };
+    const drain = async () => {
+      if (writes.length) await Promise.all(writes.splice(0));
+    };
+
     if (sessionId) this.idle.begin(sessionId);
     let transient: ProtocolSession | undefined;
     try {
@@ -515,17 +532,17 @@ export class OpenCodeProvider extends BaseAgentProvider {
             const sseEventType = typeof (rawSseEvent as { type?: unknown }).type === 'string'
               ? (rawSseEvent as { type: string }).type
               : 'unknown';
-            await this.logAgentMessageBestEffort(sessionId, 'output', content, {
+            writes.push(this.logAgentMessageBestEffort(sessionId, 'output', content, {
               metadata: { eventType: sseEventType, openCodeProvider: true },
               hidden: true,
               searchable: false,
-            });
-            // Drive incremental transcript transformation while the agent is
-            // still streaming. Without this, canonical events (and the
-            // widgets that render off them -- AskUserQuestion etc.) only
-            // appear after a session reload, which may not happen until the
-            // turn completes.
-            await this.processTranscriptMessages(sessionId);
+            }).then(afterWrite));
+            // Bound outstanding work and render prompts before the protocol
+            // suspends to wait for an answer.
+            if (writes.length >= 200 || sseEventType === 'question.asked' ||
+                sseEventType === 'permission.asked' || sseEventType === 'permission.updated') {
+              await drain();
+            }
           }
         }
 
@@ -566,6 +583,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
               break;
 
             case 'complete':
+              await drain();
               yield {
                 type: 'complete',
                 content: item.event.content,
@@ -577,6 +595,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
               break;
 
             case 'error':
+              await drain();
               yield { type: 'error', error: item.message };
               break;
 
@@ -594,12 +613,14 @@ export class OpenCodeProvider extends BaseAgentProvider {
       // OS notification body content, not for persistence.
 
     } catch (error) {
+      await drain();
       const errorMessage = error instanceof Error ? error.message : String(error);
       if (!abortController.signal.aborted) {
         console.error('[OPENCODE] Error in sendMessage:', errorMessage);
         yield { type: 'error', error: errorMessage };
       }
     } finally {
+      await drain();
       // An immediate follow-up can already own the same native conversation.
       if (transient && (!sessionId || this.liveProtocolSessions.get(sessionId) === transient)) {
         if (sessionId) this.liveProtocolSessions.delete(sessionId);
