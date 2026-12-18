@@ -20,6 +20,7 @@ import type { BrowserAntigravityChallenge, BrowserHostInfo, BrowserHostPromptRec
 import { getTheme, registerThemeContribution } from '@nimbalyst/runtime';
 import { applyThemeToDOM } from '../hooks/useTheme';
 import { BrowserWorkspaceViews } from './BrowserExtensions';
+import { PhoneAlerts } from './PhoneAlerts';
 import BrowserFileView from './BrowserFileView';
 import { BrowserAntigravitySignIn } from './BrowserAntigravitySignIn';
 import type { BrowserPanelBridge, RegisterBrowserPanelBridge } from './BrowserPanel';
@@ -316,6 +317,7 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
       <BrowserWorkspaceViews request={extensionRequest} pdfName={info.pdfName}
         workspacePath={workspacePath} openSession={setSelected} onOpenFile={setFilePath} components={panelComponents}
         phoneSessions={{
+          alerts: info.phonePush && <PhoneAlerts request={extensionRequest} />,
           history: sessions, error,
           create: async () => {
             const result = await workspaceCommand('sessions:create');
@@ -360,6 +362,12 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
 }
 
 function App() {
+  useEffect(() => {
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      void navigator.serviceWorker.register('/phone-worker.js')
+        .catch(() => console.warn('Phone notification worker unavailable'));
+    }
+  }, []);
   const loopbackToken = document.querySelector<HTMLMetaElement>('meta[name="browser-host-loopback-token"]')?.content;
   const [token, setToken] = useState('');
   const [info, setInfo] = useState<BrowserHostInfo>();

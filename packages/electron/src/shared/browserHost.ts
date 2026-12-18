@@ -50,6 +50,7 @@ export type BrowserHostSession = Pick<SessionData,
 };
 
 export interface BrowserHostInfo {
+  phonePush?: boolean;
   workspaceName: string;
   workspacePath?: string;
   pdfName: string | null;

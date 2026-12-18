@@ -123,8 +123,10 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
     setView('sessions');
   }, [openSession]);
   const openPanel = useCallback((id: string) => {
-    const extension = installed.find((entry) => entry.panels?.some((panel) => panel.id === id));
-    if (extension) setView(`${extension.id}/${id}`);
+    const target = installed.flatMap(entry => (entry.panels ?? [])
+      .filter(panel => panel.id === id || `${entry.id}.${panel.id}` === id)
+      .map(panel => `${entry.id}/${panel.id}`))[0];
+    if (target) { setView(target); setChat(undefined); }
     else setNavigationError('Extension panel is unavailable');
   }, [installed]);
   const openFile = useCallback((path: string) => {
@@ -166,7 +168,7 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
         {view === 'pdf' && pdf}
         {view === 'automations' && <Automations request={request} />}
         {navigationError && <p role="alert">{navigationError}</p>}
-        {active && <BrowserPanel key={view} request={request} extensionId={active.extensionId}
+        {active && <BrowserPanel key={view} browserPhone={!!phone} request={request} extensionId={active.extensionId}
           panel={active.panel} workspacePath={workspacePath} openPanel={openPanel}
           close={close} openFile={openFile} openSession={goToSession} components={components}
           registerBridge={registerPanelBridge} />}

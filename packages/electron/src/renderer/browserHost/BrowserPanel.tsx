@@ -109,10 +109,10 @@ class PanelBoundary extends React.Component<{ children: React.ReactNode }, { err
   }
 }
 
-export function BrowserPanel({ request, extensionId, panel, workspacePath, openPanel, close, openFile, openSession, components, registerBridge }:
+export function BrowserPanel({ request, extensionId, panel, browserPhone, workspacePath, openPanel, close, openFile, openSession, components, registerBridge }:
   { request: PanelRequest; extensionId: string; panel: BrowserHostPanel; workspacePath: string;
     openPanel: (id: string) => void; close: () => void; openFile: (path: string) => void; openSession: (id: string) => void;
-    components?: PanelHostComponents; registerBridge?: RegisterBrowserPanelBridge }) {
+    browserPhone?: boolean; components?: PanelHostComponents; registerBridge?: RegisterBrowserPanelBridge }) {
   const [component, setComponent] = useState<PanelComponent | null>(null);
   const [storage, setStorage] = useState<ExtensionStorage>();
   const [error, setError] = useState('');
@@ -213,8 +213,8 @@ export function BrowserPanel({ request, extensionId, panel, workspacePath, openP
         return (await response.json() as { result: unknown }).result;
       },
     };
-    return Object.assign(host, { sessions: { open: openSession } }) as PanelHost;
-  }, [close, components, extensionId, invoke, openFile, openPanel, openSession, panel.id, panel.sessionAccess, request, storage, workspace, workspacePath]);
+    return Object.assign(host, { browserPhone, sessions: { open: openSession } }) as PanelHost;
+  }, [browserPhone, close, components, extensionId, invoke, openFile, openPanel, openSession, panel.id, panel.sessionAccess, request, storage, workspace, workspacePath]);
 
   if (error) return <p role="alert">{error}</p>;
   const Component = component;

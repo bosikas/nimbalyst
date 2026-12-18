@@ -51,6 +51,7 @@ export function PhoneTabs({ view, panels, waiting, select }: {
 }
 
 export interface PhoneSessionProps {
+  alerts?: React.ReactNode;
   history?: BrowserHostSessionHistory;
   error?: string;
   create: () => Promise<string>;
@@ -136,7 +137,7 @@ function WaitingPermission({ session, request }: { session: BrowserHostSessionHi
   </div>;
 }
 
-export function PhoneSessions({ history, error, chat, open, back, create, render, connectionControl, request }: PhoneSessionProps & {
+export function PhoneSessions({ history, error, chat, open, back, create, render, connectionControl, request, alerts }: PhoneSessionProps & {
   request: Request;
   chat?: string; open: (id: string) => void; back: () => void; connectionControl: React.ReactNode;
 }) {
@@ -165,6 +166,7 @@ export function PhoneSessions({ history, error, chat, open, back, create, render
   return <div className="browser-phone-sessions">
     <header>
       <h1>Sessions</h1>
+      {alerts}
       {connectionControl}
       <button type="button" onClick={() => void start()} disabled={creating} aria-label="New session"><Icon name="compose"/></button>
     </header>

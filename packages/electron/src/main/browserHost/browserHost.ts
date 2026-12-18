@@ -16,10 +16,12 @@ import {
   BrowserOpenCodeLoginStatus,
 } from '../../shared/browserHost';
 import { trackBrowserWorkspaceEvents } from './browserWorkspaceEvents';
+import { createPhonePush, phoneSubscription, type PhonePush } from './browserPush';
 
 type BrowserHostAccess = { token: string; auth?: never } | { auth: 'loopback'; token?: never };
 
 export type BrowserHostConfig = BrowserHostAccess & {
+  phoneOrigin?: string;
   workspacePath: string;
   rendererPath: string;
   pdfPath?: string;
@@ -27,6 +29,8 @@ export type BrowserHostConfig = BrowserHostAccess & {
 };
 
 export interface BrowserHostServices {
+  readBadges?: () => BrowserHostRailStatus['badges'];
+  phonePush?: PhonePush;
   readRailStatus?: (refresh?: BrowserUsageProvider) => Promise<BrowserHostRailStatus>;
   getWorkspaceFolders?: () => string[];
   readWorkspaceEvents?: () => BrowserWorkspaceEvents;
@@ -64,7 +68,10 @@ const scheduleTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const weekdays = new Set(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 const loopbackHost = /^127\.0\.0\.1(?::\d{1,5})?$/;
 const assetPath = /^\/assets\/[\w][\w./-]*$/;
+const publicFiles = new Set(['/prism.js', '/manifest.webmanifest', '/phone-192.png', '/phone-512.png', '/phone-worker.js']);
 const contentTypes: Record<string, string> = {
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
   '.css': 'text/css',
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',
@@ -191,12 +198,15 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
-    if (!loopbackHost.test(url.host) || (origin && origin !== url.origin)) {
+    const phone = !!config.token && url.origin === config.phoneOrigin;
+    const forwarded = ['forwarded', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-for', 'tailscale-user-login']
+      .some(name => request.headers.has(name));
+    if ((!phone && (!loopbackHost.test(url.host) || forwarded)) || (origin && origin !== url.origin)) {
       return failure('Origin denied', 403);
     }
 
     const pathname = url.pathname;
-    if (request.method === 'GET' && (pathname === '/' || pathname === '/prism.js' || assetPath.test(pathname))) {
+    if (request.method === 'GET' && (pathname === '/' || publicFiles.has(pathname) || assetPath.test(pathname))) {
       const file = pathname === '/' ? 'browser-host.html' : pathname.slice(1);
       const filePath = resolve(config.rendererPath, file);
       const type = pathname === '/' ? 'text/html; charset=utf-8' : contentTypes[extname(file)];
@@ -227,8 +237,18 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       return failure('Access token required', 401);
     }
 
+    if (phone && services.phonePush && pathname === '/api/phone-push') {
+      if (request.method === 'GET') return json({ publicKey: services.phonePush.publicKey });
+      if (request.method === 'POST') {
+        const body = await readBody(request, 4096);
+        if (!phoneSubscription(body?.subscription) || typeof body?.enabled !== 'boolean') return failure('Invalid phone subscription', 400);
+        await services.phonePush.subscribe(body.subscription, body.enabled);
+        return json({ success: true });
+      }
+    }
     if (request.method === 'GET' && pathname === '/api') {
       const info: BrowserHostInfo = {
+        ...(phone && services.phonePush && { phonePush: true }),
         workspaceName: basename(config.workspacePath),
         workspacePath: config.workspacePath,
         appearance: await services.getAppearance?.(),
@@ -494,12 +514,21 @@ export async function startBrowserHosts(
     for (const { workspacePath, workspaceRoot, port, ...config } of configs) {
       const services = createServices(workspacePath);
       const events = trackBrowserWorkspaceEvents(services.getWorkspaceFolders ?? (() => [workspacePath]));
+      let phonePush: PhonePush | undefined;
       try {
+        if (config.phoneOrigin && config.token) {
+          phonePush = await createPhonePush(configPath + '.' + port + '.push', config.phoneOrigin, workspaceRoot, config.token, async () => ({
+            desk: services.readBadges?.()['com.marius.awm.awm']?.count ?? 0,
+            sessions: (await services.listSessionHistory?.() ?? [])
+              .filter(s => !s.isArchived && s.sessionType !== 'workstream' && s.hasPendingInteractivePrompt).map(s => s.id),
+          }));
+        }
         const handle = createBrowserHostHandler({ ...config, workspacePath: workspaceRoot }, {
-          ...services, readWorkspaceEvents: events.read,
+          ...services, phonePush, readWorkspaceEvents: events.read,
         });
-        hosts.push(await listenBrowserHost(port, handle, events.dispose));
+        hosts.push(await listenBrowserHost(port, handle, () => { phonePush?.close(); events.dispose(); }, config.phoneOrigin));
       } catch (error) {
+        phonePush?.close();
         events.dispose();
         throw error;
       }
@@ -533,6 +562,12 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
     throw new Error('Browser host requires a workspace-relative PDF path');
   }
   const port = config.port ?? 17864;
+  const phoneOrigin = config.phoneOrigin;
+  if (phoneOrigin !== undefined && (!access.token || typeof phoneOrigin !== 'string' ||
+      !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d{1,5})?$/.test(phoneOrigin) ||
+      new URL(phoneOrigin).origin !== phoneOrigin)) {
+    throw new Error('Phone access requires token authentication and an exact private Tailscale HTTPS origin');
+  }
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new Error('Browser host port must be between 1024 and 65535');
   }
@@ -547,15 +582,16 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
   if (resolvedFileLinkPaths.some((path) => resolve(path, '..') === path)) {
     throw new Error('Browser host fileLinkPaths cannot share a filesystem root');
   }
-  return { ...access, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
+  return { ...access, phoneOrigin, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
 }
 
-async function listenBrowserHost(port: number, handle: ReturnType<typeof createBrowserHostHandler>, dispose: () => void) {
+async function listenBrowserHost(port: number, handle: ReturnType<typeof createBrowserHostHandler>, dispose: () => void, phoneOrigin?: string) {
   const server = createServer(async (request, response) => {
     const host = request.headers.host ?? '';
     let result: Response;
     try {
-      if (!loopbackHost.test(host)) {
+      const phone = phoneOrigin === 'https://' + host;
+      if (!loopbackHost.test(host) && !phone) {
         result = failure('Host denied', 403);
       } else {
         const target = request.url ?? '/';
@@ -570,7 +606,7 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
             init.body = Readable.toWeb(request) as ReadableStream<Uint8Array>;
             init.duplex = 'half';
           }
-          result = await handle(new Request('http://' + host + target, init));
+          result = await handle(new Request((phone ? phoneOrigin : 'http://' + host) + target, init));
         }
       }
     } catch {

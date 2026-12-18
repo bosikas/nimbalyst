@@ -18,6 +18,8 @@
   stroke-linejoin: round;
 }
 
+.browser-phone:has([data-phone-detail]) .browser-phone-tabs { display: none; }
+
 .browser-phone-tabs {
   flex: none;
   display: flex;
@@ -96,6 +98,17 @@
 }
 
 .browser-phone .browser-host-disconnect { color: var(--nim-text-muted); }
+.phone-alerts [aria-pressed=false] { color: var(--nim-text-muted); }
+.phone-alerts p {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 16px;
+  padding: 10px;
+  background: var(--nim-bg-secondary);
+  color: var(--nim-error);
+}
+.browser-host-sign-in :is(input, button) { min-height: 44px; min-width: 0; }
+.browser-host-sign-in form { grid-template-columns: minmax(0, 1fr); }
 
 .browser-phone-search {
   display: flex;

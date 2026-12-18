@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { get as httpGet } from 'node:http';
+import { stat } from 'node:fs/promises';
+import { createPhonePush } from '../browserPush';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -189,6 +192,81 @@ describe('browser host', () => {
     expect(await sessions.json()).toEqual([{ id: 'local', title: 'Local session' }]);
     const other = createBrowserHostHandler({ auth: 'loopback', workspacePath, rendererPath }, services);
     expect((await other(new Request(url + '/api/sessions', { headers }))).status).toBe(401);
+  });
+
+  it('only serves phone APIs behind the configured HTTPS host and a valid token', async () => {
+    const phoneOrigin = 'https://desk.example.ts.net';
+    const { services } = setup();
+    const configPath = join(root, 'phone.json');
+    for (const invalid of [{ auth: 'loopback', phoneOrigin }, { token, phoneOrigin: 'https://desk.example.ts.net.evil' },
+      { token, phoneOrigin: 'http://desk.example.ts.net' }]) {
+      await writeFile(configPath, JSON.stringify({ workspacePath, ...invalid }));
+      await expect(startBrowserHosts(configPath, rendererPath, () => services)).rejects.toThrow('Phone access');
+    }
+    const server = createServer();
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (!address || typeof address === 'string') throw Error('Missing test port');
+    const { port } = address;
+    await writeFile(configPath, JSON.stringify({ workspacePath, port, phoneOrigin, token }));
+    await writeFile(join(rendererPath, 'manifest.webmanifest'), '{}');
+    const [host] = await startBrowserHosts(configPath, rendererPath, () => services);
+    const headers = { host: new URL(phoneOrigin).host, origin: phoneOrigin, 'x-forwarded-proto': 'https' };
+    const auth = { ...headers, authorization: 'Bearer ' + token };
+    const get = (path: string, values: Record<string, string>) => new Promise<{ code?: number; text: string }>((resolve, reject) => {
+      httpGet({ hostname: '127.0.0.1', port, path, headers: values }, res => {
+        let text = '';
+        res.on('data', chunk => { text += chunk; });
+        res.on('end', () => resolve({ code: res.statusCode, text }));
+      }).on('error', reject);
+    });
+    try {
+      expect((await get('/', headers)).text).not.toContain('browser-host-loopback-token');
+      expect((await get('/manifest.webmanifest', headers)).code).toBe(200);
+      expect((await get('/api/phone-push', headers)).code).toBe(401);
+      expect((await get('/api', { ...auth, origin: 'https://another.example.ts.net' })).code).toBe(403);
+      expect((await get('/api', { ...auth, host: 'another.example.ts.net' })).code).toBe(403);
+      expect(JSON.parse((await get('/api', auth)).text).phonePush).toBe(true);
+      expect(JSON.parse((await get('/api/phone-push', auth)).text).publicKey).toHaveLength(87);
+      const local = createBrowserHostHandler({ auth: 'loopback', workspacePath, rendererPath }, services);
+      expect((await local(new Request('http://127.0.0.1/', { headers: { 'x-forwarded-for': '100.1.1.1' } }))).status).toBe(403);
+    } finally { host.close(); }
+  });
+
+  it('restricts push targets, deduplicates attention and retires lost devices and rotated keys', async () => {
+    const file = join(root, 'push');
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc-_:1',
+      keys: { auth: 'a'.repeat(22), p256dh: 'b'.repeat(87) } };
+    const read = vi.fn(async () => ({ desk: 1, sessions: ['one'] }));
+    const send = vi.fn(async () => ({ statusCode: 201, body: '', headers: {} }));
+    const create = (key: string) => createPhonePush(file, 'https://desk.example.ts.net', workspacePath, key, read, send);
+    const push = await create(token);
+    try {
+      await expect(push.subscribe({ ...sub, endpoint: 'https://fcm.googleapis.com@localhost/fcm/send/abc' }, true)).rejects.toThrow();
+      await push.poll();
+      expect(read).not.toHaveBeenCalled();
+      await push.subscribe(sub, true);
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+      await push.poll();
+      await push.poll();
+      expect(send).toHaveBeenCalledTimes(1);
+      read.mockResolvedValue({ desk: 1, sessions: ['two'] });
+      await push.poll();
+      expect(send).toHaveBeenCalledTimes(2);
+      read.mockResolvedValue({ desk: 2, sessions: ['two'] });
+      send.mockRejectedValueOnce({ statusCode: 410 });
+      await push.poll();
+      await push.poll();
+      expect(send).toHaveBeenCalledTimes(3);
+      await push.subscribe(sub, true);
+    } finally { push.close(); }
+    const rotated = await create('b'.repeat(64));
+    try {
+      expect(rotated.publicKey).not.toBe(push.publicKey);
+      await rotated.poll();
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally { rotated.close(); }
   });
 
   it('binds each configured workspace to its own loopback port and token', async () => {

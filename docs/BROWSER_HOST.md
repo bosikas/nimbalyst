@@ -46,7 +46,24 @@ Below 600 pixels, use the bottom tabs to switch between Desk, Sessions and Backl
 
 Sessions lists pending questions and permissions first, then running sessions, then recent conversations by day. Search by title or use the compose button to start a session. Tap a row to open the full conversation and use the back button to return. You can answer a single permission request from the list when it has a command and no warnings or destructive flag. Open chat for other requests. Approvals apply once.
 
-The same connection rules apply on a phone. Keep the listener private and use the SSH tunnel described above.
+Desk shows decisions first, then running work. Open a run for progress, its session or a question. Backlog hands a ticket to AWM for confirmation. Install updated AWM and Backlog extensions to use these layouts.
+
+## Install on Android over private HTTPS
+
+Use the SSH tunnel above for a local browser, or set up a separate token-protected listener for Tailscale Serve. Anyone with access and the token can operate the workspace. Restrict tailnet access to your devices. Never proxy an automatic loopback login, enable Funnel or share tokens in URLs.
+
+1. Sign in to the same tailnet on the PC and phone. Enable MagicDNS and HTTPS. Check `tailscale serve status` for conflicting routes on HTTPS port 443.
+2. On the PC, run the following from the source checkout. Replace the workspace path. This writes a new private file, preserves existing entries and adds port 17866 with a fresh token and the PC’s exact `phoneOrigin`. It leaves the original config and network alone.
+
+   ```sh
+   node scripts/prepare-phone.mjs "$HOME/.config/nimbalyst-browser-host.json" /absolute/workspace "$HOME/.config/nimbalyst-phone.json"
+   ```
+
+3. Start the updated desktop app with `NIMBALYST_BROWSER_HOST_CONFIG="$HOME/.config/nimbalyst-phone.json"`. Keep the workspace open. Check that `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:17866/api` returns 401 before forwarding.
+4. With HTTPS port 443 free, run `tailscale serve --bg --https=443 http://127.0.0.1:17866`. Check the displayed URL matches the configured origin. Serve must preserve the original Host. To remove this route use `tailscale serve --https=443 off`.
+5. Open that private HTTPS address in Android Chrome. Use **Install app** in the browser menu. Open the installed app and enter the new token from the last entry in the private file. The token stays in memory. Reopening a closed app requires the token again.
+
+The Sessions bell opts this browser into Web Push. The desktop checks for increases in Desk attention counts and new pending session IDs every 30 seconds. A generic message goes through Google’s push service. It contains no ticket, transcript or workspace details. The worker stores no workspace data. Tap the bell again to unsubscribe. The host keeps private VAPID keys and subscriptions beside the config in a mode-600 file ending in `.17866.push`. Changing the token, workspace or origin resets subscriptions. Re-enable notifications after rotation.
 
 ## Schedule automations
 

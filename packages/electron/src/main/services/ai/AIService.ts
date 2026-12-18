@@ -61,7 +61,7 @@ import { getAIProviderOverridesWithWorktreeFallback } from '../../utils/aiSettin
 import { DocumentContextService } from '@nimbalyst/runtime';
 import { getSyncProvider } from '../SyncManager';
 import { publishContextUsage } from './publishContextUsage';
-import { readBrowserRailStatus } from '../../browserHost/browserRailStatus';
+import { browserBadges, readBrowserRailStatus } from '../../browserHost/browserRailStatus';
 import { normalizeCodexProviderConfig, stripTransientProviderFields } from '@nimbalyst/runtime/ai/server/utils/modelConfigUtils';
 import { resolveProjectPath } from '../../utils/workspaceDetection';
 import { inferWorktreePathFromFilePath, inferWorktreePathFromCommand } from './worktreeInference';
@@ -651,6 +651,7 @@ export class AIService {
       }),
       listExtensions: listBrowserExtensions,
       readRailStatus: (refresh) => readBrowserRailStatus([workspacePath, ...getWorkspaceRoots(workspacePath)], refresh),
+      readBadges: () => browserBadges([workspacePath, ...getWorkspaceRoots(workspacePath)]),
       readPanelAssets: readBrowserPanelAssets,
       callPanelTool: (extensionId, name, args) => callBrowserPanelTool(workspacePath, extensionId, name, args),
       invokePanel: (extensionId, channel, args) => invokeBrowserPanel(workspacePath, extensionId, channel, args),
