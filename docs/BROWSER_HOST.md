@@ -54,8 +54,9 @@ In Nimbalyst on Linux, open **Settings → Account → Mobile App → Android wo
 
 1. Choose **Sign in to Tailscale** and finish authentication in your browser. Sign in to the same network on your phone.
 2. Choose **Turn on phone access** and accept the operating system prompt if requested. Tailscale needs MagicDNS, HTTPS and a free private HTTPS port 443. Nimbalyst leaves conflicting routes alone.
-3. Scan the address QR code with Android Chrome and use **Install app**. Choose **Show token** on the desktop and enter it on your phone. The QR contains only the address. Reopening a closed app requires the token again.
-4. Choose **Turn off access** to revoke the current token on all phones. You can turn access back on with a new token without restarting Nimbalyst.
+3. For automatic sign-in, choose **Trust** next to your connected Android phone. Only phones on the desktop owner's Tailscale account are eligible. Anyone using the selected phone can operate the workspace. Other devices still need the token.
+4. Scan the address QR code with Android Chrome and use **Install app**. The QR contains only the address. Each automatic request checks the selected device and owner with the local Tailscale service. If verification is unavailable, choose **Show token** on the desktop to sign in manually.
+5. Choose **Require token again** to remove automatic sign-in. **Turn off access** also rotates the token and ends access for all phones. Neither action requires restarting Nimbalyst.
 
 For a new Linux installation, provision one separate browser host entry with `"managePhone": true`, a unique port such as 17866, the absolute workspace path and a unique 32-byte hex token. The settings panel manages its `phoneOrigin` and rotates its token. Keep the config file private and writable. Automatic loopback entries cannot be managed or shared this way. For an existing host config, the optional provisioning command creates a new file without changing the original.
 

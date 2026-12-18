@@ -5,7 +5,7 @@ import type { PhoneAction, PhoneStatus } from '../../../../shared/phoneAccess';
 const descriptions = {
   signedOut: 'Sign in to Tailscale on this computer and your Android phone using the same network.',
   off: 'Use Desk, Sessions and Backlog from Android Chrome over private Tailscale HTTPS.',
-  on: 'Scan the address with your phone. In Chrome, choose Install app. Open the installed app and enter the token.',
+  on: 'Scan the address with your phone. In Chrome, choose Install app.',
   unavailable: 'Check that Tailscale is installed and running on this computer.',
   blocked: 'Check MagicDNS and your HTTPS routes. Phone access requires a private address and a dedicated HTTPS port.',
 };
@@ -58,6 +58,17 @@ export function PhoneAccessPanel() {
           </p>}
           {state && <p className="text-[13px] leading-relaxed text-nim-muted my-2">{descriptions[state]}</p>}
           {origin && <p className="break-all my-2 text-[13px] text-nim">{origin}</p>}
+          {status?.trustedPhone ? <>
+            <p className="text-[13px] text-nim my-2">Automatic sign-in on {status.trustedPhone.name}</p>
+            {control('forget', 'Require token again')}
+          </> : state === 'on' && <>
+            <p className="text-[13px] text-nim-muted my-2">{status?.phones?.length
+              ? 'Choose one phone for automatic sign-in. Other devices need the token.'
+              : 'Connect your Android phone to Tailscale and refresh, or enter the token on the phone.'}</p>
+            {status?.phones?.map(phone => <div key={phone.id} className="my-2">
+              {control({ trust: phone.id }, 'Trust ' + phone.name)}
+            </div>)}
+          </>}
           {state === 'on' && <p className="text-[12px] text-nim-muted my-2">Turning off access revokes the token on every phone.</p>}
         </div>
         {origin && qr && <img className="rounded-lg" width={136} height={136} src={qr} alt="Scan to open the private phone address"/>}
@@ -65,7 +76,7 @@ export function PhoneAccessPanel() {
       <div className="flex flex-wrap items-center gap-2 mt-2">
         {state === 'signedOut' && control('login', 'Sign in to Tailscale', true)}
         {state === 'off' && control('enable', 'Turn on phone access', true)}
-        {state === 'on' && control('token', 'Show token', true)}
+        {state === 'on' && control('token', 'Show token', !status?.trustedPhone)}
         {status?.configured && control('disable', 'Turn off access')}
         {control('status', 'Refresh')}
       </div>

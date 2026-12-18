@@ -6,6 +6,20 @@ import { PhoneAccessPanel } from '../PhoneAccessPanel';
 
 vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,abc' } }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it('offers a specific phone for sign-in and lets the owner revoke it', async () => {
+  const phone = { name: 'My Android', id: 'node-1', owner: 42 };
+  const invoke = vi.fn(async (_channel, action) => ({
+    state: 'on', workspace: 'Aifredas', configured: true, phones: [phone],
+    trustedPhone: action?.trust === phone.id ? phone : undefined,
+  }));
+  vi.stubGlobal('electronAPI', { invoke });
+  render(<PhoneAccessPanel/>);
+  fireEvent.click(await screen.findByText('Trust My Android'));
+  expect(await screen.findByText('Automatic sign-in on My Android')).toBeTruthy();
+  fireEvent.click(screen.getByText('Require token again'));
+  expect(await screen.findByText('Trust My Android')).toBeTruthy();
+  expect(invoke.mock.calls.map(call => call[1])).toEqual(['status', { trust: phone.id }, 'forget']);
+});
 it('signs in, enables, opens the native token dialog and turns off private access', async () => {
   const invoke = vi.fn(async (_channel, action) => {
     const on = action === 'enable' || action === 'token';

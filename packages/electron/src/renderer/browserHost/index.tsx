@@ -369,10 +369,12 @@ function App() {
     }
   }, []);
   const loopbackToken = document.querySelector<HTMLMetaElement>('meta[name="browser-host-loopback-token"]')?.content;
+  const [device, setDevice] = useState(() => !!document.querySelector('meta[name="browser-host-trusted-phone"]'));
+  const automatic = loopbackToken ?? (device ? 'phone-device' : undefined);
   const [token, setToken] = useState('');
   const [info, setInfo] = useState<BrowserHostInfo>();
   const [error, setError] = useState('');
-  const [connecting, setConnecting] = useState(Boolean(loopbackToken));
+  const [connecting, setConnecting] = useState(Boolean(automatic));
 
   const connect = React.useCallback(async (accessToken: string, signal?: AbortSignal) => {
     setConnecting(true);
@@ -381,22 +383,25 @@ function App() {
       const workspace = await (await request(accessToken, '', { signal })).json() as BrowserHostInfo;
       if (!signal?.aborted) setInfo(workspace);
     } catch (err) {
-      if (!signal?.aborted) setError(err instanceof Error ? err.message : 'Cannot connect to Linux host');
+      if (!signal?.aborted) {
+        setDevice(false);
+        setError(err instanceof Error ? err.message : 'Cannot connect to Linux host');
+      }
     } finally {
       if (!signal?.aborted) setConnecting(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!loopbackToken) return;
+    if (!automatic) return;
     const controller = new AbortController();
-    void connect(loopbackToken, controller.signal);
+    void connect(automatic, controller.signal);
     return () => controller.abort();
-  }, [connect, loopbackToken]);
+  }, [connect, automatic]);
 
   if (info) return <Provider store={store}>
     <DialogProvider workspacePath={info.workspacePath}>
-      <Workspace token={loopbackToken ?? token} info={info} disconnect={() => {
+      <Workspace token={automatic ?? token} info={info} disconnect={() => {
         setInfo(undefined);
         setToken('');
       }} />
@@ -406,12 +411,12 @@ function App() {
   return (
     <main className="browser-host-sign-in">
       <h1>Connect to Nimbalyst</h1>
-      {loopbackToken && connecting ? <p role="status">Connecting…</p> : (
+      {automatic && connecting ? <p role="status">Connecting…</p> : (
         <form onSubmit={(event) => {
           event.preventDefault();
-          void connect(loopbackToken ?? token);
+          void connect(automatic ?? token);
         }}>
-          {!loopbackToken && <>
+          {!automatic && <>
             <label htmlFor="browser-host-token">Host access token</label>
             <input id="browser-host-token" type="password" autoComplete="off" value={token} required
               onChange={(event) => setToken(event.target.value.trim())} />

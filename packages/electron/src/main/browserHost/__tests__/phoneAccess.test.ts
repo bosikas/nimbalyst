@@ -3,6 +3,19 @@ import { expect, it, vi } from 'vitest';
 import { createPhoneAccess, parseTailscale, trustedLogin } from '../phoneAccess';
 
 const origin = 'https://work.example.ts.net';
+it('revalidates the chosen device against live peers and can revoke it without disabling Serve', async () => {
+  const { host, ops } = setup();
+  const phone = { id: 'my-phone', name: 'Android', owner: 25 };
+  host.origin = origin;
+  const managed = { ...host, trustedPhone: undefined as typeof phone | undefined,
+    change: vi.fn(async (_url?: string, selected?: typeof phone) => { managed.trustedPhone = selected; }) };
+  const run = createPhoneAccess(managed, { ...ops, read: async () => ({ origin, state: 'on', phones: [phone] }) });
+  await expect(run({ trust: 'stale-id' })).rejects.toThrow('Refresh');
+  expect(managed.change).not.toHaveBeenCalled();
+  expect((await run({ trust: phone.id })).trustedPhone).toEqual(phone);
+  expect((await run('forget')).trustedPhone).toBeUndefined();
+  expect(ops.serve).not.toHaveBeenCalled();
+});
 const running = { BackendState: 'Running', Self: { DNSName: 'work.example.ts.net.' } };
 const own = { Web: { 'work.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:17866' } } } },
   TCP: { 443: { HTTPS: true } } };

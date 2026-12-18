@@ -227,6 +227,27 @@ describe('browser host', () => {
     await expect(startBrowserHosts(configPath, rendererPath, () => setup().services)).rejects.toThrow('token');
   });
 
+  it('rechecks the trusted phone for each request and keeps the host token out of HTML', async () => {
+    const phoneOrigin = 'https://desk.example.ts.net';
+    const trustedPhone = { id: 'android', owner: 54, name: 'Phone' };
+    const handle = createBrowserHostHandler({ token, workspacePath, rendererPath, phoneOrigin, managePhone: true, trustedPhone }, setup().services);
+    const allow = vi.fn(async () => true);
+    const page = await handle(new Request(phoneOrigin), allow);
+    const html = await page.text();
+    expect(html).toContain('browser-host-trusted-phone');
+    expect(html).not.toContain(token);
+    expect(html).not.toContain('browser-host-loopback-token');
+    const request = () => new Request(phoneOrigin + '/api', { headers: { authorization: 'Bearer phone-device' } });
+    expect((await handle(request(), allow)).status).toBe(200);
+    expect((await handle(request())).status).toBe(401);
+    expect((await handle(new Request(phoneOrigin + '/api'), allow)).status).toBe(401);
+    allow.mockResolvedValue(false);
+    expect((await handle(request(), allow)).status).toBe(401);
+    expect(await (await handle(new Request(phoneOrigin), allow)).text()).not.toContain('browser-host-trusted-phone');
+    expect((await handle(new Request(phoneOrigin + '/api', { headers: { authorization: 'Bearer ' + token } }), allow)).status).toBe(200);
+    expect((await handle(new Request('http://127.0.0.1/api', { headers: { authorization: 'Bearer phone-device' } }), async () => true)).status).toBe(401);
+  });
+
   it('only serves phone APIs behind the configured HTTPS host and a valid token', async () => {
     const phoneOrigin = 'https://desk.example.ts.net';
     const { services } = setup();

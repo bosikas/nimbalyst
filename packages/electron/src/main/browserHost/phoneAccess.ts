@@ -1,16 +1,19 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { PhoneAction, PhoneStatus } from '../../shared/phoneAccess';
+import type { PhoneAction, PhoneStatus, TrustedPhone } from '../../shared/phoneAccess';
+import { ownPhones } from './phoneIdentity';
 
 export interface ManagedPhone {
   port: number;
   workspace: string;
   origin?: string;
-  change(origin?: string): Promise<void>;
+  trustedPhone?: TrustedPhone;
+  change(origin?: string, trustedPhone?: TrustedPhone): Promise<void>;
   token(): string;
 }
 
 interface Network {
+  phones?: TrustedPhone[];
   state: PhoneStatus['state'];
   origin?: string;
 }
@@ -74,6 +77,12 @@ export function createPhoneAccess(host: ManagedPhone, operations: Operations) {
         }
       }
       const active = network.state === 'on' && host.origin === network.origin;
+      if (action === 'forget' && host.trustedPhone) await host.change(host.origin);
+      if (action && typeof action === 'object') {
+        const selected = network.phones?.find(phone => phone.id === action.trust);
+        if (!selected || !active || host.trustedPhone) throw Error('Refresh the list and choose a connected phone.');
+        await host.change(host.origin, selected);
+      }
       if (action === 'token') {
         if (!active) throw Error('Enable phone access before viewing the token.');
         await operations.reveal(host.token());
@@ -82,7 +91,8 @@ export function createPhoneAccess(host: ManagedPhone, operations: Operations) {
         workspace: host.workspace, configured: !!host.origin,
         state: active ? 'on' : host.origin && network.origin && host.origin !== network.origin ? 'blocked'
           : network.state === 'on' ? 'off' : network.state,
-        ...(active && { origin: network.origin }),
+        trustedPhone: host.trustedPhone,
+        ...(active && { origin: network.origin, phones: network.phones }),
       };
     } finally { busy = false; }
   };
@@ -130,7 +140,7 @@ export function tailscaleOperations(port: number, open: (url: string) => Promise
         const status = JSON.parse((await exec(cli, ['status', '--json'], { timeout: 5000 })).stdout);
         const routes = status.BackendState === 'Running'
           ? JSON.parse((await exec(cli, ['serve', 'status', '--json'], { timeout: 5000 })).stdout) : {};
-        return parseTailscale(status, routes, port);
+        return { ...parseTailscale(status, routes, port), phones: ownPhones(status) };
       } catch { return { state: 'unavailable' }; }
     },
     login: () => run(['up', '--timeout=3m']),

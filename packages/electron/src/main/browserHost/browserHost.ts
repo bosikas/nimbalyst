@@ -18,12 +18,15 @@ import {
 import { trackBrowserWorkspaceEvents } from './browserWorkspaceEvents';
 import { createPhonePush, phoneSubscription, type PhonePush } from './browserPush';
 import type { ManagedPhone } from './phoneAccess';
+import type { TrustedPhone } from '../../shared/phoneAccess';
+import { validPhone, verifyPhone } from './phoneIdentity';
 
 type BrowserHostAccess = { token: string; auth?: never } | { auth: 'loopback'; token?: never };
 
 export type BrowserHostConfig = BrowserHostAccess & {
   phoneOrigin?: string;
   managePhone?: boolean;
+  trustedPhone?: TrustedPhone;
   workspacePath: string;
   rendererPath: string;
   pdfPath?: string;
@@ -197,7 +200,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
   const loopbackToken = config.auth === 'loopback' ? randomBytes(32).toString('hex') : undefined;
   const authorization = Buffer.from('Bearer ' + (loopbackToken ?? config.token));
 
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, verify?: (device: TrustedPhone) => Promise<boolean>): Promise<Response> => {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
     const phone = !!config.token && url.origin === config.phoneOrigin;
@@ -208,6 +211,8 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     }
 
     const pathname = url.pathname;
+    const device = phone && config.managePhone && config.trustedPhone;
+    const deviceAccess = () => device && verify ? verify(device) : false;
     if (request.method === 'GET' && (pathname === '/' || publicFiles.has(pathname) || assetPath.test(pathname))) {
       const file = pathname === '/' ? 'browser-host.html' : pathname.slice(1);
       const filePath = resolve(config.rendererPath, file);
@@ -221,7 +226,8 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
         const policy = securityHeaders['Content-Security-Policy'].replace(
           "script-src 'self'", `script-src 'self' blob: 'nonce-${nonce}'`,
         );
-        const accessMeta = loopbackToken ? `<meta name="browser-host-loopback-token" content="${loopbackToken}">` : '';
+        const accessMeta = loopbackToken ? `<meta name="browser-host-loopback-token" content="${loopbackToken}">`
+          : await deviceAccess() ? '<meta name="browser-host-trusted-phone" content="true">' : '';
         return new Response(data.toString('utf8').replace('<head>', `<head><meta name="extension-import-map" content="${nonce}">${accessMeta}`), {
           headers: {
             ...securityHeaders, 'Content-Type': type, 'Content-Security-Policy': policy,
@@ -235,7 +241,10 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     }
 
     const supplied = Buffer.from(request.headers.get('authorization') ?? '');
-    if (supplied.length !== authorization.length || !timingSafeEqual(supplied, authorization)) {
+    // The phone marker is public. Device authorization comes only from the verified Serve request.
+    const deviceRequest = request.headers.get('authorization') === 'Bearer phone-device';
+    if (deviceRequest ? !await deviceAccess() :
+        supplied.length !== authorization.length || !timingSafeEqual(supplied, authorization)) {
       return failure('Access token required', 401);
     }
 
@@ -533,29 +542,31 @@ export async function startBrowserHosts(
         const phone: ManagedPhone | undefined = config.managePhone && config.token ? {
           port, workspace: basename(workspaceRoot),
           get origin() { return config.phoneOrigin; },
+          get trustedPhone() { return config.trustedPhone; },
           token: () => config.token!,
-          async change(origin) {
-            const token = randomBytes(32).toString('hex');
+          async change(origin, trustedPhone) {
+            const sameOrigin = !!origin && origin === config.phoneOrigin;
+            const token = sameOrigin ? config.token : randomBytes(32).toString('hex');
             const next = entries.slice();
-            next[index] = { ...entries[index], phoneOrigin: origin, token };
+            next[index] = { ...entries[index], phoneOrigin: origin, token, trustedPhone };
             await resolveBrowserHostConfig(next[index], rendererPath);
             if (await readFile(configPath, 'utf8') !== text) throw Error('Browser host settings changed. Restart before retrying.');
             const nextText = JSON.stringify(Array.isArray(input) ? next : next[0], null, 2) + '\n';
-            const nextPush = await push(origin, token);
+            const nextPush = sameOrigin ? phonePush : await push(origin, token);
             try {
               const tmp = configPath + '.' + randomBytes(12).toString('hex');
               await writeFile(tmp, nextText, { mode: 0o600, flag: 'wx' });
               await rename(tmp, configPath);
-            } catch (error) { nextPush?.close(); throw error; }
+            } catch (error) { if (!sameOrigin) nextPush?.close(); throw error; }
             text = nextText;
             entries[index] = next[index];
-            Object.assign(config, { phoneOrigin: origin, token });
-            phonePush?.close();
+            Object.assign(config, { phoneOrigin: origin, token, trustedPhone });
+            if (!sameOrigin) phonePush?.close();
             phonePush = nextPush;
             handle = handler();
           },
         } : undefined;
-        hosts.push(await listenBrowserHost(port, request => handle(request),
+        hosts.push(await listenBrowserHost(port, (request, verify) => handle(request, verify),
           () => { phonePush?.close(); events.dispose(); }, () => config.phoneOrigin, phone));
       } catch (error) {
         phonePush?.close();
@@ -594,6 +605,9 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
   const port = config.port ?? 17864;
   const phoneOrigin = config.phoneOrigin;
   const managePhone = config.managePhone === true;
+  const trustedPhone = config.trustedPhone;
+  if (trustedPhone !== undefined && (!managePhone || !phoneOrigin || !validPhone(trustedPhone)))
+    throw Error('Automatic sign-in requires a managed phone origin and a valid device');
   if (managePhone && !access.token) throw Error('Managed phone access requires a token');
   if (phoneOrigin !== undefined && (!access.token || typeof phoneOrigin !== 'string' ||
       !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d{1,5})?$/.test(phoneOrigin) ||
@@ -614,7 +628,7 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
   if (resolvedFileLinkPaths.some((path) => resolve(path, '..') === path)) {
     throw new Error('Browser host fileLinkPaths cannot share a filesystem root');
   }
-  return { ...access, phoneOrigin, managePhone, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
+  return { ...access, phoneOrigin, managePhone, trustedPhone, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
 }
 
 async function listenBrowserHost(port: number, handle: ReturnType<typeof createBrowserHostHandler>, dispose: () => void,
@@ -640,7 +654,9 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
             init.body = Readable.toWeb(request) as ReadableStream<Uint8Array>;
             init.duplex = 'half';
           }
-          result = await handle(new Request((phone ? phoneOrigin : 'http://' + host) + target, init));
+          const incoming = new Request((phone ? phoneOrigin : 'http://' + host) + target, init);
+          result = await handle(incoming, phone && phoneOrigin
+            ? device => verifyPhone(request.socket, device, phoneOrigin, incoming.headers) : undefined);
         }
       }
     } catch {
