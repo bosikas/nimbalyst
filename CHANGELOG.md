@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 <!-- New features go here -->
+- Manage private Android workspace access in Mobile App settings, including Tailscale sign-in, address QR code and token revocation.
 - On phones, the browser workspace opens with bottom tabs, a searchable list of sessions that puts pending requests first, and full-screen chat.
 - Android Chrome can install the browser workspace and receive optional attention alerts over a private, token-protected Tailscale connection.
 - Settings → Agent setup → Effective setup shows a new session's whole startup prompt for each provider, section by section, with sizes, a total and on/off switches, including a switch for Claude Agent CLAUDE.md loading. Built-in guidance is shorter, and Vibe's edit-recovery guidance can be turned off or replaced.

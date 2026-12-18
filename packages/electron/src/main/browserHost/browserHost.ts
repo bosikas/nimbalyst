@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readFile, realpath, stat } from 'node:fs/promises';
+import { open, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -17,11 +17,13 @@ import {
 } from '../../shared/browserHost';
 import { trackBrowserWorkspaceEvents } from './browserWorkspaceEvents';
 import { createPhonePush, phoneSubscription, type PhonePush } from './browserPush';
+import type { ManagedPhone } from './phoneAccess';
 
 type BrowserHostAccess = { token: string; auth?: never } | { auth: 'loopback'; token?: never };
 
 export type BrowserHostConfig = BrowserHostAccess & {
   phoneOrigin?: string;
+  managePhone?: boolean;
   workspacePath: string;
   rendererPath: string;
   pdfPath?: string;
@@ -492,7 +494,7 @@ export async function startBrowserHosts(
   rendererPath: string,
   createServices: (workspacePath: string) => BrowserHostServices,
 ) {
-  const text = await readFile(configPath, 'utf8');
+  let text = await readFile(configPath, 'utf8');
   let input: unknown;
   try {
     input = JSON.parse(text);
@@ -502,6 +504,7 @@ export async function startBrowserHosts(
   const entries = Array.isArray(input) ? input : [input];
   if (entries.length === 0) throw new Error('Browser host requires at least one workspace');
   const configs = await Promise.all(entries.map((entry: unknown) => resolveBrowserHostConfig(entry, rendererPath)));
+  if (configs.filter(c => c.managePhone).length > 1) throw Error('Choose a single managed phone listener');
   const tokens = configs.flatMap(({ token }) => token === undefined ? [] : [token]);
   if (new Set(configs.map(({ port }) => port)).size !== configs.length ||
       new Set(tokens).size !== tokens.length) {
@@ -511,22 +514,49 @@ export async function startBrowserHosts(
 
   const hosts: Array<Awaited<ReturnType<typeof listenBrowserHost>>> = [];
   try {
-    for (const { workspacePath, workspaceRoot, port, ...config } of configs) {
+    for (const [index, { workspacePath, workspaceRoot, port, ...config }] of configs.entries()) {
       const services = createServices(workspacePath);
       const events = trackBrowserWorkspaceEvents(services.getWorkspaceFolders ?? (() => [workspacePath]));
       let phonePush: PhonePush | undefined;
       try {
-        if (config.phoneOrigin && config.token) {
-          phonePush = await createPhonePush(configPath + '.' + port + '.push', config.phoneOrigin, workspaceRoot, config.token, async () => ({
+        const push = (origin?: string, token?: string) => origin && token
+          ? createPhonePush(configPath + '.' + port + '.push', origin, workspaceRoot, token, async () => ({
             desk: services.readBadges?.()['com.marius.awm.awm']?.count ?? 0,
             sessions: (await services.listSessionHistory?.() ?? [])
               .filter(s => !s.isArchived && s.sessionType !== 'workstream' && s.hasPendingInteractivePrompt).map(s => s.id),
-          }));
-        }
-        const handle = createBrowserHostHandler({ ...config, workspacePath: workspaceRoot }, {
+          })) : undefined;
+        phonePush = await push(config.phoneOrigin, config.token);
+        const handler = () => createBrowserHostHandler({ ...config, workspacePath: workspaceRoot }, {
           ...services, phonePush, readWorkspaceEvents: events.read,
         });
-        hosts.push(await listenBrowserHost(port, handle, () => { phonePush?.close(); events.dispose(); }, config.phoneOrigin));
+        let handle = handler();
+        const phone: ManagedPhone | undefined = config.managePhone && config.token ? {
+          port, workspace: basename(workspaceRoot),
+          get origin() { return config.phoneOrigin; },
+          token: () => config.token!,
+          async change(origin) {
+            const token = randomBytes(32).toString('hex');
+            const next = entries.slice();
+            next[index] = { ...entries[index], phoneOrigin: origin, token };
+            await resolveBrowserHostConfig(next[index], rendererPath);
+            if (await readFile(configPath, 'utf8') !== text) throw Error('Browser host settings changed. Restart before retrying.');
+            const nextText = JSON.stringify(Array.isArray(input) ? next : next[0], null, 2) + '\n';
+            const nextPush = await push(origin, token);
+            try {
+              const tmp = configPath + '.' + randomBytes(12).toString('hex');
+              await writeFile(tmp, nextText, { mode: 0o600, flag: 'wx' });
+              await rename(tmp, configPath);
+            } catch (error) { nextPush?.close(); throw error; }
+            text = nextText;
+            entries[index] = next[index];
+            Object.assign(config, { phoneOrigin: origin, token });
+            phonePush?.close();
+            phonePush = nextPush;
+            handle = handler();
+          },
+        } : undefined;
+        hosts.push(await listenBrowserHost(port, request => handle(request),
+          () => { phonePush?.close(); events.dispose(); }, () => config.phoneOrigin, phone));
       } catch (error) {
         phonePush?.close();
         events.dispose();
@@ -563,6 +593,8 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
   }
   const port = config.port ?? 17864;
   const phoneOrigin = config.phoneOrigin;
+  const managePhone = config.managePhone === true;
+  if (managePhone && !access.token) throw Error('Managed phone access requires a token');
   if (phoneOrigin !== undefined && (!access.token || typeof phoneOrigin !== 'string' ||
       !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d{1,5})?$/.test(phoneOrigin) ||
       new URL(phoneOrigin).origin !== phoneOrigin)) {
@@ -582,11 +614,13 @@ async function resolveBrowserHostConfig(input: unknown, rendererPath: string) {
   if (resolvedFileLinkPaths.some((path) => resolve(path, '..') === path)) {
     throw new Error('Browser host fileLinkPaths cannot share a filesystem root');
   }
-  return { ...access, phoneOrigin, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
+  return { ...access, phoneOrigin, managePhone, port, workspacePath, workspaceRoot, pdfPath: config.pdfPath, rendererPath, fileLinkPaths: resolvedFileLinkPaths };
 }
 
-async function listenBrowserHost(port: number, handle: ReturnType<typeof createBrowserHostHandler>, dispose: () => void, phoneOrigin?: string) {
+async function listenBrowserHost(port: number, handle: ReturnType<typeof createBrowserHostHandler>, dispose: () => void,
+  origin: () => string | undefined, managed?: ManagedPhone) {
   const server = createServer(async (request, response) => {
+    const phoneOrigin = origin();
     const host = request.headers.host ?? '';
     let result: Response;
     try {
@@ -624,5 +658,5 @@ async function listenBrowserHost(port: number, handle: ReturnType<typeof createB
       resolve();
     });
   });
-  return { port, close: () => server.close() };
+  return { port, phone: managed, close: () => server.close() };
 }

@@ -50,18 +50,20 @@ Desk shows decisions first, then running work. Open a run for progress, its sess
 
 ## Install on Android over private HTTPS
 
-Use the SSH tunnel above for a local browser, or set up a separate token-protected listener for Tailscale Serve. Anyone with access and the token can operate the workspace. Restrict tailnet access to your devices. Never proxy an automatic loopback login, enable Funnel or share tokens in URLs.
+In Nimbalyst on Linux, open **Settings → Account → Mobile App → Android workspace**. The project name identifies the workspace that the phone controls. Anyone with the token and network access can operate it. Restrict tailnet access to your devices.
 
-1. Sign in to the same tailnet on the PC and phone. Enable MagicDNS and HTTPS. Check `tailscale serve status` for conflicting routes on HTTPS port 443.
-2. On the PC, run the following from the source checkout. Replace the workspace path. This writes a new private file, preserves existing entries and adds port 17866 with a fresh token and the PC’s exact `phoneOrigin`. It leaves the original config and network alone.
+1. Choose **Sign in to Tailscale** and finish authentication in your browser. Sign in to the same network on your phone.
+2. Choose **Turn on phone access** and accept the operating system prompt if requested. Tailscale needs MagicDNS, HTTPS and a free private HTTPS port 443. Nimbalyst leaves conflicting routes alone.
+3. Scan the address QR code with Android Chrome and use **Install app**. Choose **Show token** on the desktop and enter it on your phone. The QR contains only the address. Reopening a closed app requires the token again.
+4. Choose **Turn off access** to revoke the current token on all phones. You can turn access back on with a new token without restarting Nimbalyst.
 
-   ```sh
-   node scripts/prepare-phone.mjs "$HOME/.config/nimbalyst-browser-host.json" /absolute/workspace "$HOME/.config/nimbalyst-phone.json"
-   ```
+For a new Linux installation, provision one separate browser host entry with `"managePhone": true`, a unique port such as 17866, the absolute workspace path and a unique 32-byte hex token. The settings panel manages its `phoneOrigin` and rotates its token. Keep the config file private and writable. Automatic loopback entries cannot be managed or shared this way. For an existing host config, the optional provisioning command creates a new file without changing the original.
 
-3. Start the updated desktop app with `NIMBALYST_BROWSER_HOST_CONFIG="$HOME/.config/nimbalyst-phone.json"`. Keep the workspace open. Check that `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:17866/api` returns 401 before forwarding.
-4. With HTTPS port 443 free, run `tailscale serve --bg --https=443 http://127.0.0.1:17866`. Check the displayed URL matches the configured origin. Serve must preserve the original Host. To remove this route use `tailscale serve --https=443 off`.
-5. Open that private HTTPS address in Android Chrome. Use **Install app** in the browser menu. Open the installed app and enter the new token from the last entry in the private file. The token stays in memory. Reopening a closed app requires the token again.
+```sh
+node scripts/prepare-phone.mjs "$HOME/.config/nimbalyst-browser-host.json" /absolute/workspace "$HOME/.config/nimbalyst-phone.json"
+```
+
+Set `NIMBALYST_BROWSER_HOST_CONFIG` to that file on the initial desktop launch.
 
 The Sessions bell opts this browser into Web Push. The desktop checks for increases in Desk attention counts and new pending session IDs every 30 seconds. A generic message goes through Google’s push service. It contains no ticket, transcript or workspace details. The worker stores no workspace data. Tap the bell again to unsubscribe. The host keeps private VAPID keys and subscriptions beside the config in a mode-600 file ending in `.17866.push`. Changing the token, workspace or origin resets subscriptions. Re-enable notifications after rotation.
 

@@ -6,6 +6,7 @@ import { usePostHog } from 'posthog-js/react';
 import { useAtom, useAtomValue } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { QRPairingModal } from './QRPairingModal';
+import { PhoneAccessPanel } from './PhoneAccessPanel';
 import {
   syncConfigAtom,
   setSyncConfigAtom,
@@ -386,6 +387,8 @@ export function SyncPanel({ section }: { section: PersonalSyncSection }) {
         <h3 className="provider-panel-title text-xl font-semibold leading-tight mb-1.5 text-[var(--nim-text)]">{heading[0]}</h3>
         <p className="provider-panel-description text-[13px] leading-relaxed text-[var(--nim-text-muted)]">{heading[1]}</p>
       </div>
+
+      {section === 'mobile' && <PhoneAccessPanel />}
 
       {/* Purely informational: which retained profile belongs to which login.
           With a single account there is no "which", so the card is noise. */}

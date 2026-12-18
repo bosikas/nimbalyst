@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, nativeImage, nativeTheme, session, shell } from 'electron';
 import { captureInstalledBuildAtStartup } from './extensions/installedBuildKey';
 import {
     parseTrackerDeepLink,
@@ -277,6 +277,7 @@ import { isMCPServerEnabledForProvider, MCP_PROVIDER_IDS, type MCPProviderId } f
 import type { MCPServerConfig } from '@nimbalyst/runtime/types/MCPServerConfig';
 import { logger, overrideConsole } from './utils/logger';
 import { startBrowserHosts } from './browserHost/browserHost';
+import { createPhoneAccess, tailscaleOperations } from './browserHost/phoneAccess';
 import { startPerformanceMonitoring, stopPerformanceMonitoring } from './utils/performanceMonitor';
 import { setupForceQuit } from './utils/forceQuit';
 import { stopAllFileWatchers } from './file/FileWatcher';
@@ -2662,6 +2663,14 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
     markEnd('ai-service-init');
 
     const browserHostConfig = process.env.NIMBALYST_BROWSER_HOST_CONFIG;
+    let phoneAccess: ReturnType<typeof createPhoneAccess> | undefined;
+    safeHandle('browser-host:phone', async (event, action) => {
+        const frame = event.senderFrame;
+        if (!phoneAccess || !frame || frame !== event.sender.mainFrame ||
+            frame.url.split(/[?#]/)[0] !== pathToFileURL(join(app.getAppPath(), 'out/renderer/index.html')).href ||
+            !BrowserWindow.fromWebContents(event.sender)) return null;
+        return phoneAccess(action);
+    });
     if (browserHostConfig) {
         const ai = aiService;
         void startBrowserHosts(browserHostConfig, join(__dirname, '../renderer'), (workspacePath) =>
@@ -2673,6 +2682,16 @@ app.whenReady().then(ownerOnly('app initialisation', async () => {
                 return;
             }
             app.once('will-quit', close);
+            const phone = hosts.find(host => host.phone)?.phone;
+            if (phone && process.platform === 'linux') {
+                phoneAccess = createPhoneAccess(phone, tailscaleOperations(phone.port, url => shell.openExternal(url), async token => {
+                    const result = await dialog.showMessageBox({
+                        message: 'Phone access token for ' + phone.workspace, detail: token,
+                        buttons: ['Close', 'Copy token'], defaultId: 0, cancelId: 0, noLink: true,
+                    });
+                    if (result.response === 1) clipboard.writeText(token);
+                }));
+            }
             for (const host of hosts) logger.main.info(`[BrowserHost] Listening on 127.0.0.1:${host.port}`);
         }).catch((error) => logger.main.error('[BrowserHost] Could not start:', error));
     }

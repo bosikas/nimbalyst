@@ -194,6 +194,39 @@ describe('browser host', () => {
     expect((await other(new Request(url + '/api/sessions', { headers }))).status).toBe(401);
   });
 
+  it('enables and revokes a managed phone address without restarting other hosts', async () => {
+    const configPath = join(root, 'managed.json');
+    const server = createServer();
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (!address || typeof address === 'string') throw Error('Missing test port');
+    const { port } = address;
+    await writeFile(configPath, JSON.stringify([{ workspacePath, token, port, managePhone: true }]));
+    const [host] = await startBrowserHosts(configPath, rendererPath, () => setup().services);
+    const request = (key: string) => new Promise<number | undefined>((resolve, reject) => {
+      httpGet({ hostname: '127.0.0.1', port, path: '/api', headers: {
+        host: 'desk.test.ts.net', authorization: 'Bearer ' + key,
+      } }, res => { res.resume(); resolve(res.statusCode); }).on('error', reject);
+    });
+    try {
+      expect(await request(token)).toBe(403);
+      await host.phone!.change('https://desk.test.ts.net');
+      expect(await request(host.phone!.token())).toBe(200);
+      const old = host.phone!.token();
+      await host.phone!.change(undefined);
+      expect(await request(old)).toBe(403);
+      await host.phone!.change('https://desk.test.ts.net');
+      expect(await request(old)).toBe(401);
+      expect(await request(host.phone!.token())).toBe(200);
+      expect((await stat(configPath)).mode & 0o777).toBe(0o600);
+      await writeFile(configPath, '[]');
+      await expect(host.phone!.change(undefined)).rejects.toThrow('changed');
+    } finally { host.close(); }
+    await writeFile(configPath, JSON.stringify({ auth: 'loopback', workspacePath, port, managePhone: true }));
+    await expect(startBrowserHosts(configPath, rendererPath, () => setup().services)).rejects.toThrow('token');
+  });
+
   it('only serves phone APIs behind the configured HTTPS host and a valid token', async () => {
     const phoneOrigin = 'https://desk.example.ts.net';
     const { services } = setup();
