@@ -500,7 +500,7 @@ describe('browser host', () => {
     expect((await request(path + 'days=0')).status).toBe(400);
   });
 
-  it('serves the native session list model only after authentication', async () => {
+  it.each(['active', 'phone'])('revalidates %s session history only after authentication', async view => {
     const { request, services, handle } = setup();
     const history = [{
       id: 'local', title: 'Local session', provider: 'codex', sessionType: 'session',
@@ -512,10 +512,14 @@ describe('browser host', () => {
     expect((await request('/api/session-history', 'GET', false)).status).toBe(401);
     const current = history[0];
     history.push({ ...current, id: 'archived', isArchived: true });
-    expect(await (await request('/api/session-history')).json()).toEqual(history);
-    const path = '/api/session-history?view=phone';
+    const all = await request('/api/session-history');
+    expect(await all.json()).toEqual(history);
+    expect(all.headers.get('etag')).toBeTruthy();
+    expect(services.listSessionHistory).toHaveBeenLastCalledWith(true);
+    const path = '/api/session-history?view=' + view;
     const initial = await request(path);
     expect(await initial.json()).toEqual([current]);
+    expect(services.listSessionHistory).toHaveBeenLastCalledWith(false);
     const headers = { 'if-none-match': initial.headers.get('etag')! };
     const check = () => handle(new Request('http://127.0.0.1:17864' + path, {
       headers: { ...headers, authorization: 'Bearer ' + token },

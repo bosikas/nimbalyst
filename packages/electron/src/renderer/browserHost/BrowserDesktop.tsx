@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import type { PanelSessionTranscriptProps } from '@nimbalyst/extension-sdk';
 import { request, postJson, useWorkspaceBridge } from './browserRequest';
-import { Provider } from 'jotai';
+import { Provider, useAtomValue } from 'jotai';
 import { store } from '@nimbalyst/runtime/store';
 import { sessionSelectionRootId } from '../components/AgenticCoding/sessionTreeModel';
 import { DialogProvider } from '../contexts/DialogContext';
@@ -10,7 +10,7 @@ import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { activeWorkspacePathAtom } from '../store/atoms/openProjects';
 import {
   activeSessionIdAtom, sessionDraftHydratedAtom, sessionDraftInputAtom, sessionDraftAttachmentsAtom, updateSessionStoreAtom, sessionHasPendingInteractivePromptAtom, sessionListWorkspaceAtom,
-  sessionRegistryAtom,
+  sessionRegistryAtom, showArchivedSessionsAtom,
 } from '../store/atoms/sessions';
 import type { ChatAttachment } from '@nimbalyst/runtime/ai/server/types';
 import { browserPromptImageLimit } from '../../shared/browserHost';
@@ -300,7 +300,13 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
   }, [info.appearance]);
   const [sessions, setSessions] = useState<BrowserHostSessionHistory>();
   const [revision, setRevision] = useState(0);
-  const refreshHistory = React.useCallback(() => setRevision((value) => value + 1), []);
+  const showArchived = useAtomValue(showArchivedSessionsAtom, { store });
+  const historyPath = showArchived ? '/session-history' : '/session-history?view=active';
+  const historyTag = React.useRef<string | null>(null);
+  const refreshHistory = React.useCallback(() => {
+    historyTag.current = null;
+    setRevision((value) => value + 1);
+  }, []);
   const [selected, setSelected] = useState('');
   const [drafts, setDrafts] = useState<Record<DraftProfile, Draft>>(() => ({
     standard: emptyDraft(), development: emptyDraft(), custom: emptyDraft(),
@@ -334,10 +340,15 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
   }), [token, workspacePath]);
   const loadSessions = React.useCallback(async (signal: AbortSignal) => {
     const observedAt = nextBrowserObservation();
-    const response = await request(token, '/session-history', { signal });
-    return { observedAt, snapshot: await response.json() as BrowserHostSessionHistory };
-  }, [token]);
-  const applyHistory = React.useCallback(({ snapshot, observedAt }: Awaited<ReturnType<typeof loadSessions>>) => {
+    const headers = historyTag.current ? { 'if-none-match': historyTag.current } : undefined;
+    const response = await request(token, historyPath, { signal, headers });
+    if (response.status === 304) return null;
+    return { observedAt, snapshot: await response.json() as BrowserHostSessionHistory, etag: response.headers.get('etag') };
+  }, [token, historyPath]);
+  const applyHistory = React.useCallback((result: Awaited<ReturnType<typeof loadSessions>>) => {
+    if (!result) return;
+    const { snapshot, observedAt, etag } = result;
+    historyTag.current = etag;
     syncHistory(snapshot, observedAt, workspacePath);
     setSelected((previous) => selectBrowserSession(previous, snapshot));
     setSessions(snapshot);

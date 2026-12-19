@@ -42,7 +42,7 @@ export interface BrowserHostServices {
   readWorkspaceEvents?: () => BrowserWorkspaceEvents;
   getAppearance?: () => Promise<BrowserHostInfo['appearance']>;
   listSessions: () => Promise<BrowserHostSessionSummary[]>;
-  listSessionHistory?: () => Promise<BrowserHostSessionHistory>;
+  listSessionHistory?: (includeArchived: boolean) => Promise<BrowserHostSessionHistory>;
   invokeSessionHistory?: (channel: string, args: unknown[]) => Promise<unknown>;
   hasSession: (id: string) => Promise<boolean>;
   getSession: (id: string) => Promise<(BrowserHostSession & Pick<SessionData, 'metadata'>) | null>;
@@ -303,9 +303,11 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       return json(services.readWorkspaceEvents());
     }
     if (request.method === 'GET' && pathname === '/api/session-history' && services.listSessionHistory) {
-      const history = await services.listSessionHistory();
-      if (url.searchParams.get('view') !== 'phone') return json(history);
-      const active = history.filter(row => !row.isArchived);
+      const view = url.searchParams.get('view');
+      const includeArchived = view !== 'phone' && view !== 'active';
+      const history = await services.listSessionHistory(includeArchived);
+      const active = includeArchived ? history : history.filter(row => !row.isArchived);
+      if (view !== 'phone') return snapshot(request, JSON.stringify(active));
       const waiting = active.filter(row => row.sessionType !== 'workstream' && row.hasPendingInteractivePrompt).length;
       if (url.searchParams.get('count') === '1') return json({ waiting });
       const days = url.searchParams.get('days');
@@ -578,7 +580,7 @@ export async function startBrowserHosts(
         const push = (origin?: string, token?: string) => origin && token
           ? createPhonePush(configPath + '.' + port + '.push', origin, workspaceRoot, token, async () => ({
             desk: services.readBadges?.()['com.marius.awm.awm']?.count ?? 0,
-            sessions: (await services.listSessionHistory?.() ?? [])
+            sessions: (await services.listSessionHistory?.(false) ?? [])
               .filter(s => !s.isArchived && s.sessionType !== 'workstream' && s.hasPendingInteractivePrompt).map(s => s.id),
           })) : undefined;
         phonePush = await push(config.phoneOrigin, config.token);

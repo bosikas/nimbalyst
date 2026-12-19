@@ -805,10 +805,10 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     },
   });
 
-  // Load all sessions on mount and when refreshTrigger or showArchived changes
+  // BrowserDesktop owns the initial read and observes the archive toggle.
   useEffect(() => {
-    loadAllSessions();
-  }, [loadAllSessions, refreshTrigger, showArchived]);
+    if (!browser) loadAllSessions();
+  }, [browser, loadAllSessions, refreshTrigger, showArchived]);
 
   // Update uncommittedCount for affected sessions when commits are detected
   // This is more efficient than refreshing all sessions
@@ -1376,6 +1376,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   const toggleShowArchived = async () => {
     const newValue = !showArchived;
     setShowArchived(newValue);
+    if (browser) return;
     // Need to refresh from database since archived sessions may not be loaded yet
     // Pass the new value explicitly to avoid race condition with atom update
     await refreshSessions(newValue);
