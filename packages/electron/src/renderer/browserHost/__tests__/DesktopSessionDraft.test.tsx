@@ -43,7 +43,7 @@ vi.mock('../../components/UnifiedAI/AIInput', () => ({
 
 function setup() {
   vi.clearAllMocks();
-  request.mockResolvedValue({ json: async () => [] });
+  request.mockImplementation(async () => Response.json([]));
   command.mockImplementation(async (channel: string) => channel === 'sessions:composer-options'
     ? { grouped: {}, defaultModel: 'openai-codex:gpt-5.5' } : { id: 'new' });
   render(<DesktopWorkspace token="test" info={{ workspaceName: 'Test', workspacePath: '/project', pdfName: null }}
