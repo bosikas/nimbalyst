@@ -1,21 +1,21 @@
 # CLAUDE.md
 
-Guidance for agents working in this repository. Each rule is one line; the linked file has the detail. Most hard rules are also enforced by the git hooks and by `pnpm test:prepush-gate`, so a rule you did not read still fails the push. Past incidents behind these rules live in the linked rule files, not here.
+Guidance for agents working in this repository. See [AGENTS.md](./AGENTS.md) for this fork’s delivery rules. The linked rule files explain the incidents behind individual safeguards.
 
 ## Hard rules
 
 ### Git and commits
 
-- Never commit, push, release, restart the app, or run `pnpm run dev` unless asked. A commit request is the only time you edit `CHANGELOG.md`; see [/commit](./.claude/commands/commit.md).
+- Follow [AGENTS.md](./AGENTS.md) for commits and pushes. Only release, restart the app, run `pnpm run dev`, or edit `CHANGELOG.md` when asked. See [/commit](./.claude/commands/commit.md).
 - One-sentence commit subject. One CHANGELOG bullet per feature, user-facing, no internal names. `Fixes #123` and `Fixes NIM-123` trailers close issues and tracker items.
-- The only push is `git push origin main`. Land contributions with [/land-contribution](./.claude/commands/land-contribution.md). Never push to a contributor branch, approve or merge a PR on GitHub, force-push, or use `--no-verify`. The pre-push hook refuses other destinations, test-fixture authors, oversized commits, and local-only files.
+- Push only to this fork’s `main`. Land contributions with [/land-contribution](./.claude/commands/land-contribution.md). Never push to a contributor branch, approve or merge a PR on GitHub, force-push, or use `--no-verify`. The pre-push hook refuses other destinations, test-fixture authors, oversized commits, and local-only files.
 - No `git stash`, `git reset`, `git add -A`, or amend without asking. No `Co-Authored-By` lines.
 - Never commit `nimbalyst-local/` or `agent-mistakes.md`. The pre-commit hook refuses them.
 
 ### Tests and the gate
 
 - Every runtime behavior change ships with a unit test. For sync, main-process init, IPC, and restart-to-verify bugs the failing test comes first; see [end-to-end-verification](./.claude/rules/end-to-end-verification.md).
-- The gate is `pnpm typecheck && pnpm test:prepush`. The orchestrating session runs it once per batch; slices never run it. The pre-push hook runs it too.
+- Run relevant tests and typechecks during implementation. The pre-push hook checks the destination, authors and commit safety. It does not run the test suite.
 - Never run the suite twice to see what failed, and never pipe it through `tail`. Read `pnpm run test:last`.
 - A failing test on main is yours to fix. "Pre-existing" is not a reason to push.
 - Tests catch what a reader cannot see: no presentation-only tests, no asserting on component source text, no injecting CSS and asserting on it, no `expect(getBy*()).toBeTruthy()`.
@@ -61,7 +61,7 @@ Guidance for agents working in this repository. Each rule is one line; the linke
 
 - When a notable capability is added, expanded, or removed, update [FEATURE_INVENTORY.md](./docs/FEATURE_INVENTORY.md) during implementation and report "Feature inventory updated" or "No inventory impact" before handoff. In a parallel batch the integrator owns it. Polish and fixes need no entry.
 - Record a decision where it is read. In a project with a Wiki, follow its "How we write this wiki" page.
-- Finished work stays in `validating` until the user commits. For work tracked by an existing item, move it to `in-review` and close it through a `Fixes NIM-123` commit trailer.
+- Keep work in `validating` until delivery is verified. For work tracked by an existing item, move it to `in-review` and close it through a `Fixes NIM-123` commit trailer.
 - Shortcut changes update `KeyboardShortcutsDialog.tsx`. PostHog event changes update [POSTHOG_EVENTS.md](./docs/POSTHOG_EVENTS.md).
 - Default to no architecture diagram. See [ARCHITECTURE_DIAGRAMS.md](./docs/ARCHITECTURE_DIAGRAMS.md) for the bar.
 
