@@ -13,10 +13,10 @@ vi.mock('../browserRequest', () => ({
 vi.mock('../BrowserExtensions', () => ({ BrowserWorkspaceViews: ({ children }: React.PropsWithChildren) => children }));
 vi.mock('../BrowserWorkstream', () => ({ default: () => null }));
 vi.mock('../BrowserSessionHistory', () => ({
-  default: ({ createSession }: { createSession: (policy: SessionCreationValues) => void }) =>
-    <button onClick={() => createSession({
+  default: ({ createSession }: { createSession: (policy?: SessionCreationValues) => void }) =>
+    <><button onClick={() => createSession()}>New session</button><button onClick={() => createSession({
       instructionFile: 'review.md', skipDefaultInstructions: true, generateSummary: false, autoArchiveAfterMinutes: 45,
-    })}>New custom draft</button>,
+    })}>New custom draft</button></>,
 }));
 vi.mock('../../hooks/useTheme', () => ({ applyThemeToDOM: vi.fn() }));
 vi.mock('../../extensions/panels/panelHostComponents', () => ({ createPanelHostComponents: vi.fn() }));
@@ -52,8 +52,10 @@ function setup() {
 
 it('sends both images from one drop in the first prompt', async () => {
   setup();
-  await screen.findByText('New custom draft');
-  fireEvent.click(screen.getByRole('button', { name: 'Nimbalyst Development' }));
+  const create = await screen.findByRole('button', { name: 'New session' });
+  expect(screen.queryByRole('button', { name: 'Nimbalyst Development' })).toBeNull();
+  fireEvent.click(create);
+  fireEvent.click(await screen.findByRole('button', { name: 'Nimbalyst Development' }));
   const prompt = await screen.findByRole('textbox');
   fireEvent.change(prompt, { target: { value: 'Compare both' } });
   const files = ['first.png', 'second.png'].map(name => new File(['abc'], name, { type: 'image/png' }));
@@ -78,7 +80,8 @@ it('isolates cancelled custom instructions, text, images and settings from both 
   click('Effort · Agent');
   click('Planning');
   click('Cancel');
-  click('Nimbalyst Development');
+  click('New session');
+  profile('Nimbalyst Development');
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
   expect(screen.queryByText('review.png')).toBeNull();
   type('Development only');
@@ -89,7 +92,8 @@ it('isolates cancelled custom instructions, text, images and settings from both 
   await waitFor(() => expect(command).toHaveBeenCalledWith('sessions:create', { development: false }));
   expect(request).toHaveBeenCalledWith('test', '/sessions/new/prompt', { body: { prompt: 'Use workspace defaults' } });
   await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
-  click('Nimbalyst Development');
+  click('New session');
+  profile('Nimbalyst Development');
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Development only');
   profile('Custom');
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Private review');
@@ -100,7 +104,8 @@ it('isolates cancelled custom instructions, text, images and settings from both 
     generateSummary: false, autoArchiveAfterMinutes: 45,
   }));
   await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
-  click('Nimbalyst Development');
+  click('New session');
+  profile('Nimbalyst Development');
   click('Start session');
   await waitFor(() => expect(command).toHaveBeenCalledWith('sessions:create', { development: true }));
   expect(request).toHaveBeenCalledWith('test', '/sessions/new/prompt', { body: { prompt: 'Development only' } });

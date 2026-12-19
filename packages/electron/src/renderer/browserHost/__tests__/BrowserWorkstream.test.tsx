@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { FloatingTranscriptActions } from '@nimbalyst/runtime/ui/AgentTranscript/components/FloatingTranscriptActions';
 import BrowserWorkstream from '../BrowserWorkstream';
 
 vi.mock('../../components/AgentMode/WorkstreamHeader', () => ({
@@ -44,4 +45,16 @@ it('opens a workstream container on its first transcript and creates a child und
   fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
   expect(onCommand).toHaveBeenCalledWith('sessions:create-child', 'parent');
   await waitFor(() => expect(onSelect).toHaveBeenLastCalledWith('new-child'));
+});
+
+it('keeps phase selection in the session toolbar when the transcript is mounted', async () => {
+  const change = vi.fn();
+  render(<BrowserWorkstream workstreamId="parent" selected="first" onSelect={vi.fn()} onCommand={vi.fn()}
+    renderSession={() => <FloatingTranscriptActions prompts={[]} onNavigateToPrompt={vi.fn()}
+      phaseColumns={[{ value: 'testing', label: 'Testing', color: 'blue' }]} onSetPhase={change} />} />);
+  const button = screen.getByRole('button', { name: 'Set phase' });
+  expect(button.closest('[role="toolbar"]')?.getAttribute('aria-label')).toBe('Session controls');
+  fireEvent.click(button);
+  fireEvent.click(await screen.findByText('Testing'));
+  expect(change).toHaveBeenCalledWith('testing');
 });

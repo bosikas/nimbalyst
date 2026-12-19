@@ -233,6 +233,7 @@ function compareUnifiedItems(a: UnifiedListItem, b: UnifiedListItem) {
  * now); we keep the constant for code paths that still branch on it.
  */
 interface SessionHistoryBrowserActions {
+  listToggle?: React.ReactNode;
   openSession(id: string): void;
   createSession(policy?: Partial<SessionCreationValues>): void;
   customOptions?: Partial<SessionCreationValues>;
@@ -2790,6 +2791,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   }, [sessions, collapsedGroups, workspacePath, showArchived]);
 
   const renderToolbar = (children?: React.ReactNode) => <SessionNavigationToolbar
+    toolbarEnd={browser?.listToggle}
     customOptions={browser?.customOptions}
     workspacePath={workspacePath} search={searchQuery} onSearch={setSearchQuery} onNew={onNewSession}
     scope={listScope} onScopeChange={scope => {

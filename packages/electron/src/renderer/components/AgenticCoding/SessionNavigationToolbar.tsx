@@ -27,6 +27,7 @@ export const runningSessionsByScopeAtom = atom(get => {
 });
 
 interface Props {
+  toolbarEnd?: React.ReactNode;
   workspacePath: string;
   newSessionProvider?: string;
   search: string;
@@ -122,6 +123,7 @@ export function SessionNavigationToolbar(props: Props) {
           {running[scope] > 0 && <span className="session-history-scope-running" aria-hidden="true"><span className="session-history-scope-running-dot" />{running[scope]}</span>}
         </button>
       ))}
+      {props.toolbarEnd}
     </div>
   </header>;
 }

@@ -380,6 +380,13 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
       setStarting(false);
     }
   }
+  const listToggle = React.useMemo(() => (
+    <button type="button" className="browser-host-toggle" aria-controls="browser-session-list"
+      aria-expanded={!collapsed} aria-label={collapsed ? 'Show session list' : 'Hide session list'}
+      onClick={() => setCollapsed(!collapsed)}>
+      <MaterialSymbol icon={collapsed ? 'left_panel_open' : 'left_panel_close'} size={18} />
+    </button>
+  ), [collapsed]);
   return (
     <ComposerContext.Provider value={{ catalog, command: workspaceCommand }}>
     <main className="browser-host-workspace">
@@ -399,22 +406,13 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
           </Suspense>
         ) : null}>
         <div className="browser-host-sessions" data-collapsed={collapsed}>
-          <button type="button" className="browser-host-toggle" aria-controls="browser-session-list"
-            aria-expanded={!collapsed} aria-label={collapsed ? 'Show session list' : 'Hide session list'}
-            onClick={() => setCollapsed(!collapsed)}>
-            <MaterialSymbol icon={collapsed ? 'left_panel_open' : 'left_panel_close'} size={18} />
-          </button>
+          {collapsed && listToggle}
           <aside id="browser-session-list" hidden={collapsed} className="browser-host-session-history" aria-label="Sessions">
-            <h2>Sessions</h2>
-            <button type="button" className="desktop-development" aria-label="Nimbalyst Development" disabled={starting}
-              onClick={() => selectProfile('development')}>
-              <MaterialSymbol icon="code" size={16}/>Nimbalyst Development<MaterialSymbol icon="add" size={16}/>
-            </button>
             {error && <p role="status">{error}</p>}
             {!sessions && !error && <p role="status">Loading sessions…</p>}
             {sessions && <Suspense fallback={<p role="status">Loading sessions…</p>}>
               <BrowserSessionHistory openSession={openSession} refresh={refreshHistory} createSession={createSession}
-                customOptions={drafts.custom.policy} />
+                customOptions={drafts.custom.policy} listToggle={listToggle} />
             </Suspense>}
           </aside>
           {(draftError || catalog.error) && <p role="alert" className="browser-host-history-error">{draftError || catalog.error}</p>}

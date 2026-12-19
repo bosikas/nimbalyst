@@ -2644,7 +2644,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
       data-chat-density={chatDensity}
       data-session-id={sessionId}
     >
-      {(sessionWorktreePath || checkoutStatus) && (
+      {((sessionWorktreePath && !browserSession?.desktopComposer) || checkoutStatus) && (
         <div className="session-checkout-status flex items-center gap-2 px-4 py-1 text-xs text-[var(--nim-text-muted)]">
           {sessionWorktreePath && <span className="truncate select-text" title={sessionWorktreePath}>
             Checkout {sessionWorktreePath.split(/[\\/]/).at(-1)}

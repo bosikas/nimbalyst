@@ -6,34 +6,14 @@
   --session-outline: color-mix(in srgb, var(--nim-primary) 30%, var(--nim-border));
 }
 .browser-host-session-history { position: relative; background: color-mix(in srgb, var(--nim-bg) 50%, var(--nim-bg-secondary)); }
-.browser-host-session-history > h2 { font-size: 16px; padding: 6px 12px 4px 40px; letter-spacing: -.04em; }
 .browser-host-session-history .session-history { background: transparent; min-height: 0; }
-.browser-host-session-history .desktop-development {
-  margin: 0 20px 2px;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--nim-border);
-  border-radius: 7px;
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--session-accent);
-}
-.desktop-development > :last-child { margin-left: auto; }
-.desktop-development:hover { background: var(--session-selected); }
-.browser-host-session-history .session-navigation-toolbar { padding-inline: 20px; align-items: center; border: 0; }
+.browser-host-session-history .session-navigation-toolbar { padding-inline: 8px; align-items: center; border: 0; }
 .browser-host-session-history .session-history-search { padding: 0; border: 0; }
-.browser-host-session-history .session-history-search-input { border-radius: 7px; height: 35px; background: var(--nim-bg-secondary); }
-.browser-host-session-history .session-history-scopes,
-.browser-host-session-history .session-history-phase-filters { padding-inline: 20px; }
-.browser-host-session-history .collapsible-group-header { background: transparent; padding: 12px 14px; font-size: 12px; }
-.browser-host-session-history .session-list-item:not(.is-child,.is-awm) {
-  padding-block: 2px;
-  border-radius: 8px;
-  margin-inline: 0;
-  min-height: 0;
-}
+.browser-host-session-history .session-history-search-input { border-radius: 7px; height: 29px; background: var(--nim-bg-secondary); }
+.browser-host-session-history .session-history-scopes { align-items: center; padding: 3px 8px; }
+.browser-host-session-history .browser-host-toggle { margin-left: auto; }
+.browser-host-session-history .session-history .collapsible-group-header { padding: 8px 10px 5px; }
+.browser-host-session-history .session-list-item:not(.is-child,.is-awm) { border-radius: 8px; }
 .browser-host-sessions .browser-host-session-history .session-list-item .session-list-item-title { font-size: 14px; line-height: 21px; }
 .browser-host-session-history .session-list-item .session-list-item-datetime { font-size: 11px; }
 .browser-host-sessions .browser-host-workstream {
@@ -44,10 +24,36 @@
   position: relative;
 }
 .browser-host-sessions .browser-host-workstream .workstream-header { padding: 0; border: 0; background: transparent; }
-.browser-host-sessions .workstream-header-meta-row { max-width: 48%; }
 .desktop-draft-content h1 { font-size: 21px; font-weight: 600; line-height: 1.25; }
-.desktop-session-tabs { display: flex; flex: none; align-items: center; gap: 8px; border-bottom: 1px solid var(--nim-border); }
-.browser-host-sessions .browser-host-workstream .session-tab-bar { flex: 1; padding: 0; background: transparent; border: 0; }
+.browser-workstream-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding-block: 3px;
+  border-bottom: 1px solid var(--nim-border);
+}
+.browser-workstream-bar .workstream-header { container-type: normal; min-width: 0; flex: 0 1 36%; }
+.browser-workstream-bar[data-root-tab="true"] .workstream-header { flex: none; }
+.browser-workstream-bar[data-root-tab="true"] .workstream-header-title,
+.browser-workstream-bar .workstream-header-worktree-chip,
+.browser-workstream-bar .workstream-archive-button:disabled { display: none; }
+.browser-workstream-bar .workstream-header-content { flex: 1 1 auto; }
+.browser-workstream-bar .workstream-header-meta-row { display: flex; max-width: 140px; }
+.browser-workstream-bar .session-tab-bar { flex: 1; padding: 0; background: transparent; border: 0; }
+.browser-workstream-bar .session-tab.active { font-weight: 550; }
+.browser-session-actions .floating-transcript-actions { position: static; align-items: center; gap: 4px; }
+.browser-session-actions .floating-transcript-button { height: 28px; box-shadow: none; font-size: 11px; }
+.dark-theme .browser-session-actions .table-of-contents { filter: invert(1); }
+@container (max-width: 760px) {
+  .browser-workstream-bar .workstream-header-meta-row { display: none; }
+}
+@container (max-width: 560px) {
+  .browser-workstream-bar { flex-wrap: wrap; gap: 2px; }
+  .browser-workstream-bar .session-tab-bar { flex-basis: 100%; }
+  .browser-workstream-bar .workstream-header { flex: 1; }
+  .browser-workstream-bar .browser-session-actions { margin-left: auto; }
+}
 .browser-host-workstream .session-transcript .rich-transcript-message.user:not(.from-system) {
   padding: 5px 12px;
   width: fit-content;
@@ -164,9 +170,6 @@
   border-color: var(--session-outline);
 }
 .browser-host-session-history .session-history-phase-filters[hidden] { display: none; }
-.browser-host-session-history .session-navigation-new,
-.browser-host-session-history .session-navigation-options { position: absolute; top: 21px; right: 51px; }
-.browser-host-session-history .session-navigation-options { right: 84px; }
 .browser-host-session-history .session-history-list { padding-top: 0; }
 .browser-host-session-history .session-list-item.active {
   background: var(--session-selected);
@@ -182,16 +185,6 @@
 .browser-host-session-history .session-list-item-status:is(.processing,.waiting-for-input)::after { content: attr(title); }
 .browser-host-session-history .session-list-item-status.waiting-for-input > :first-child { color: var(--nim-warning); }
 .browser-host-session-history .session-list-item-status.processing > :first-child { color: var(--nim-primary); }
-.browser-host-workstream .desktop-session-status {
-  white-space: nowrap;
-  max-width: 45%;
-  overflow: hidden;
-  display: flex;
-  gap: 10px;
-  color: var(--nim-text-muted);
-  font-size: 12px;
-}
-.desktop-session-status span { text-transform: capitalize; border-right: 1px solid var(--nim-border); padding-right: 10px; }
 .browser-host-sessions > .browser-host-history-error {
   position: absolute;
   z-index: 3;
@@ -199,9 +192,6 @@
   background: var(--nim-bg-secondary);
   max-width: 100%;
 }
-.browser-host-workstream .agent-transcript-panel :has(> .floating-transcript-actions) { padding-top: 32px; }
-.browser-host-workstream .floating-transcript-actions { right: 0; }
-.browser-host-workstream .floating-transcript-actions .floating-transcript-button { height: 24px; font-size: 11px; }
 .browser-host-sessions .browser-host-workstream .layout-controls { display: none; }
 .browser-host-sessions .browser-host-workstream .session-tab.active {
   border-radius: 7px;
@@ -210,6 +200,5 @@
 }
 .browser-host-sessions .browser-host-workstream .session-transcript { --chat-column: 100%; --chat-gutter: 0px; --chat-message-gap: 16px; }
 @container (max-width: 520px) {
-  .desktop-session-status span { display: none; }
   .desktop-model-summary button:first-child { max-width: 150px; }
 }

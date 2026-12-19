@@ -420,7 +420,7 @@
 .browser-host-sessions[data-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
 .browser-host-session-history[hidden] { display: none; }
 
-.browser-host-toggle {
+.browser-host-sessions > .browser-host-toggle {
   position: absolute;
   z-index: 1;
   left: 6px;
@@ -429,17 +429,6 @@
 
 .browser-host-sessions .browser-host-workstream { min-width: 0; }
 .browser-host-sessions[data-collapsed="true"] .browser-host-workstream > :first-child { padding-left: 40px; }
-.browser-host-session-history > h2 {
-  padding: 6px 12px 4px 40px;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.browser-host-sessions[data-collapsed="false"] .browser-host-toggle {
-  top: 16px;
-  left: calc(var(--session-list-width) - 46px);
-}
-
 .browser-host-session-history {
   container-type: inline-size;
   min-width: 0;
@@ -454,19 +443,15 @@
   padding-inline: 4px;
 }
 
-.browser-host-session-history .session-history .session-list-item:not(.is-awm) {
-  padding-block: min(2px, var(--session-padding));
+/* Keep the disclosure column and the waiting indicator gutter on every row. */
+.browser-host-session-history .session-history .session-list-item {
+  border-left: 2px solid transparent;
   margin-bottom: 0;
 }
-
-/* Keep branch controls and nesting, but reclaim the empty column on leaves. */
-.browser-host-session-history .session-history .session-list-item:not(:has(> .session-tree-chevron)) {
-  --session-leading-width: 0px;
+.browser-host-session-history .session-history .session-list-item:not(.compact) {
+  padding-block: 6px;
 }
-
-.browser-host-session-history .session-tree-spacer {
-  display: none;
-}
+.browser-host-session-history .session-history .session-work-caption { margin-top: 3px; }
 
 .browser-host-workstream .workstream-header {
   height: 34px;
