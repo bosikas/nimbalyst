@@ -10,6 +10,7 @@
  * in the TabEditor, with consistent styling, positioning, and interaction patterns.
  */
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   autoUpdate,
   flip,
@@ -208,6 +209,9 @@ interface FloatingTranscriptActionsProps {
   searchBarVisible?: boolean;
 }
 
+/** A host toolbar can provide a destination instead of overlaying the transcript. */
+export const TranscriptActionsTarget = React.createContext<HTMLElement | null>(null);
+
 export const FloatingTranscriptActions: React.FC<FloatingTranscriptActionsProps> = ({
   prompts,
   isSidebarCollapsed,
@@ -285,7 +289,8 @@ export const FloatingTranscriptActions: React.FC<FloatingTranscriptActionsProps>
     );
   }, [currentPhase, floatingStyles, getFloatingProps, onSetPhase, phaseColumns, refs.setFloating, showPhaseMenu]);
 
-  return (
+  const target = React.useContext(TranscriptActionsTarget);
+  const actions = (
     <div
       className={`floating-transcript-actions absolute right-3 flex gap-2 z-[100] pointer-events-none transition-all duration-150 ${
         searchBarVisible ? 'top-14' : 'top-1.5'
@@ -343,4 +348,5 @@ export const FloatingTranscriptActions: React.FC<FloatingTranscriptActionsProps>
       )}
     </div>
   );
+  return target ? createPortal(actions, target) : actions;
 };

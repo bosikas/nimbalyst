@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
+import { TranscriptActionsTarget } from '@nimbalyst/runtime/ui/AgentTranscript/components/FloatingTranscriptActions';
 import { WorkstreamHeader } from '../components/AgentMode/WorkstreamHeader';
 import { SessionTabBar } from '../components/AgentMode/WorkstreamSessionTabs';
 import { activeSessionIdAtom, sessionRegistryAtom, updateSessionStoreAtom, workstreamSessionsAtom } from '../store/atoms/sessions';
@@ -23,6 +24,7 @@ export default function BrowserWorkstream({ workstreamId, selected, onSelect, on
   const [feedback, setFeedback] = useState('');
   const [creating, setCreating] = useState(false);
   const active = registry.get(selected)?.sessionType === 'workstream' ? tabs[0] ?? null : selected;
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const visibleTabs = active && !tabs.includes(active) ? [active, ...tabs] : tabs;
 
   useLayoutEffect(() => setActiveSession(active), [active, setActiveSession]);
@@ -64,17 +66,21 @@ export default function BrowserWorkstream({ workstreamId, selected, onSelect, on
 
   return (
     <section className="browser-host-workstream workstream-session-tabs flex min-h-0 flex-col overflow-hidden">
-      <div className="browser-workstream-bar">
-        <WorkstreamHeader workstreamId={workstreamId} activeSessionId={active} worktreeId={worktreeId}
-          onOpenSession={onSelect} archiveDisabled={Boolean(worktreeId)} />
+      <div className="browser-workstream-bar" role="toolbar" aria-label="Session controls"
+        data-root-tab={visibleTabs.includes(workstreamId)}>
         <SessionTabBar sessions={visibleTabs} activeSessionId={active} onSessionSelect={onSelect}
           onNewSession={() => void createTab()} creatingSession={creating}
           onSessionRename={(id, title) => void update(id, { title })}
           onSessionArchive={(id) => void update(id, { isArchived: true })}
           onSessionUnarchive={(id) => void update(id, { isArchived: false })} />
+        <WorkstreamHeader workstreamId={workstreamId} activeSessionId={active} worktreeId={worktreeId}
+          onOpenSession={onSelect} archiveDisabled={Boolean(worktreeId)} />
+        <div className="browser-session-actions" ref={setActions} />
       </div>
       {feedback && <p className="browser-host-history-error" role="alert">{feedback}</p>}
-      {active && renderSession(active)}
+      <TranscriptActionsTarget.Provider value={actions}>
+        {active && renderSession(active)}
+      </TranscriptActionsTarget.Provider>
     </section>
   );
 }

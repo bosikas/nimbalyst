@@ -167,38 +167,50 @@
   padding-inline: 4px;
 }
 
-.browser-host-session-history .session-history .session-list-item:not(.is-awm) {
-  padding-block: min(2px, var(--session-padding));
+/* Keep the disclosure column and the waiting indicator gutter on every row. */
+.browser-host-session-history .session-history .session-list-item {
+  border-left: 2px solid transparent;
   margin-bottom: 0;
 }
-
-/* Keep branch controls and nesting, but reclaim the empty column on leaves. */
-.browser-host-session-history .session-history .session-list-item:not(:has(> .session-tree-chevron)) {
-  --session-leading-width: 0px;
+.browser-host-session-history .session-history .session-list-item:not(.compact) {
+  padding-block: 6px;
 }
+.browser-host-session-history .session-history .session-work-caption { margin-top: 3px; }
 
-.browser-host-session-history .session-tree-spacer {
-  display: none;
-}
-
-/* Let tabs share the title row when the session pane has room. */
 .browser-host-workstream { container-type: inline-size; }
-.browser-workstream-bar { flex: none; }
-@container (min-width: 760px) {
-  .browser-workstream-bar {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: center;
-    border-bottom: 1px solid var(--nim-border);
-  }
-
-  .browser-workstream-bar :is(.workstream-header, .session-tab-bar) {
-    min-width: 0;
-    border-bottom: 0;
-  }
+.browser-workstream-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--nim-border);
+}
+.browser-workstream-bar .workstream-header { container-type: normal; min-width: 0; flex: 0 1 36%; }
+.browser-workstream-bar[data-root-tab="true"] .workstream-header { flex: none; }
+.browser-workstream-bar[data-root-tab="true"] .workstream-header-title,
+.browser-workstream-bar .workstream-header-worktree-chip,
+.browser-workstream-bar .workstream-archive-button:disabled { display: none; }
+.browser-workstream-bar .workstream-header-content { flex: 1 1 auto; }
+.browser-workstream-bar .workstream-header-meta-row { display: flex; max-width: 140px; }
+.browser-workstream-bar .session-tab-bar { flex: 1; padding: 0; background: transparent; border: 0; }
+.browser-workstream-bar .session-tab.active { font-weight: 550; }
+.browser-session-actions .floating-transcript-actions { position: static; align-items: center; gap: 4px; }
+.browser-session-actions .floating-transcript-button { height: 28px; box-shadow: none; font-size: 11px; }
+.dark-theme .browser-session-actions .table-of-contents { filter: invert(1); }
+@container (max-width: 900px) {
+  .browser-workstream-bar .workstream-header-meta-row { display: none; }
+}
+@container (max-width: 740px) {
+  .browser-workstream-bar { flex-wrap: wrap; gap: 2px; }
+  .browser-workstream-bar .session-tab-bar { flex-basis: 100%; }
+  .browser-workstream-bar .workstream-header { flex: 1; }
+  .browser-workstream-bar .browser-session-actions { margin-left: auto; }
 }
 
 .browser-host-workstream .workstream-header {
+  padding: 0;
+  border: 0;
   height: 34px;
   min-height: 34px;
 }
