@@ -2,12 +2,18 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } fro
 import * as JSXRuntime from 'react/jsx-runtime';
 import type { ExtensionStorage, PanelHost, PanelHostComponents, PanelHostProps } from '@nimbalyst/extension-sdk';
 import type { BrowserHostPanel, BrowserWorkspaceEvents } from '../../shared/browserHost';
+import { bindPanelTool } from './browserRequest';
 import { createBrowserPanelWorkspace } from './browserPanelWorkspace';
 import { useBrowserRefresh } from './useBrowserRefresh';
 import { setPanelGutterBadge } from '../extensions/panels/panelGutterBadges';
 
 export type PanelRequest = (path: string, init?: RequestInit) => Promise<Response>;
-type PanelComponent = React.ComponentType<PanelHostProps>;
+export interface BrowserItem {
+  key: string;
+  select(key: string): void;
+  render(sheet: (key: string) => React.ReactNode): React.ReactNode;
+}
+type PanelComponent = React.ComponentType<PanelHostProps & { browserItem?: BrowserItem }>;
 type PanelModule = { panels?: Record<string, { component?: PanelComponent }> };
 type StorageScope = 'workspace' | 'global';
 
@@ -105,11 +111,12 @@ class PanelBoundary extends React.Component<{ children: React.ReactNode }, { err
   }
 }
 
-export function BrowserPanel({ request, extensionId, panel, browserPhone, workspacePath, openPanel, close, openFile, openSession, components, registerBridge }:
+export function BrowserPanel({ request, extensionId, panel, browserPhone, browserItem, workspacePath, openPanel, close, openFile, openSession, components, registerBridge }:
   { request: PanelRequest; extensionId: string; panel: BrowserHostPanel; workspacePath: string;
-    openPanel: (id: string) => void; close: () => void; openFile: (path: string) => void; openSession: (id: string) => void;
-    browserPhone?: boolean; components?: PanelHostComponents; registerBridge?: RegisterBrowserPanelBridge }) {
+    openPanel: (id: string, item?: string) => void; close: () => void; openFile: (path: string) => void; openSession: (id: string) => void;
+    browserPhone?: boolean; browserItem?: BrowserItem; components?: PanelHostComponents; registerBridge?: RegisterBrowserPanelBridge }) {
   const [component, setComponent] = useState<PanelComponent | null>(null);
+  const [css, setCss] = useState('');
   const [storage, setStorage] = useState<ExtensionStorage>();
   const [error, setError] = useState('');
   const workspace = useMemo(() => createBrowserPanelWorkspace(workspacePath), [workspacePath]);
@@ -148,11 +155,11 @@ export function BrowserPanel({ request, extensionId, panel, browserPhone, worksp
 
   useEffect(() => {
     const controller = new AbortController();
-    let style: HTMLStyleElement | undefined;
+
     void (async () => {
       const phoneEntry = browserPhone && !location.hash;
       const key = extensionId + '/' + panel.id + (phoneEntry ? '?view=phone' : '');
-      const previous = browserPhone && compiled.get(request)?.get(key);
+      const previous = compiled.get(request)?.get(key);
       const [response, settings] = await Promise.all([
         request(`/extensions/${encodeURIComponent(extensionId)}/panel${phoneEntry ? '?view=phone' : ''}`, {
           signal: controller.signal,
@@ -169,26 +176,27 @@ export function BrowserPanel({ request, extensionId, panel, browserPhone, worksp
         const component = await loadPanel(source, panel);
         if (controller.signal.aborted) return;
         loaded = { component, css, tag: response.headers.get('etag') ?? '' };
-        if (browserPhone && loaded.tag) {
+        if (loaded.tag) {
           const panels = compiled.get(request) ?? new Map<string, LoadedPanel>();
           panels.set(key, loaded);
           compiled.set(request, panels);
         }
       }
       if (controller.signal.aborted) return;
-      if (loaded.css) {
-        style = document.createElement('style');
-        style.textContent = loaded.css;
-        document.head.appendChild(style);
-      }
+      setCss(loaded.css);
       setStorage(panelStorage(settings, invoke));
       setComponent(() => loaded.component);
     })().catch((error: Error) => { if (!controller.signal.aborted) setError(error.message); });
-    return () => {
-      controller.abort();
-      style?.remove();
-    };
+    return () => controller.abort();
   }, [browserPhone, extensionId, invoke, panel, request]);
+
+  useLayoutEffect(() => {
+    if (!css) return;
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [css]);
 
   const host = useMemo(() => {
     const root = document.documentElement;
@@ -218,14 +226,7 @@ export function BrowserPanel({ request, extensionId, panel, browserPhone, worksp
           return result.rows;
         },
       },
-      callBackendTool: async (toolName, args = {}) => {
-        const response = await request(`/extensions/${encodeURIComponent(extensionId)}/tool`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ toolName, args }),
-        });
-        return (await response.json() as { result: unknown }).result;
-      },
+      callBackendTool: bindPanelTool(request, extensionId),
     };
     return Object.assign(host, { browserPhone, sessions: { open: openSession } }) as PanelHost;
   }, [browserPhone, close, components, extensionId, invoke, openFile, openPanel, openSession, panel.id, panel.sessionAccess, request, storage, workspace, workspacePath]);
@@ -234,6 +235,6 @@ export function BrowserPanel({ request, extensionId, panel, browserPhone, worksp
   const Component = component;
   if (!Component) return <p role="status">Loading {panel.title}…</p>;
   return <section className="browser-host-native-panel" aria-label={panel.title}>
-    <PanelBoundary><Component host={host} /></PanelBoundary>
+    <PanelBoundary><Component host={host} browserItem={browserItem} /></PanelBoundary>
   </section>;
 }

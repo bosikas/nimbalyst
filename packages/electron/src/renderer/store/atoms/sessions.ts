@@ -493,7 +493,8 @@ export const respondToPromptAtom = atom(
           sessionId,
           response,
         });
-      } else if (promptType === 'exit_plan_mode_request') {
+      } else if (promptType === 'exit_plan_mode_request' && result.providerResolved !== true) {
+        // The browser host resolves Claude as part of the prompt reply.
         await window.electronAPI.invoke('ai:exitPlanModeConfirmResponse', promptId, sessionId, response);
       }
 

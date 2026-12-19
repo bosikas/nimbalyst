@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { BrowserHostPanel } from '../../../shared/browserHost';
 import { PhoneWorkspace } from '../PhoneWorkspace';
@@ -7,10 +7,17 @@ import { BrowserWorkspaceViews } from '../BrowserExtensions';
 import '../BrowserRailStatus'; // Preload the lazy desktop chunk for these sign-in tests.
 
 vi.mock('../BrowserPanel', () => ({
-  BrowserPanel: ({ panel, openSession, openFile }: {
+  BrowserPanel: ({ panel, openSession, openFile, browserItem, openPanel }: {
+    openPanel: (id: string, item?: string) => void;
+    browserItem?: { key: string; select: (key: string) => void };
     panel: BrowserHostPanel; openSession: (id: string) => void; openFile: (path: string) => void;
   }) => (
     <section aria-label={panel.title}>
+      {panel.id === 'awm' && <>
+        <button onClick={() => openPanel('aifredas-backlog', 'AIF-123')}>Open ticket</button>
+        <button onClick={() => openPanel('aifredas-backlog', 'AIF-123?other')}>Invalid key</button>
+      </>}
+      {browserItem && <button type="button" onClick={() => browserItem.select('AIF-9998')}>Issue {browserItem.key}</button>}
       <button type="button" onClick={() => openSession('linked-session')}>Open linked session</button>
       <button type="button" onClick={() => openFile('outputs/SPEC.md')}>Open linked file</button>
     </section>
@@ -48,7 +55,7 @@ it('signs in from the Gemini bubble and refreshes the account usage', async () =
   expect(request).toHaveBeenCalledWith('/rail-status?refresh=gemini', expect.anything());
 });
 
-it('opens an extension directly from the rail and returns to Sessions from a panel link', async () => {
+it('opens an extension from the PC header and returns to Sessions from a panel link', async () => {
   const openSession = vi.fn();
   const openFile = vi.fn();
   const request = vi.fn(async (path: string) => path.startsWith('/rail-status') ? Response.json({
@@ -61,8 +68,8 @@ it('opens an extension directly from the rail and returns to Sessions from a pan
       panels: [{ id: 'runtime', title: 'Runtime', icon: 'dns', order: 59 }],
     },
     {
-      id: 'backlog', name: 'Backlog', version: '1.0.0', enabled: true,
-      panels: [{ id: 'backlog', title: 'Backlog', icon: 'checklist', order: 56 }],
+      id: 'com.marius.backlog', name: 'Backlog', version: '1.0.0', enabled: true,
+      panels: [{ id: 'aifredas-backlog', title: 'Backlog', icon: 'checklist', order: 56 }],
     },
   ]));
   render(
@@ -73,6 +80,7 @@ it('opens an extension directly from the rail and returns to Sessions from a pan
   );
   const rail = within(screen.getByRole('navigation', { name: 'Workspace views' }));
   const backlog = await rail.findByRole('button', { name: 'Backlog' });
+  fireEvent.click(rail.getByRole('button', { name: 'Tools' }));
   const runtime = rail.getByRole('button', { name: 'Runtime' });
   expect((await within(runtime).findByText('7')).getAttribute('data-tone')).toBe('warning');
   const vibe = rail.getByRole('button', { name: 'Mistral Vibe Usage' });
@@ -297,4 +305,359 @@ it('only reads the waiting count before Sessions, then loads older chats and sea
     await screen.findByRole('button', { name: 'Load older' });
     expect(calls.at(-1)).toContain('days=2');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('keeps the active PC destination, searches sessions and gates Desk on the installed panel', async () => {
+  const request = vi.fn(async (path: string) => path === '/extensions' ? Response.json([
+    { id: 'com.marius.awm', enabled: true, panels: [{ id: 'awm', title: 'AWM' }] },
+    { id: 'com.marius.backlog', enabled: false, panels: [{ id: 'aifredas-backlog', title: 'Backlog' }] },
+  ]) : Response.json({ badges: {} }));
+  const openSession = vi.fn();
+  const session = {
+    id: 'first', title: 'Check the release', model: 'test-model', provider: 'codex', sessionType: 'session' as const,
+    createdAt: 1, updatedAt: 2, isArchived: false, isPinned: false, worktreeId: null, workspaceId: '/workspace',
+    messageCount: 1, uncommittedCount: 0, parentSessionId: null, childCount: 0, hasPendingInteractivePrompt: true,
+  };
+  render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+    sessionHistory={[session, { ...session, id: 'old', isArchived: true }]}
+    openSession={openSession} onOpenFile={vi.fn()}><p>Session list</p></BrowserWorkspaceViews>);
+  const nav = within(screen.getByRole('navigation', { name: 'Workspace views' }));
+  const desk = await nav.findByRole('button', { name: 'Desk' });
+  expect(desk.textContent).toBe('Desk');
+  expect(nav.queryByRole('button', { name: 'Backlog' })).toBeNull();
+  expect(within(nav.getByRole('button', { name: 'Sessions' })).getByText('1').textContent).toBe('1');
+  async function followRoute(button: HTMLElement, hash: string) {
+    await act(async () => {
+      const changed = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+      fireEvent.click(button);
+      expect(location.hash).toBe(hash);
+      await changed;
+    });
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  }
+  const previous = location.href;
+  try {
+    await followRoute(desk, '#workspace');
+    fireEvent.click(desk);
+    expect(desk.getAttribute('aria-pressed')).toBe('true');
+    await followRoute(nav.getByRole('button', { name: 'Scout' }), '#manager');
+    await followRoute(desk, '#workspace');
+  } finally {
+    history.replaceState(history.state, '', previous);
+  }
+  const search = nav.getByRole('searchbox', { name: 'Search workspace' });
+  fireEvent.change(search, { target: { value: 'release' } });
+  expect(nav.getAllByRole('button', { name: session.title })).toHaveLength(1);
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(openSession).toHaveBeenCalledWith('first');
+  expect(screen.getByText('Session list').textContent).toBe('Session list');
+  fireEvent.click(nav.getByRole('button', { name: 'Tools' }));
+  fireEvent.click(nav.getByRole('button', { name: 'Installed extensions' }));
+  expect(screen.getByRole('region', { name: 'Installed extensions' }).textContent).toContain('Disabled');
+});
+
+it('restores PC list state and Backlog state across panel links, Back and Forward', async () => {
+  const request = async (path: string) => path === '/extensions' ? Response.json([
+    { id: 'com.marius.backlog', enabled: true, panels: [{ id: 'aifredas-backlog', title: 'Backlog' }] },
+  ]) : Response.json({ badges: {} });
+  const openSession = vi.fn();
+  render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+    openSession={openSession} onOpenFile={vi.fn()}>
+    <input aria-label="Filter sessions" />
+  </BrowserWorkspaceViews>);
+  const backlog = await screen.findByRole('button', { name: 'Backlog' });
+  const sessions = screen.getByRole('textbox', { name: 'Filter sessions' });
+  fireEvent.change(sessions, { target: { value: 'filters' } });
+  fireEvent.click(backlog);
+  const list = screen.getByRole('region', { name: 'Backlog' });
+  list.scrollTop = 73;
+  fireEvent.click(within(list).getByRole('button', { name: 'Open linked session' }));
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('filters');
+  fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+  expect((await screen.findByRole('region', { name: 'Backlog' })).scrollTop).toBe(73);
+  act(() => history.forward());
+  await screen.findByRole('textbox');
+  expect(openSession).toHaveBeenLastCalledWith('linked-session');
+});
+
+it('opens PC search from the keyboard, dismisses tools and returns focus', async () => {
+  const request = async (path: string) => Response.json(path === '/extensions' ? [] : { badges: {} });
+  await act(async () => {
+    render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+      openSession={vi.fn()} onOpenFile={vi.fn()}><p>Sessions</p></BrowserWorkspaceViews>);
+  });
+  const tools = screen.getByRole('button', { name: 'Tools' });
+  fireEvent.click(tools);
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  const search = screen.getByRole('searchbox', { name: 'Search workspace' });
+  expect(document.activeElement).toBe(search);
+  expect(tools.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.change(search, { target: { value: 'auto' } });
+  const result = screen.getByRole('button', { name: 'Automations' });
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(result);
+  const closeUnderlyingSheet = vi.fn();
+  document.addEventListener('keydown', closeUnderlyingSheet);
+  try {
+    fireEvent.keyDown(result, { key: 'Escape' });
+    expect(closeUnderlyingSheet).not.toHaveBeenCalled();
+  } finally {
+    document.removeEventListener('keydown', closeUnderlyingSheet);
+  }
+  expect(document.activeElement).toBe(search);
+  expect(screen.queryByRole('button', { name: 'Automations' })).toBeNull();
+});
+
+it('restores a draft and its underlying chat through Back and Forward without replaying openSession', async () => {
+  const request = async (path: string) => Response.json(path === '/extensions' ? [
+    { id: 'com.marius.backlog', enabled: true, panels: [{ id: 'aifredas-backlog', title: 'Backlog' }] },
+  ] : { badges: {} });
+  const open = vi.fn();
+  function Workspace() {
+    const [draft, setDraft] = React.useState<'development' | null>(null);
+    return <BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+      selectedSession="first" draftProfile={draft} onOpenFile={vi.fn()}
+      openSession={id => { open(id); setDraft(null); }}
+      restoreSession={(_, profile) => setDraft(profile === 'development' ? profile : null)}>
+      {draft ? <p>Development draft</p> : <button onClick={() => setDraft('development')}>First chat</button>}
+    </BrowserWorkspaceViews>;
+  }
+  render(<Workspace />);
+  fireEvent.click(screen.getByText('First chat'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Backlog' }));
+  const length = history.length;
+  const push = vi.spyOn(history, 'pushState');
+  try {
+    act(() => history.back());
+    await screen.findByText('Development draft');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(open).not.toHaveBeenCalled();
+    act(() => history.back());
+    await screen.findByText('First chat');
+    act(() => history.forward());
+    await screen.findByText('Development draft');
+    act(() => history.forward());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Backlog' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(push).not.toHaveBeenCalled();
+    expect(history.length).toBe(length);
+  } finally { push.mockRestore(); }
+});
+
+it('records desktop session and file transitions without adding entries on a refresh', async () => {
+  const request = async (path: string) => Response.json(path === '/extensions' ? [
+    { id: 'com.marius.backlog', enabled: true, panels: [{ id: 'aifredas-backlog', title: 'Backlog' }] },
+  ] : { badges: {} });
+  function Workspace() {
+    const [session, select] = React.useState('first');
+    const [file, openFile] = React.useState<string | null>(null);
+    return <>
+      <BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+        selectedSession={session} filePath={file} openSession={select} onOpenFile={openFile}>
+        <button type="button" onClick={() => select('second')}>Chat {session}</button>
+      </BrowserWorkspaceViews>
+      {file && <div role="dialog">{file}</div>}
+    </>;
+  }
+  const { rerender } = render(<Workspace />);
+  fireEvent.click(screen.getByRole('button', { name: 'Chat first' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Backlog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open linked file' }));
+  expect(screen.getByRole('dialog').textContent).toBe('/workspace/outputs/SPEC.md');
+  const length = history.length;
+  rerender(<Workspace />);
+  expect(history.length).toBe(length);
+  act(() => history.back());
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('button', { name: 'Backlog' }).getAttribute('aria-pressed')).toBe('true');
+  act(() => history.forward());
+  await screen.findByRole('dialog');
+  act(() => history.go(-2));
+  await screen.findByRole('button', { name: 'Chat second' });
+  act(() => history.back());
+  await screen.findByRole('button', { name: 'Chat first' });
+  expect(screen.queryByRole('button', { name: 'Go back' })).toBeNull();
+});
+
+it('keeps the PC disconnect action behind the account control and dismisses it on outside clicks', async () => {
+  const request = async (path: string) => Response.json(path === '/extensions' ? [] : { badges: {} });
+  const disconnect = vi.fn();
+  await act(async () => {
+    render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+      openSession={vi.fn()} onOpenFile={vi.fn()} connectionControl={<button onClick={disconnect}>Disconnect</button>}>
+      <p>Session list</p>
+    </BrowserWorkspaceViews>);
+  });
+  const account = screen.getByRole('button', { name: 'Workspace connection' });
+  fireEvent.click(account);
+  expect(account.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.pointerDown(screen.getByText('Session list'));
+  expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+  fireEvent.click(account);
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+  expect(disconnect).toHaveBeenCalledTimes(1);
+});
+
+function desktopTools(options: { stale?: boolean; killAction?: unknown; enabled?: boolean; itemNavigation?: boolean } = {}) {
+  const calls: { path: string; toolName: string; args: Record<string, unknown> }[] = [];
+  const desk = {
+    kill: { on: false }, configRev: 4, pump: { ready: true },
+    launches: { observed: 5, ceiling: 18 }, tokens: { observed: 1200000, ceiling: 4000000 },
+  };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path === '/extensions') return Response.json([
+      { id: 'com.marius.awm', enabled: options.enabled ?? true, panels: [{ id: 'awm', title: 'AWM' }] },
+      { id: 'com.marius.backlog', enabled: options.enabled ?? true, panels: [{ id: 'aifredas-backlog', title: 'Backlog', browserItemNavigation: options.itemNavigation }] },
+    ]);
+    if (path === '/rail-status') return Response.json({ badges: {} });
+    const { toolName, args } = JSON.parse(String(init?.body));
+    calls.push({ path, toolName, args });
+    if (toolName === 'awm.manager_state') return Response.json({ result: { ok: true, openCount: 6 } });
+    if (toolName === 'awm.run_status') return Response.json({ result: { ok: true, projection: {
+      v: 13, kind: 'run_status', audience: 'panel', rev: 12, stale: options.stale ?? false, asOf: new Date().toISOString(), data: { desk, killAction: options.killAction },
+    } } });
+    if (toolName === 'awm.kill_switch') {
+      desk.kill.on = args.args.enabled;
+      return Response.json({ result: { ok: true, receipt: { on: desk.kill.on } } });
+    }
+    const item = { key: 'AIF-123', title: 'Fix filtering', status: 'ready', description: 'Preserve filters on return' };
+    if (toolName === 'backlog.panel_list') return Response.json({ result: { items: [item] } });
+    if (toolName === 'backlog.panel_item') return Response.json({ result: item });
+    throw new Error('Unexpected tool');
+  };
+  render(<BrowserWorkspaceViews request={request} pdf={null} pdfName={null} workspacePath="/workspace"
+    openSession={vi.fn()} onOpenFile={vi.fn()}><p>Session list</p></BrowserWorkspaceViews>);
+  return { calls, desk };
+}
+
+it('opens Desk from Scout with the footer AWM control', async () => {
+  const previous = location.href;
+  desktopTools();
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: 'Scout' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Scout' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(location.hash).toBe('#manager');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open AWM controls' }));
+    expect(location.hash).toBe('#workspace');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' }).getAttribute('aria-pressed')).toBe('true'));
+  } finally { history.replaceState(history.state, '', previous); }
+});
+
+it('reads Scout and capacity through the owning panel and confirms before changing admission', async () => {
+  const { calls } = desktopTools();
+  const scout = await screen.findByRole('button', { name: 'Scout' });
+  await within(scout).findByText('6');
+  expect(calls).toContainEqual({ path: '/extensions/com.marius.awm/tool', toolName: 'awm.manager_state', args: { summaryOnly: true } });
+  const footer = within(screen.getByRole('contentinfo'));
+  expect(footer.getByText('5 / 18').textContent).toBe('5 / 18');
+  expect(footer.getByText('1.2M / 4M').textContent).toBe('1.2M / 4M');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  try {
+    const pause = footer.getByRole('button', { name: 'Pause all' });
+    fireEvent.click(pause);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(calls.some(c => c.toolName === 'awm.kill_switch')).toBe(false);
+    fireEvent.click(pause);
+    await footer.findByRole('button', { name: 'Resume' });
+    expect(calls.filter(c => c.toolName === 'awm.kill_switch')).toEqual([{
+      path: '/extensions/com.marius.awm/tool', toolName: 'awm.kill_switch',
+      args: { v: 13, expectedRev: 4, requestId: expect.any(String), args: { enabled: true } },
+    }]);
+    fireEvent.click(footer.getByRole('button', { name: 'Resume' }));
+    await footer.findByRole('button', { name: 'Pause all' });
+    expect(confirm).toHaveBeenCalledTimes(3);
+    const changes = calls.filter(c => c.toolName === 'awm.kill_switch');
+    expect(changes[1].args.args).toEqual({ enabled: false });
+    expect(changes[1].args.requestId).not.toBe(changes[0].args.requestId);
+  } finally { confirm.mockRestore(); }
+});
+
+it('does not send a pause after the displayed configuration changes', async () => {
+  const { calls, desk } = desktopTools();
+  const pause = await screen.findByRole('button', { name: 'Pause all' });
+  desk.configRev++;
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    fireEvent.click(pause);
+    await screen.findByText(/AWM changed/);
+    expect(calls.some(c => c.toolName === 'awm.kill_switch')).toBe(false);
+  } finally { confirm.mockRestore(); }
+});
+
+it('searches and reads a Backlog ticket with the enabled panel and keeps its native view reachable', async () => {
+  const { calls } = desktopTools();
+  await screen.findByRole('button', { name: 'Backlog' });
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'filtering' } });
+  fireEvent.click(await screen.findByRole('button', { name: /AIF-123.*Fix filtering/ }));
+  await screen.findByText('Preserve filters on return');
+  expect(calls.filter(c => c.toolName.startsWith('backlog.'))).toEqual([
+    { path: '/extensions/com.marius.backlog/tool', toolName: 'backlog.panel_list', args: { q: 'filtering', status: 'all', limit: 10 } },
+    { path: '/extensions/com.marius.backlog/tool', toolName: 'backlog.panel_item', args: { key: 'AIF-123' } },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Open Backlog' }));
+  await screen.findByRole('region', { name: 'Backlog' });
+  expect((search as HTMLInputElement).value).toBe('');
+});
+
+it('leaves panel-managed AWM actions to Desk', async () => {
+  const { calls } = desktopTools({ killAction: { reasons: ['Not permitted'] } });
+  await screen.findByText('5 / 18');
+  expect(screen.queryByRole('button', { name: 'Pause all' })).toBeNull();
+  expect(calls.some(c => c.toolName === 'awm.kill_switch')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Open AWM controls' }));
+  await screen.findByRole('region', { name: 'AWM' });
+});
+
+it('withdraws capacity and pause when AWM reports stale data', async () => {
+  desktopTools({ stale: true });
+  await screen.findByText(/AWM unavailable/);
+  expect(screen.queryByRole('button', { name: 'Pause all' })).toBeNull();
+  expect(screen.queryByText('5 / 18')).toBeNull();
+});
+
+it('never calls disabled panel tools from PC status or search', async () => {
+  const { calls } = desktopTools({ enabled: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Installed extensions' }));
+  await screen.findAllByText(/Disabled/);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'filters' } });
+  expect(screen.queryByRole('button', { name: 'Scout' })).toBeNull();
+  expect(calls).toEqual([]);
+});
+
+it('opens search hits in an opted-in sheet and restores the selected ticket on Back and Forward', async () => {
+  const { calls } = desktopTools({ itemNavigation: true });
+  await screen.findByRole('button', { name: 'Backlog' });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'filters' } });
+  fireEvent.click(await screen.findByRole('button', { name: /AIF-123.*Fix filtering/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Issue AIF-123' }));
+  await screen.findByRole('button', { name: 'Issue AIF-9998' });
+  expect(calls.some(c => c.toolName === 'backlog.panel_item')).toBe(false);
+  act(() => history.back());
+  await screen.findByRole('button', { name: 'Issue AIF-123' });
+  act(() => history.back());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('true'));
+  act(() => history.go(2));
+  await screen.findByRole('button', { name: 'Issue AIF-9998' });
+});
+
+it('opens a panel link directly in the desktop Backlog sheet and returns to Desk in one Back', async () => {
+  desktopTools({ itemNavigation: true });
+  fireEvent.click(await screen.findByRole('button', { name: /^Desk/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open ticket' }));
+  await screen.findByRole('button', { name: 'Issue AIF-123' });
+  fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+  await screen.findByRole('button', { name: 'Open ticket' });
+  expect(screen.getByRole('button', { name: /^Desk/ }).getAttribute('aria-pressed')).toBe('true');
+});
+
+it.each([
+  { itemNavigation: false, link: 'Open ticket' },
+  { itemNavigation: true, link: 'Invalid key' },
+])('keeps plain Backlog navigation for "$link" with item support $itemNavigation', async ({ itemNavigation, link }) => {
+  desktopTools({ itemNavigation });
+  fireEvent.click(await screen.findByRole('button', { name: /^Desk/ }));
+  fireEvent.click(await screen.findByRole('button', { name: link }));
+  const panel = await screen.findByRole('region', { name: 'Backlog' });
+  expect(within(panel).queryByRole('button', { name: /^Issue .+/ })).toBeNull();
 });

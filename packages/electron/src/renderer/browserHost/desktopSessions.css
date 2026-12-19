@@ -1,0 +1,203 @@
+/* PC Sessions keeps the shared history and transcript mounted in the browser shell. */
+.browser-host-sessions {
+  --session-inset: clamp(10px, 2vw, 32px);
+  --session-accent: color-mix(in srgb, var(--nim-primary) 20%, var(--nim-text));
+  --session-selected: color-mix(in srgb, var(--nim-primary) 18%, var(--nim-bg-secondary));
+  --session-outline: color-mix(in srgb, var(--nim-primary) 30%, var(--nim-border));
+}
+.browser-host-session-history { position: relative; background: color-mix(in srgb, var(--nim-bg) 50%, var(--nim-bg-secondary)); }
+.browser-host-session-history .session-history { background: transparent; min-height: 0; }
+.browser-host-session-history .session-navigation-toolbar { padding-inline: 8px; align-items: center; border: 0; }
+.browser-host-session-history .session-history-search { padding: 0; border: 0; }
+.browser-host-session-history .session-history-search-input { border-radius: 7px; height: 29px; background: var(--nim-bg-secondary); }
+.browser-host-session-history .session-history-scopes { align-items: center; padding: 3px 8px; }
+.browser-host-session-history .browser-host-toggle { margin-left: auto; }
+.browser-host-session-history .session-history .collapsible-group-header { padding: 8px 10px 5px; }
+.browser-host-session-history .session-list-item:not(.is-child,.is-awm) { border-radius: 8px; }
+.browser-host-session-history .session-list-item .session-list-item-datetime { font-size: 11px; }
+.browser-host-sessions .browser-host-workstream {
+  width: min(100%, calc(880px + 2 * var(--session-inset)));
+  margin-inline: auto;
+  padding: 3px var(--session-inset) 4px;
+  container-type: inline-size;
+  position: relative;
+}
+.browser-host-sessions .browser-host-workstream .workstream-header { padding: 0; border: 0; background: transparent; }
+.desktop-draft-content h1 { font-size: 21px; font-weight: 600; line-height: 1.25; }
+.browser-workstream-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding-block: 3px;
+  border-bottom: 1px solid var(--nim-border);
+}
+.browser-workstream-bar .workstream-header { container-type: normal; min-width: 0; flex: 0 1 36%; }
+.browser-workstream-bar[data-root-tab="true"] .workstream-header { flex: none; }
+.browser-workstream-bar[data-root-tab="true"] .workstream-header-title,
+.browser-workstream-bar .workstream-header-worktree-chip,
+.browser-workstream-bar .workstream-archive-button:disabled { display: none; }
+.browser-workstream-bar .workstream-header-content { flex: 1 1 auto; }
+.browser-workstream-bar .workstream-header-meta-row { display: flex; max-width: 140px; }
+.browser-workstream-bar .session-tab-bar { flex: 1; padding: 0; background: transparent; border: 0; }
+.browser-workstream-bar .session-tab.active { font-weight: 550; }
+.browser-session-actions .floating-transcript-actions { position: static; align-items: center; gap: 4px; }
+.browser-session-actions .floating-transcript-button { height: 28px; box-shadow: none; font-size: 11px; }
+.dark-theme .browser-session-actions .table-of-contents { filter: invert(1); }
+@container (max-width: 760px) {
+  .browser-workstream-bar .workstream-header-meta-row { display: none; }
+}
+@container (max-width: 560px) {
+  .browser-workstream-bar { flex-wrap: wrap; gap: 2px; }
+  .browser-workstream-bar .session-tab-bar { flex-basis: 100%; }
+  .browser-workstream-bar .workstream-header { flex: 1; }
+  .browser-workstream-bar .browser-session-actions { margin-left: auto; }
+}
+.browser-host-workstream .session-transcript .rich-transcript-message.user:not(.from-system) {
+  padding: 5px 12px;
+  width: fit-content;
+  max-width: 86%;
+  margin-inline: auto 0;
+  background: var(--nim-bg-tertiary) !important;
+  border: 0;
+  border-radius: 13px 13px 3px 13px;
+}
+.browser-host-workstream .session-transcript .fold-turns .rich-transcript-message.user:not(.from-system, [data-child-update]) .markdown-content {
+  font-size: var(--chat-text-size);
+  font-weight: 400;
+}
+.browser-host-workstream .session-transcript .rich-transcript-message.user:not(.from-system, [data-child-update]) .rich-transcript-message-header {
+  display: none;
+}
+.browser-host-workstream .session-transcript .fold-turns .rich-transcript-message.assistant .rich-transcript-message-header { display: flex; }
+.desktop-session-draft { overflow: auto; padding: 12px var(--session-inset); }
+.desktop-draft-content { width: min(100%, 800px); margin-inline: auto; }
+.desktop-draft-content header,
+.desktop-draft-content button,
+.desktop-session-profiles,
+.desktop-model-summary,
+.desktop-model-summary button { display: flex; gap: 7px; align-items: center; }
+.desktop-draft-content header { justify-content: space-between; font-size: 13px; color: var(--nim-text-muted); }
+.desktop-draft-content header button { padding: 4px 6px; border-radius: 6px; }
+.desktop-draft-content h1 { margin: 6px 0 10px; }
+.desktop-session-profiles { flex-wrap: wrap; }
+.desktop-session-profiles button {
+  min-height: 35px;
+  border: 1px solid var(--nim-border);
+  border-radius: 6px;
+  font-size: 13px;
+  padding: 0 12px;
+}
+.desktop-draft-content p { margin: 6px 0 10px; font-size: 12px; color: var(--nim-text-muted); }
+.desktop-draft-content [role="alert"] { color: var(--nim-error); }
+.desktop-draft-content .ai-chat-input,
+.browser-host-workstream .session-transcript .ai-chat-input {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  padding: 4px 6px;
+  background: color-mix(in srgb, var(--nim-text) 3%, var(--nim-bg-secondary));
+  border: 1px solid color-mix(in srgb, var(--nim-text) 11%, var(--nim-border));
+  border-radius: 13px;
+  box-shadow: none;
+  max-height: 56vh;
+  overflow-y: auto;
+}
+.desktop-draft-content .ai-chat-input { max-height: none; }
+.browser-host-sessions .ai-chat-input:focus-within { border-color: var(--nim-primary); }
+.browser-host-sessions .ai-chat-input-row { --chat-composer-min-height: 30px; flex-wrap: wrap; align-items: center; min-width: 0; }
+.browser-host-sessions .ai-chat-input-textarea-wrap { order: -1; min-width: 100%; }
+.browser-host-sessions .ai-chat-input .ai-chat-input-field {
+  background: transparent;
+  border: none;
+  padding: 0;
+  min-height: 30px;
+  width: 100%;
+  font-size: 14px;
+  line-height: 22px;
+}
+.browser-host-sessions .desktop-draft-content .ai-chat-input-row { --chat-composer-min-height: 52px; }
+.browser-host-sessions .ai-chat-input-row > button { border-radius: 7px; width: 30px; height: 30px; }
+.browser-host-sessions .ai-chat-input-row :is(.ai-chat-send-button,.ai-chat-queue-button) {
+  order: 2;
+  background: color-mix(in srgb, var(--nim-primary) 80%, var(--nim-text));
+  color: var(--nim-bg);
+  justify-content: center;
+  align-items: center;
+  display: flex;
+}
+.browser-host-sessions .ai-chat-input-row .ai-chat-cancel-button { background: transparent; color: var(--nim-text-muted); }
+.browser-host-sessions .desktop-draft-content .ai-chat-send-button { width: auto; padding: 0 12px; font-weight: 600; font-size: 12px; }
+.browser-host-sessions .ai-chat-input-row .ai-chat-attach-image { color: var(--nim-text-muted); }
+.desktop-model-controls { display: contents; }
+.desktop-model-summary { margin-right: auto; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.desktop-model-summary button,
+.desktop-model-row button {
+  border: 1px solid transparent;
+  font-size: 12px;
+  border-radius: 6px;
+  min-height: 30px;
+  padding: 3px 5px;
+  color: var(--nim-text-muted);
+}
+.desktop-model-summary button:first-child { padding-inline: 6px; max-width: 230px; }
+.desktop-model-summary button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.desktop-model-summary button[aria-expanded=true],
+.desktop-model-controls button:hover,
+.desktop-draft-content button:hover { background: var(--nim-bg-hover); }
+.desktop-model-choices {
+  order: 3;
+  flex: 1 0 100%;
+  min-width: 0;
+  border-top: 1px solid var(--nim-border);
+  padding-top: 10px;
+  display: grid;
+  gap: 5px;
+  max-height: 28vh;
+  overflow-y: auto;
+}
+.desktop-model-note { padding-inline-start: 88px; font-size: 12px; color: var(--nim-text-muted); }
+.desktop-model-row { display: grid; grid-template-columns: 78px 1fr; }
+.desktop-model-row > span { padding: 6px; color: var(--nim-text-muted); font-size: 12px; }
+.desktop-model-row > div { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.desktop-model-row button { overflow-wrap: anywhere; }
+.desktop-model-row button[aria-disabled=true] { cursor: default; opacity: .6; }
+.desktop-model-row button[aria-pressed=true],
+.desktop-session-profiles button[aria-pressed=true] {
+  color: var(--session-accent);
+  background: var(--session-selected);
+  border-color: var(--session-outline);
+}
+.browser-host-session-history .session-history-phase-filters[hidden] { display: none; }
+.browser-host-session-history .session-history-list { padding-top: 0; }
+.browser-host-session-history .session-list-item.active {
+  background: var(--session-selected);
+  box-shadow: inset 0 0 0 1px var(--session-outline);
+}
+.browser-host-session-history .session-list-item-status:is(.processing,.waiting-for-input) {
+  color: var(--nim-text-muted);
+  font-size: 12px;
+  width: auto;
+  gap: 5px;
+  animation: none;
+}
+.browser-host-session-history .session-list-item-status.waiting-for-input::after { content: attr(title); }
+.browser-host-session-history .session-list-item-status.waiting-for-input > :first-child { color: var(--nim-warning); }
+.browser-host-session-history .session-list-item-status.processing > :first-child { color: var(--nim-primary); }
+.browser-host-sessions > .browser-host-history-error {
+  position: absolute;
+  z-index: 3;
+  bottom: 0;
+  background: var(--nim-bg-secondary);
+  max-width: 100%;
+}
+.browser-host-sessions .browser-host-workstream .layout-controls { display: none; }
+.browser-host-sessions .browser-host-workstream .session-tab.active {
+  border-radius: 7px;
+  background: var(--nim-bg-secondary);
+  border: 1px solid var(--nim-border);
+}
+.browser-host-sessions .browser-host-workstream .session-transcript { --chat-column: 100%; --chat-gutter: 0px; --chat-message-gap: 16px; }
+@container (max-width: 520px) {
+  .desktop-model-summary button:first-child { max-width: 150px; }
+}

@@ -94,6 +94,7 @@ import { resolveProviderFromModel } from '../../utils/modelUtils';
 import { runWorkspaceGuardedRequest, useResetOnWorkspaceChange } from './useResetOnWorkspaceChange';
 import { usePostHog } from 'posthog-js/react';
 import { SessionNavigationToolbar } from './SessionNavigationToolbar';
+import type { SessionCreationValues } from './SessionPolicyControls';
 import { errorNotificationService } from '../../services/ErrorNotificationService';
 import { FloatingPortal, useFloatingMenu } from '../../hooks/useFloatingMenu';
 import {
@@ -232,8 +233,10 @@ function compareUnifiedItems(a: UnifiedListItem, b: UnifiedListItem) {
  * now); we keep the constant for code paths that still branch on it.
  */
 interface SessionHistoryBrowserActions {
+  listToggle?: React.ReactNode;
   openSession(id: string): void;
-  createSession(): Promise<unknown>;
+  createSession(policy?: Partial<SessionCreationValues>): void;
+  customOptions?: Partial<SessionCreationValues>;
   refresh(): void;
 }
 
@@ -331,7 +334,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   }, [dispatchBranchSession]);
   const onNewSession = useCallback(async (policy?: { generateSummary?: boolean; autoArchiveAfterMinutes?: number; instructionFile?: string; skipDefaultInstructions?: boolean }) => {
     if (browser) {
-      await browser.createSession();
+      browser.createSession(policy);
       return;
     }
     const id = await dispatchCreateNewSession({ ...policy, launchSource: 'session_history', intoSelectedWorkstream: true });
@@ -468,6 +471,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   const loading = atomLoading && allSessions.length === 0; // Only show loading on initial load
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showPhaseFilters, setShowPhaseFilters] = useState(!browser);
   const [workFilter, setWorkFilter] = useState<WorkSummaryFilter>('all');
   // Use controlled sort order from props if provided, otherwise use internal state
   const [internalSortOrder, setInternalSortOrder] = useState<'updated' | 'created'>('created');
@@ -1028,7 +1032,8 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     };
   }, []);
 
-  useSessionSelectionFallback(workspacePath, activeSessionId, sessions[0]?.id, selectSessionInPlace);
+  // BrowserWorkspace already selects a session after loading history. A blank selection can be a new draft.
+  useSessionSelectionFallback(workspacePath, activeSessionId, sessions[0]?.id, browser ? undefined : selectSessionInPlace);
 
   // Function to trigger content search (database query for message content)
   const searchMessageContents = () => {
@@ -2395,7 +2400,14 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
       'Older': []
     };
 
+    const waiting: UnifiedListItem[] = [];
     for (const item of items) {
+      if (browser && (item.type === 'session' || item.type === 'workstream') &&
+          (item.session.hasPendingInteractivePrompt ||
+            (item.type === 'workstream' && item.sessions.some(child => child.hasPendingInteractivePrompt)))) {
+        waiting.push(item);
+        continue;
+      }
       const groupKey = getTimeGroupKey(item.timestamp);
       groups[groupKey].push(item);
     }
@@ -2419,6 +2431,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
       result['Pinned'] = pinnedItems;
     }
 
+    if (waiting.length) result['Needs you'] = waiting.sort(compareUnifiedItems);
     // Add time-based groups
     for (const [groupKey, groupItems] of Object.entries(groups)) {
       if (groupItems.length > 0) {
@@ -2427,7 +2440,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }
 
     return result as Record<TimeGroupKey | 'Pinned' | 'Meta Agent', UnifiedListItem[]>;
-  }, [scopedSessions, listScope, sessionRegistry, worktreeGroupsData, sortBy, followsActivity, worktreeCache, workstreamChildrenCache, sessionTreeIndex, blitzCache, superLoops, showArchived, isMetaAgentEnabled, getDisplayedOrderRank, getDisplayedOrderTimestamp, compareSessionOrder, compareUnifiedItems]);
+  }, [browser, scopedSessions, listScope, sessionRegistry, worktreeGroupsData, sortBy, followsActivity, worktreeCache, workstreamChildrenCache, sessionTreeIndex, blitzCache, superLoops, showArchived, isMetaAgentEnabled, getDisplayedOrderRank, getDisplayedOrderTimestamp, compareSessionOrder, compareUnifiedItems]);
 
   const groupKeys = useMemo(
     () => Object.keys(groupedItems) as (TimeGroupKey | 'Pinned' | 'Meta Agent')[],
@@ -2779,6 +2792,8 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
   }, [sessions, collapsedGroups, workspacePath, showArchived]);
 
   const renderToolbar = (children?: React.ReactNode) => <SessionNavigationToolbar
+    toolbarEnd={browser?.listToggle}
+    customOptions={browser?.customOptions}
     workspacePath={workspacePath} search={searchQuery} onSearch={setSearchQuery} onNew={onNewSession}
     scope={listScope} onScopeChange={scope => {
       if (scope === listScope) return;
@@ -2797,6 +2812,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
     }} compact={compactRows} onCompact={() => setCompactRows(!compactRows)}
     context={showContextUsage} onContext={() => setShowContextUsage(!showContextUsage)} count={iosMatchCount}
     actions={[
+      ...(browser ? [{ label: showPhaseFilters ? 'Hide phase filters' : 'Show phase filters', run: () => setShowPhaseFilters(!showPhaseFilters) }] : []),
       ...(allTreeParentIds.length ? [
         { label: 'Collapse all', run: () => setTreeExpandedFor({ ids: allTreeParentIds, expanded: false }) },
         { label: 'Expand all', run: () => setTreeExpandedFor({ ids: allTreeParentIds, expanded: true }) },
@@ -2890,7 +2906,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
           ref={searchInputRef}
           type="text"
           className="session-history-search-input nim-input w-full px-3 py-2 pr-14 text-[13px] text-[var(--nim-text)] bg-[var(--nim-bg-secondary)] border border-[var(--nim-border)] rounded outline-none transition-colors duration-150 placeholder:text-[var(--nim-text-faint)] focus:border-[var(--nim-primary)] focus:bg-[var(--nim-bg)]"
-          placeholder="Search sessions, work or #tags…"
+          placeholder={browser ? "Filter sessions…" : "Search sessions, work or #tags…"}
           title="Search titles, scope, remaining work and areas; type # for tags"
           value={showTagDropdown
             ? (searchQuery ? searchQuery + ' ' : '') + '#' + tagQuery
@@ -3113,6 +3129,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
 
       <div
         className="session-history-phase-filters flex flex-wrap items-center px-3 py-1.5 border-b border-[var(--nim-border)] gap-1 shrink-0"
+        hidden={!showPhaseFilters && !hiddenPhases.length}
         data-testid="session-list-phase-filters"
       >
         {SESSION_PHASE_COLUMNS.map(col => {
@@ -3247,7 +3264,7 @@ const SessionHistoryComponent: React.FC<{ browser?: SessionHistoryBrowserActions
                         <span className="collapsible-group-title flex-1 overflow-hidden text-ellipsis whitespace-nowrap uppercase tracking-wide">{entry.groupKey}</span>
                         <span className="collapsible-group-count shrink-0 text-[0.625rem] text-nim-faint font-normal">{entry.itemCount}</span>
                       </button>
-                      {entry.groupKey === 'Today' && entry.isExpanded && (
+                      {!browser && entry.groupKey === 'Today' && entry.isExpanded && (
                         <div className="session-history-activity-summary" role="group" aria-label="Today’s session activity">
                           {Object.entries(todayActivityGroups).map(([title, items]) => (
                             <SessionActivityHeader key={title} title={title} count={items.length} />

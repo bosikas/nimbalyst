@@ -35,7 +35,13 @@ export function SessionPolicyEditor({ sessionId }: { sessionId: string }) {
   </details>;
 }
 
-export function SessionCreationOptions({ open, onClose, onCreate, provider }: { open: boolean; onClose: () => void; onCreate: (policy: SessionCreationValues) => void | Promise<unknown>; provider?: string }) {
+export function SessionCreationOptions({ open, onClose, onCreate, provider, initial }: {
+  open: boolean;
+  onClose: () => void;
+  onCreate: (policy: SessionCreationValues) => void | Promise<unknown>;
+  provider?: string;
+  initial?: Partial<SessionCreationValues>;
+}) {
   const antigravityCli = provider === 'antigravity-acp';
   const [policy, setPolicy] = useState<SessionPolicy>({ generateSummary: true, autoArchiveAfterMinutes: 0 });
   const [instructions, setInstructions] = useState<SessionInstructionOptions>({ instructionFile: '', skipDefaultInstructions: false });
@@ -46,12 +52,12 @@ export function SessionCreationOptions({ open, onClose, onCreate, provider }: { 
   const interactions = useInteractions([useDismiss(floating.context), useRole(floating.context, { role: 'dialog' })]);
   useEffect(() => {
     if (open) {
-      setPolicy({ generateSummary: true, autoArchiveAfterMinutes: 0 });
-      setInstructions({ instructionFile: '', skipDefaultInstructions: false });
+      setPolicy({ generateSummary: initial?.generateSummary ?? true, autoArchiveAfterMinutes: initial?.autoArchiveAfterMinutes ?? 0 });
+      setInstructions({ instructionFile: initial?.instructionFile ?? '', skipDefaultInstructions: initial?.skipDefaultInstructions ?? false });
       setNimbalystDevelopment(false);
       setError('');
     }
-  }, [open]);
+  }, [open, initial]);
   const selectedInstructions = nimbalystDevelopment
     ? NIMBALYST_DEVELOPMENT_INSTRUCTIONS
     : instructions;

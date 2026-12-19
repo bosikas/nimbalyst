@@ -4,6 +4,7 @@
  * Shows the account's current duration-labelled usage windows and reset times.
  */
 
+import { UsagePopoverPosition } from '../common/UsageRing';
 import React, { useEffect, RefObject } from 'react';
 import { limitRatio, formatLimitRatio, LIMIT_RATIO_EXPLANATION } from '../limitRatio';
 import { useAtomValue, useSetAtom } from 'jotai';
@@ -117,7 +118,7 @@ export const CodexUsagePopover: React.FC<CodexUsagePopoverProps> = ({
   const [isRefreshing, setIsRefreshing] = React.useState(false);
 
   const menu = useFloatingMenu({
-    placement: 'right-end',
+    ...React.useContext(UsagePopoverPosition),
     open: true,
     onOpenChange: (open) => { if (!open) onClose(); },
   });

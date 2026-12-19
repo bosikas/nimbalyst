@@ -41,7 +41,9 @@ export function registerInteractivePromptHandlers(ctx: AIServiceContext): void {
     (sessionId, workspacePath) => ctx.driveQueuedPrompts(sessionId, workspacePath, 'session-idle'),
   );
   // Handle ExitPlanMode confirmation response from renderer
-  safeHandle('ai:exitPlanModeConfirmResponse', async (event, requestId: string, sessionId: string, response: ExitPlanModeResponse) => {
+  registerBrowserPanelCommand('ai:exitPlanModeConfirmResponse', async (
+    event, requestId: string, sessionId: string, response: ExitPlanModeResponse, browserWorkspace?: string,
+  ) => {
     logger.main.info(`[AIService] ExitPlanMode confirmation response: requestId=${requestId}, approved=${response.approved}, clearContext=${response.clearContext}, hasFeedback=${!!response.feedback}`);
 
     // Use repository directly - we just need session metadata (provider type),
@@ -50,6 +52,13 @@ export function registerInteractivePromptHandlers(ctx: AIServiceContext): void {
     if (!session) {
       logger.main.warn(`[AIService] Session not found for ExitPlanMode response: ${sessionId}`);
       return { success: false, error: 'Session not found' };
+    }
+
+    // Recheck after the last async read. Another client may already have
+    // resolved the request while the browser was reading the transcript.
+    if (browserWorkspace !== undefined &&
+        (session.workspacePath !== browserWorkspace || session.provider !== 'claude-code' || !isPromptOpen(sessionId, requestId))) {
+      throw new Error('Plan is no longer pending in this workspace');
     }
 
     const provider = ProviderFactory.getProvider(session.provider as AIProviderType, sessionId);
@@ -93,7 +102,9 @@ export function registerInteractivePromptHandlers(ctx: AIServiceContext): void {
         }
       }
 
-      return { success: true };
+      // The browser's single prompt reply also handled the provider step
+      // that the desktop transcript normally invokes separately.
+      return browserWorkspace === undefined ? { success: true } : { success: true, providerResolved: true };
     } else {
       logger.main.warn(`[AIService] Provider does not support ExitPlanMode confirmation: ${session.provider}`);
       return { success: false, error: 'Provider does not support ExitPlanMode confirmation' };

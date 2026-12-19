@@ -1,5 +1,5 @@
 import React, { useLayoutEffect } from 'react';
-import type { BrowserPanelBridge, RegisterBrowserPanelBridge } from './BrowserPanel';
+import type { BrowserPanelBridge, PanelRequest, RegisterBrowserPanelBridge } from './BrowserPanel';
 
 export async function request(token: string, path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
@@ -18,6 +18,19 @@ export async function request(token: string, path: string, init?: RequestInit): 
 export function postJson(input: unknown): RequestInit {
   return { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) };
 }
+
+// All panel calls share the signed-in workspace request. The host resolves
+// the enabled extension and checks tool ownership on every invocation.
+export function bindPanelTool(send: PanelRequest, extensionId: string) {
+  return async <T = unknown>(toolName: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> => {
+    const response = await send(`/extensions/${encodeURIComponent(extensionId)}/tool`, {
+      ...postJson({ toolName, args }), signal,
+    });
+    return (await response.json() as { result: T }).result;
+  };
+}
+
+export type PanelTool = ReturnType<typeof bindPanelTool>;
 
 const sessionComponentCommands = new Set([
   'action-prompts:list', 'ai:compactSession', 'ai:deleteQueuedPrompt', 'ai:sendQueuedVibePromptNow',

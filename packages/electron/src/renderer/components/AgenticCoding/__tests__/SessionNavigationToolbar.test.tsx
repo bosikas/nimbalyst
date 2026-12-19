@@ -12,8 +12,9 @@ import { DEFAULT_SESSION_LIST_APPEARANCE } from '../../../../shared/sessionListA
 vi.mock('../../RemoteMachineSelector', () => ({ RemoteMachineSelector: () => null }));
 vi.mock('@nimbalyst/runtime/ui/icons/MaterialSymbol', () => ({ MaterialSymbol: () => null }));
 afterEach(cleanup);
-function setup(newSessionProvider?: string) {
+function setup(newSessionProvider?: string, customOptions?: React.ComponentProps<typeof SessionNavigationToolbar>['customOptions']) {
   const props = {
+    customOptions,
     workspacePath: '/project', newSessionProvider, search: '', onSearch: vi.fn(), onNew: vi.fn(),
     scope: 'sessions' as const, onScopeChange: vi.fn(),
     sort: 'updated' as const, onSort: vi.fn(), archived: false, onArchive: vi.fn(),
@@ -141,6 +142,18 @@ it('creates a review-style session with explicit policies without changing defau
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Auto-archive minutes' }), { target: { value: '30' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
   await waitFor(() => expect(props.onNew).toHaveBeenCalledWith({ generateSummary: false, autoArchiveAfterMinutes: 30, instructionFile: '', skipDefaultInstructions: false }));
+});
+
+it('reopens the browser custom policy without applying it to the standard shortcut', async () => {
+  const saved = { generateSummary: false, autoArchiveAfterMinutes: 45, instructionFile: 'review.md', skipDefaultInstructions: true };
+  const { onNew } = setup('openai-codex', saved);
+  fireEvent.click(screen.getByRole('button', { name: 'New session' }));
+  expect(onNew).toHaveBeenLastCalledWith();
+  fireEvent.click(screen.getByRole('button', { name: 'Session options' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'New session with options…' }));
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Skip default instruction files' }).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+  await waitFor(() => expect(onNew).toHaveBeenLastCalledWith(saved));
 });
 
 it('uses the bundled Nimbalyst development instructions only when selected', async () => {

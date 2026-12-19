@@ -6,6 +6,7 @@
  * when the snapshot is unavailable (e.g. not signed in).
  */
 
+import { UsagePopoverPosition } from '../common/UsageRing';
 import React, { useEffect, RefObject } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
@@ -117,7 +118,7 @@ export const GeminiUsagePopover: React.FC<GeminiUsagePopoverProps> = ({
   const [isRefreshing, setIsRefreshing] = React.useState(false);
 
   const menu = useFloatingMenu({
-    placement: 'right-end',
+    ...React.useContext(UsagePopoverPosition),
     open: true,
     onOpenChange: (open) => { if (!open) onClose(); },
   });

@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { FloatingPortal, useFloatingMenu } from '../hooks/useFloatingMenu';
 import { refreshVibeUsage, vibeUsageAtom } from '../store/listeners/vibeUsageListeners';
-import { UsageRing } from './common/UsageRing';
+import { UsageRing, UsagePopoverPosition } from './common/UsageRing';
 
 export function VibeUsageIndicator({ onRefresh = refreshVibeUsage }: { onRefresh?: () => Promise<void> }) {
   const usage = useAtomValue(vibeUsageAtom);
   const [open, setOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const menu = useFloatingMenu({ placement: 'right-end', open, onOpenChange: setOpen });
+  const menu = useFloatingMenu({ ...React.useContext(UsagePopoverPosition), open, onOpenChange: setOpen });
   const percent = usage?.utilization ?? null;
   const stroke = percent === null ? 'stroke-nim-tertiary'
     : percent >= 90 ? 'stroke-red-500' : percent >= 70 ? 'stroke-yellow-500' : 'stroke-green-500';

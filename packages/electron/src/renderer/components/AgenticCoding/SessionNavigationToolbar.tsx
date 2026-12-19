@@ -27,11 +27,13 @@ export const runningSessionsByScopeAtom = atom(get => {
 });
 
 interface Props {
+  toolbarEnd?: React.ReactNode;
   workspacePath: string;
   newSessionProvider?: string;
   search: string;
   onSearch: (value: string) => void;
   onNew: (policy?: Partial<SessionCreationValues>) => void | Promise<unknown>;
+  customOptions?: Partial<SessionCreationValues>;
   scope: SessionListScope;
   onScopeChange: (scope: SessionListScope) => void;
   sort: 'updated' | 'created';
@@ -104,7 +106,8 @@ export function SessionNavigationToolbar(props: Props) {
       <RemoteMachineSelector workspacePath={props.workspacePath} />
     </div></FloatingFocusManager></FloatingPortal>}
     <SessionListCustomization open={customize} onClose={() => setCustomize(false)} />
-    <SessionCreationOptions open={creating} onClose={() => setCreating(false)} onCreate={props.onNew} provider={props.newSessionProvider} />
+    <SessionCreationOptions open={creating} onClose={() => setCreating(false)} onCreate={props.onNew}
+      initial={props.customOptions} provider={props.newSessionProvider} />
     </div>
     <div className="session-history-scopes flex gap-1 px-3 py-1" role="group" aria-label="Session lists">
       {(['sessions', 'awm'] as const).map(scope => (
@@ -120,6 +123,7 @@ export function SessionNavigationToolbar(props: Props) {
           {running[scope] > 0 && <span className="session-history-scope-running" aria-hidden="true"><span className="session-history-scope-running-dot" />{running[scope]}</span>}
         </button>
       ))}
+      {props.toolbarEnd}
     </div>
   </header>;
 }

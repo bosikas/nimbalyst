@@ -10,12 +10,12 @@ import { reconcileTranscriptMessages } from '../store/transcriptReconciliation';
 import { observation } from './browserObservation';
 export { nextBrowserObservation } from './browserObservation';
 
-export function hydrateBrowserTranscript(messages: TranscriptViewMessage[], phone = false): TranscriptViewMessage[] {
+export function hydrateBrowserTranscript(messages: TranscriptViewMessage[]): TranscriptViewMessage[] {
   return messages.map((message) => ({
     ...message,
     createdAt: new Date(message.createdAt),
     // The browser permission endpoint only accepts a decision for this request.
-    ...(phone && message.interactivePrompt?.promptType === 'permission_request' && message.toolCall && {
+    ...(message.interactivePrompt?.promptType === 'permission_request' && message.toolCall && {
       toolCall: {
         ...message.toolCall,
         arguments: { ...message.toolCall.arguments, suppressAlwaysAllowRule: true },
@@ -24,7 +24,7 @@ export function hydrateBrowserTranscript(messages: TranscriptViewMessage[], phon
     ...(message.subagent && {
       subagent: {
         ...message.subagent,
-        childEvents: hydrateBrowserTranscript(message.subagent.childEvents, phone),
+        childEvents: hydrateBrowserTranscript(message.subagent.childEvents),
       },
     }),
   }));

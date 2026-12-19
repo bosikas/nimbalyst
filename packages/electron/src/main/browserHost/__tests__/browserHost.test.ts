@@ -508,18 +508,20 @@ describe('browser host', () => {
       childCount: 0, uncommittedCount: 0, createdAt: 1, updatedAt: 2,
       messageCount: 0, isArchived: false, isPinned: true, processing: true,
     }];
-    Object.assign(services, { listSessionHistory: vi.fn(async () => history) });
+    const listSessionHistory = vi.fn(async () => history);
+    Object.assign(services, { listSessionHistory });
     expect((await request('/api/session-history', 'GET', false)).status).toBe(401);
+    expect(listSessionHistory).not.toHaveBeenCalled();
     const current = history[0];
     history.push({ ...current, id: 'archived', isArchived: true });
     const all = await request('/api/session-history');
     expect(await all.json()).toEqual(history);
     expect(all.headers.get('etag')).toBeTruthy();
-    expect(services.listSessionHistory).toHaveBeenLastCalledWith(true);
+    expect(listSessionHistory).toHaveBeenLastCalledWith(true);
     const path = '/api/session-history?view=' + view;
     const initial = await request(path);
     expect(await initial.json()).toEqual([current]);
-    expect(services.listSessionHistory).toHaveBeenLastCalledWith(false);
+    expect(listSessionHistory).toHaveBeenLastCalledWith(false);
     const headers = { 'if-none-match': initial.headers.get('etag')! };
     const check = () => handle(new Request('http://127.0.0.1:17864' + path, {
       headers: { ...headers, authorization: 'Bearer ' + token },

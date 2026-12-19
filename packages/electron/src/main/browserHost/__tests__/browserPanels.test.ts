@@ -84,3 +84,14 @@ it('calls only a tool owned by an enabled extension in the configured workspace'
     sessionId: null, caller: 'panel', extensionId: 'example.extension',
   });
 });
+
+it('only advertises browser item navigation for panels that opt in', async () => {
+  listManifests.mockReturnValue([{ id: 'test', extensionPath, manifest: {
+    main: 'panel.js', contributions: { panels: [
+      { id: 'current', title: 'Current', browserItemNavigation: true },
+      { id: 'legacy', title: 'Legacy' },
+    ] },
+  } }]);
+  const [extension] = await listBrowserExtensions();
+  expect(extension.panels?.map(panel => !!panel.browserItemNavigation)).toEqual([true, false]);
+});

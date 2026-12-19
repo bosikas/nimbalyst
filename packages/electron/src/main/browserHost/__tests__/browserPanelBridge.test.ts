@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest';
+import { realpath } from 'node:fs/promises';
 import { createBrowserHostHandler, type BrowserHostServices } from '../browserHost';
 import { invokeBrowserPanel } from '../browserPanelBridge';
 import { invokeBrowserSessionHistory } from '../browserSessionHistory';
@@ -19,7 +20,11 @@ const mocks = vi.hoisted(() => ({
   updateWorkspaceState: vi.fn(),
   getAppSetting: vi.fn(),
   setAppSetting: vi.fn(),
+  running: vi.fn(() => [] as string[]),
   sender: {},
+}));
+vi.mock('@nimbalyst/runtime/ai/server/SessionStateManager', () => ({
+  getSessionStateManager: () => ({ getRunningSessionIds: mocks.running }),
 }));
 vi.mock('../browserPanels', () => ({
   callBrowserPanelTool: mocks.callTool,
@@ -29,6 +34,8 @@ vi.mock('../browserPanelCommands', () => ({ invokeBrowserPanelCommand: mocks.inv
 vi.mock('../../window/WindowManager', () => ({ findWindowByWorkspace: mocks.findWindow }));
 vi.mock('../../mcp/sessionContextInspection', () => ({ getSessionContextInspection: mocks.inspectContext }));
 vi.mock('../../utils/store', () => ({
+  getDefaultEffortLevel: () => 'high',
+  getDefaultThinkingMode: () => 'enabled',
   getAppSetting: mocks.getAppSetting,
   getWorkspaceState: mocks.getWorkspaceState,
   setAppSetting: mocks.setAppSetting,
@@ -188,6 +195,64 @@ it('creates a child with the host defaults only for a parent in the connected wo
   expect(mocks.invoke).toHaveBeenCalledWith('sessions:create-child', mocks.sender, [{
     parentSessionId: 'parent', workspacePath: '/workspace', provider: 'codex',
   }]);
+});
+
+it('creates a development session with host-owned instructions and the draft settings only', async () => {
+  await sessionHistory('sessions:create', [{
+    development: true, model: 'openai-codex:gpt-5.5', mode: 'planning', effortLevel: 'high',
+    generateSummary: false, autoArchiveAfterMinutes: 45,
+    instructionFile: '/other.md', skipDefaultInstructions: false,
+    metadata: { instructionSnapshot: { content: 'untrusted' } }, id: 'existing',
+  }]);
+  expect(mocks.invoke).toHaveBeenCalledWith('sessions:create', mocks.sender, [{
+    workspaceId: '/workspace', launchSource: 'session_history',
+    session: {
+      id: expect.not.stringMatching(/^existing$/), provider: 'openai-codex', title: 'New Session',
+      model: 'openai-codex:gpt-5.5', mode: 'planning',
+      metadata: {
+        instructionFile: 'builtin:nimbalyst-development', skipDefaultInstructions: true,
+        generateSummary: false, autoArchiveAfterMinutes: 45, effortLevel: 'high',
+      },
+    },
+  }]);
+  await sessionHistory('sessions:create', [{ development: false }]);
+  expect(mocks.invoke.mock.lastCall?.[2][0].session.metadata).toEqual({});
+});
+
+it('protects the active provider if a turn starts after the model selector opened', async () => {
+  mocks.getSession.mockResolvedValue({ workspacePath: '/workspace' });
+  mocks.running.mockReturnValueOnce(['local']);
+  const patch = { model: 'openai-codex:gpt-5.5' };
+  await expect(sessionHistory('sessions:update-metadata', ['local', patch])).rejects.toThrow('current turn');
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  await sessionHistory('sessions:update-metadata', ['local', patch]);
+  expect(mocks.invoke).toHaveBeenCalledWith('sessions:update-metadata', mocks.sender, ['local', patch]);
+});
+
+it('offers the enabled host catalog and defaults without creating a session', async () => {
+  const grouped = { 'openai-codex': [{ id: 'openai-codex:gpt-5.5', name: 'GPT-5.5' }] };
+  mocks.invoke.mockResolvedValueOnce({ grouped, success: true });
+  await expect(invokeBrowserSessionHistory('/workspace', 'sessions:composer-options', [],
+    'openai-codex', 'openai-codex:gpt-5.5')).resolves.toMatchObject({
+    grouped, defaultModel: 'openai-codex:gpt-5.5', defaultEffortLevel: 'high', defaultThinkingMode: 'enabled',
+  });
+  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('ai:getModels', mocks.sender, []);
+});
+
+it('preserves custom instructions and policy for a standard session', async () => {
+  const workspace = await realpath(process.cwd());
+  const custom = { instructionFile: 'AGENTS.md', skipDefaultInstructions: true, generateSummary: false };
+  await invokeBrowserSessionHistory(workspace, 'sessions:create', [custom], 'openai-codex');
+  expect(mocks.invoke.mock.lastCall?.[2][0].session.metadata).toEqual({
+    ...custom, instructionFile: await realpath('AGENTS.md'),
+  });
+});
+
+it('rejects invalid creation options and custom instructions outside the workspace', async () => {
+  await expect(sessionHistory('sessions:create', [{ autoArchiveAfterMinutes: -1 }])).rejects.toThrow();
+  await expect(invokeBrowserSessionHistory(process.cwd() + '/packages', 'sessions:create',
+    [{ instructionFile: '../AGENTS.md' }], 'openai-codex')).rejects.toThrow('workspace instruction file');
+  expect(mocks.invoke).not.toHaveBeenCalled();
 });
 
 it('uses the saved CLI model for browser sessions even when the old provider preference is stale', async () => {
