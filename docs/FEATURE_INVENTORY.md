@@ -416,7 +416,8 @@ Companion app; pairs with a desktop over encrypted sync. Voice mode is not inclu
 - Installed browser extension panels receive workspace folder and Git status updates. Panels with AI permission can embed the browser agent session panel.
 - Paste clipboard images into a browser session's composer and send them as prompt attachments.
 - Transcript and extension file links preview text and images and download files from paths explicitly shared with the authenticated browser workspace.
-- The browser navigation rail reuses the desktop provider-usage gauges and shows extension notification counts for its workspace. Both surfaces show Mistral Vibe’s monthly allowance when the native account reports it.
+- PC Sessions groups conversations waiting for input, keeps new drafts separate from existing conversations, and offers Standard, Nimbalyst Development and custom session options. The composer exposes supported model, effort, mode and thinking settings inline for drafts and follow-ups.
+- The PC browser top bar opens workspace views, searches views and session titles, and shows pending session counts alongside extension badges and desktop provider usage gauges. Back and Forward restore panel, session and file navigation during a connection. With the corresponding extensions enabled, the browser shows Scout counts, opens Backlog search results in their issue sheets and displays AWM capacity with confirmed pause and resume controls. Both surfaces show Mistral Vibe’s monthly allowance when the native account reports it.
 
 ### Web Console
 

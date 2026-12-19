@@ -1,16 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { PanelHostComponents } from '@nimbalyst/extension-sdk';
-import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
-import type { BrowserHostExtension, BrowserHostSchedule } from '../../shared/browserHost';
-import { BrowserPanel, type RegisterBrowserPanelBridge } from './BrowserPanel';
+import type { BrowserHostExtension, BrowserHostSchedule, BrowserHostSessionHistory } from '../../shared/browserHost';
+import { BrowserPanel, type BrowserItem, type RegisterBrowserPanelBridge } from './BrowserPanel';
 import { useBrowserRefresh } from './useBrowserRefresh';
 import { prunePanelGutterBadges, setPanelGutterBadge } from '../extensions/panels/panelGutterBadges';
 import type { BrowserHostRailStatus } from '../../shared/browserHost';
-import { PanelGutterBadgeBubble } from '../extensions/panels/PanelGutterBadgeBubble';
+import { useDesktopHistory, type DesktopPage } from './useDesktopHistory';
+import type { DraftProfile } from './DesktopSessionDraft';
+import { bindPanelTool } from './browserRequest';
+import { DesktopCapacity } from './DesktopCapacity';
+import { DesktopNavigation, openDesktopDesk } from './DesktopNavigation';
 import { PhoneSessions, PhoneTabs, type PhoneSessionProps, usePhoneWidth, phonePanels, visibleSessions } from './BrowserPhone';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
 const DesktopUsage = React.lazy(() => import('./BrowserRailStatus'));
+
+function useVisited(id: string) {
+  const [visited, setVisited] = useState<string[]>([]);
+  React.useLayoutEffect(() => {
+    if (id && !visited.includes(id)) setVisited([...visited, id]);
+  }, [id, visited]);
+  return visited;
+}
 
 function PhoneBadges({ request }: { request: Request }) {
   const load = useCallback(async (signal: AbortSignal) =>
@@ -105,9 +116,13 @@ function Automations({ request }: { request: Request }) {
   );
 }
 
-export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, openSession, onOpenFile, components, registerPanelBridge, connectionControl, phoneSessions, children }:
-  { request: Request; pdf: React.ReactNode; pdfName: string | null; workspacePath: string;
-    openSession: (id: string) => void; onOpenFile: (path: string) => void;
+export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, workspaceName, sessionHistory, connectionError, selectedSession, draftProfile, restoreSession, filePath, openSession, onOpenFile, components, registerPanelBridge, connectionControl, phoneSessions, children }:
+  { request: Request; pdf: React.ReactNode; pdfName: string | null; workspacePath: string; workspaceName?: string;
+    sessionHistory?: BrowserHostSessionHistory;
+    selectedSession?: string; filePath?: string | null; connectionError?: string;
+    draftProfile?: DraftProfile | null;
+    restoreSession?: (id: string | undefined, draft: DraftProfile | null) => void;
+    openSession: (id: string) => void; onOpenFile: (path: string | null) => void;
     components?: PanelHostComponents; registerPanelBridge?: RegisterBrowserPanelBridge;
     connectionControl?: React.ReactNode; phoneSessions?: PhoneSessionProps; children: React.ReactNode }) {
   const narrow = usePhoneWidth();
@@ -140,9 +155,16 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
     return () => controller.abort();
   }, [request]);
 
-  const panels = (installed ?? []).flatMap((extension) =>
+  const panels = React.useMemo(() => (installed ?? []).filter(entry => entry.enabled).flatMap((extension) =>
     (extension.panels ?? []).map((panel) => ({ extensionId: extension.id, panel, viewId: `${extension.id}/${panel.id}` })),
-  ).sort((a, b) => (a.panel.order ?? 100) - (b.panel.order ?? 100));
+  ).sort((a, b) => (a.panel.order ?? 100) - (b.panel.order ?? 100)), [installed]);
+  const { desk, backlog } = React.useMemo(() => {
+    const tool = (id: string) => {
+      const owner = !onPhone && panels.find(panel => panel.viewId === id);
+      return owner ? bindPanelTool(request, owner.extensionId) : undefined;
+    };
+    return { desk: tool(phonePanels.desk), backlog: tool(phonePanels.backlog) };
+  }, [panels, request, onPhone]);
   const tabs = panels.filter(p => p.viewId === phonePanels.desk || p.viewId === phonePanels.backlog);
   const view = phone && !tabs.some(p => p.viewId === selection) ? 'sessions' : selection;
   const showSessions = view === 'sessions' && (installed !== null || !!error);
@@ -150,7 +172,36 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   React.useLayoutEffect(() => {
     if (onSessions) onSessions(showSessions, showSessions ? chat : undefined);
   }, [onSessions, showSessions, chat]);
-  const active = panels.find(({ viewId }) => view === viewId);
+  const supportsTickets = !!backlog && panels.some(p => p.viewId === phonePanels.backlog && p.panel.browserItemNavigation);
+  const [ticket, setTicket] = useState('');
+  const sheets = useVisited(ticket);
+  const browserItem = React.useMemo<BrowserItem | undefined>(() => supportsTickets ? {
+    key: ticket,
+    select: setTicket,
+    render: sheet => sheets.map(key =>
+      <React.Activity key={key} mode={key === ticket ? 'visible' : 'hidden'}>{sheet(key)}</React.Activity>),
+  } : undefined, [supportsTickets, ticket, sheets]);
+  const restore = useCallback((page: DesktopPage) => {
+    setSelection(page.view);
+    setTicket(page.item ?? '');
+    setChat(page.session);
+    if (restoreSession) restoreSession(page.session, page.draft ?? null);
+    else if (page.session) openSession(page.session);
+    if (page.file !== filePath) onOpenFile(page.file ?? null);
+  }, [restoreSession, openSession, filePath, onOpenFile]);
+  const canGoBack = useDesktopHistory(!onPhone, scope, {
+    view, session: selectedSession || chat, draft: draftProfile, file: filePath, item: ticket,
+  }, restore);
+  const running = React.useMemo(() => onPhone ? 0 :
+    visibleSessions(sessionHistory).filter(session => session.processing).length, [sessionHistory, onPhone]);
+  // Only mount visited panels. Activity keeps DOM state (including scroll and
+  // form fields) while detaching hidden panels' global bridges and effects.
+  const visited = useVisited(onPhone ? '' : view);
+  const retained = (id: string, content: React.ReactNode) => {
+    if (onPhone) return view === id ? <React.Fragment key={id}>{content}</React.Fragment> : null;
+    if (id !== view && !visited.includes(id)) return null;
+    return <React.Activity key={id} mode={id === view ? 'visible' : 'hidden'}>{content}</React.Activity>;
+  };
   React.useLayoutEffect(() => {
     if (!onPhone || (!installed && !error) || history.state?.phonePage?.scope === scope) return;
     history.replaceState({ phonePage: { scope, view, chat } }, '');
@@ -178,13 +229,18 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
     openSession(id);
     setView('sessions', id);
   }, [openSession, setView]);
-  const openPanel = useCallback((id: string) => {
-    const target = (installed ?? []).flatMap(entry => (entry.panels ?? [])
-      .filter(panel => panel.id === id || `${entry.id}.${panel.id}` === id)
-      .map(panel => `${entry.id}/${panel.id}`))[0];
-    if (target) setView(target);
+  const openTicket = useCallback((key: string) => {
+    setTicket(key);
+    setView(phonePanels.backlog);
+  }, [setView]);
+  const openPanel = useCallback((id: string, item?: string) => {
+    const target = panels.find(p => p.panel.id === id || `${p.extensionId}.${p.panel.id}` === id);
+    if (supportsTickets && target?.viewId === phonePanels.backlog && typeof item === 'string' && /^AIF-\d+$/.test(item)) {
+      return openTicket(item);
+    }
+    if (target) setView(target.viewId);
     else setNavigationError('Extension panel is unavailable');
-  }, [installed, setView]);
+  }, [panels, setView, supportsTickets, openTicket]);
   const openFile = useCallback((path: string) => {
     if (path.startsWith('session://')) goToSession(path.slice('session://'.length).split('/')[0]);
     else if (pdfName && path === `${workspacePath}/${pdfName}`) setView('pdf');
@@ -193,51 +249,39 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
   const close = useCallback(() => setView('sessions'), [setView]);
   useEffect(() => setNavigationError(''), [view]);
 
-  function railButton(id: string, label: string, icon: string, panelId?: string) {
-    const active = view === id;
-    return (
-      <button key={id} type="button" title={label} aria-label={label} aria-pressed={active}
-        onClick={() => setView(active ? 'sessions' : id)}>
-        <MaterialSymbol icon={icon} size={20} fill={active} />
-        {panelId && <PanelGutterBadgeBubble panelId={panelId} />}
-      </button>
-    );
-  }
-
   // Don't mount Sessions (including permission requests) while discovering the initial Desk tab.
   if (phone && installed === null && !error) return <p role="status">Loading workspace…</p>;
 
   return (
     <div className={phone ? 'browser-host-layout browser-phone' : 'browser-host-layout'}>
-      {!phone && <nav className="browser-host-rail" aria-label="Workspace views">
-        {railButton('sessions', 'Sessions', 'forum')}
-        {panels.map(({ extensionId, viewId, panel }) =>
-          railButton(viewId, panel.title, panel.icon || 'extension', `${extensionId}.${panel.id}`))}
-        {pdf && railButton('pdf', 'PDF Viewer', 'picture_as_pdf')}
-        {railButton('automations', 'Automations', 'schedule')}
-        {railButton('installed', 'Installed extensions', 'extension')}
-        {connectionControl}
+      {!phone && <DesktopNavigation workspace={workspaceName || workspacePath.split(/[\\/]/).pop() || 'Nimbalyst'}
+        sessions={sessionHistory} desk={desk} backlog={backlog} connectionControl={connectionControl} connectionError={connectionError} canGoBack={canGoBack} view={view} select={setView} openSession={goToSession} pdf={!!pdf}
+        openTicket={supportsTickets ? openTicket : undefined}
+        panels={panels.map(({ extensionId, viewId, panel }) => ({
+          id: viewId, label: panel.title, icon: panel.icon || 'extension', panelId: `${extensionId}.${panel.id}`,
+        }))}>
         <React.Suspense fallback={null}><DesktopUsage request={request} /></React.Suspense>
-      </nav>}
+      </DesktopNavigation>}
       <section className="browser-host-extension">
-        {view === 'sessions' && (phone
+        {retained('sessions', phone
           ? <PhoneSessions {...phone} request={request} chat={chat} open={goToSession} back={backToSessions}
               connectionControl={connectionControl} />
           : children)}
-        {view === 'pdf' && pdf}
-        {view === 'automations' && <Automations request={request} />}
+        {retained('pdf', pdf)}
+        {retained('automations', <Automations request={request} />)}
         {navigationError && <p role="alert">{navigationError}</p>}
-        {active && <BrowserPanel key={view} browserPhone={!!phone} request={request} extensionId={active.extensionId}
-          panel={active.panel} workspacePath={workspacePath} openPanel={openPanel}
+        {panels.map(({ viewId, extensionId, panel }) => retained(viewId, <BrowserPanel browserPhone={!!phone} request={request} extensionId={extensionId}
+          browserItem={viewId === phonePanels.backlog ? browserItem : undefined}
+          panel={panel} workspacePath={workspacePath} openPanel={openPanel}
           close={close} openFile={openFile} openSession={goToSession} components={components}
-          registerBridge={registerPanelBridge} />}
+          registerBridge={registerPanelBridge} />))}
         {view === 'installed' && (
           <section className="browser-host-automations" aria-label="Installed extensions">
             {error && <p role="status">{error}</p>}
             <ul>{installed?.map((extension) => (
               <li key={extension.id}>
                 {extension.name} {extension.version} · {extension.enabled ? 'Enabled' : 'Disabled'}
-                {extension.panels?.map((panel) => (
+                {extension.enabled && extension.panels?.map((panel) => (
                   <button key={panel.id} type="button" onClick={() => setView(`${extension.id}/${panel.id}`)}>
                     Open {panel.title}
                   </button>
@@ -247,6 +291,11 @@ export function BrowserWorkspaceViews({ request, pdf, pdfName, workspacePath, op
           </section>
         )}
       </section>
+      {!phone && <footer className="browser-host-status">
+        {desk && <DesktopCapacity tool={desk} open={() => openDesktopDesk(view, setView)} />}
+        {sessionHistory && <span>{running} {running === 1 ? 'session' : 'sessions'} running</span>}
+        <span role="status">{connectionError || (sessionHistory ? 'Connected' : 'Connecting…')}</span>
+      </footer>}
       {phone && <PhoneBadges request={request} />}
       {phone && !(view === 'sessions' && chat) && <PhoneTabs view={view} panels={tabs} alerts={phone.alerts}
         waiting={phone.waiting ?? visibleSessions(phone.history).filter(s => s.hasPendingInteractivePrompt).length}

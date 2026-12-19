@@ -1,4 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import type { AIProviderType } from '@nimbalyst/runtime/ai/server/types';
+import { resolveSessionModelSelection } from '../services/ai/sessionModelSelection';
+import { NIMBALYST_DEVELOPMENT_INSTRUCTIONS } from '@nimbalyst/runtime/ai/sessionInstructions';
+import { getSessionStateManager } from '@nimbalyst/runtime/ai/server/SessionStateManager';
+import { EFFORT_LEVELS } from '@nimbalyst/runtime/ai/server/effortLevels';
+import { getDefaultEffortLevel, getDefaultThinkingMode } from '../utils/store';
 import { z } from 'zod';
 import { partitionUnansweredQuestions } from '@nimbalyst/runtime/ai/server/interactivePromptTools';
 import { LEGACY_GEMINI_PROVIDER } from '@nimbalyst/runtime/ai/server/providerRetirement';
@@ -10,6 +18,39 @@ import { findWindowByWorkspace } from '../window/WindowManager';
 import { getQueuedPromptsStore } from '../services/RepositoryManager';
 import { getSessionContextInspection } from '../mcp/sessionContextInspection';
 import { invokeBrowserPanelCommand, type BrowserPanelCommand } from './browserPanelCommands';
+
+const modelId = /^[\w.-]+:[\w.:/-]{1,180}$/;
+const creationOptions = z.object({
+  development: z.boolean().optional(),
+  model: z.string().regex(modelId).optional(),
+  mode: z.enum(['agent', 'planning']).optional(),
+  effortLevel: z.string().refine(value => EFFORT_LEVELS.some(({ key }) => key === value)).optional(),
+  thinkingMode: z.enum(['enabled', 'disabled']).optional(),
+  generateSummary: z.boolean().optional(),
+  autoArchiveAfterMinutes: z.number().int().min(0).max(525600).optional(),
+  instructionFile: z.string().trim().max(4096).optional(),
+  skipDefaultInstructions: z.boolean().optional(),
+});
+
+async function draftSettings(input: unknown, workspace: string) {
+  const { development, model, mode, ...metadata } = creationOptions.parse(input);
+  if (development) {
+    Object.assign(metadata, NIMBALYST_DEVELOPMENT_INSTRUCTIONS);
+  } else if (metadata.instructionFile) {
+    // The browser may select a project profile, never an arbitrary host file.
+    const root = await realpath(workspace);
+    const file = await realpath(resolve(root, metadata.instructionFile));
+    const path = relative(root, file);
+    if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep)) throw new Error('Choose a workspace instruction file');
+    metadata.instructionFile = file;
+  }
+  return { ...(model && { model, provider: model.split(':')[0] }), ...(mode && { mode }), metadata };
+}
+
+const planResponseSchema = z.discriminatedUnion('approved', [
+  z.object({ approved: z.literal(true) }).strict(),
+  z.object({ approved: z.literal(false), feedback: z.string().optional() }).strict(),
+]);
 
 const formResponseSchema = z.object({
   answers: z.record(z.string(), z.discriminatedUnion('type', [
@@ -78,6 +119,23 @@ export async function invokeBrowserSessionHistory(
       const { sessionId, promptId, promptType, response } = (first ?? {}) as {
         sessionId?: unknown; promptId?: unknown; promptType?: unknown; response?: unknown;
       };
+      if (promptType === 'exit_plan_mode_request') {
+        const parsed = planResponseSchema.safeParse(response);
+        if (!parsed.success || typeof promptId !== 'string' || !promptId || promptId.length > 512) {
+          throw new Error('Invalid plan response');
+        }
+        const { id, session } = await requireWorkspaceSession(sessionId);
+        if (session.provider !== 'claude-code') throw new Error('Plan approval requires a Claude Code session');
+        const messages = await TranscriptMigrationRepository.getService().getViewMessages(id, session.provider);
+        const tool = messages.findLast(row => row.toolCall?.providerToolCallId === promptId)?.toolCall;
+        if (tool?.toolName !== 'ExitPlanMode' || tool.status !== 'running' || tool.result) {
+          throw new Error('Plan is no longer pending');
+        }
+
+        // The browser has no direct provider IPC. Claude persists the desktop
+        // response when it resolves the live confirmation, so don't insert it twice.
+        return invoke('ai:exitPlanModeConfirmResponse', promptId, id, parsed.data, workspacePath);
+      }
       if (promptType !== 'request_user_input_request') {
         throw new Error('This interactive prompt is unavailable in the browser');
       }
@@ -90,6 +148,13 @@ export async function invokeBrowserSessionHistory(
       return getSessionContextInspection(await requireSession(first), workspacePath, { audience: 'browser' });
     case 'ai:getModels':
       return invoke(channel);
+    case 'sessions:composer-options':
+      return {
+        ...await invoke('ai:getModels') as object,
+        defaultModel: resolveSessionModelSelection(provider as AIProviderType, defaultModel).model,
+        defaultEffortLevel: getDefaultEffortLevel(),
+        defaultThinkingMode: getDefaultThinkingMode(),
+      };
     case 'action-prompts:list':
       if ((first as { workspacePath?: unknown } | undefined)?.workspacePath !== workspacePath) throw new Error('Invalid workspace');
       return invoke(channel, { workspacePath });
@@ -117,9 +182,10 @@ export async function invokeBrowserSessionHistory(
     }
     case 'sessions:create': {
       const id = randomUUID();
+      const draft = first === undefined ? {} : await draftSettings(first, workspacePath);
       return invoke(channel, {
         workspaceId: workspacePath,
-        session: { id, ...modelSelection, title: 'New Session' },
+        session: { id, ...modelSelection, ...draft, title: 'New Session' },
         launchSource: 'session_history',
       });
     }
@@ -146,13 +212,18 @@ export async function invokeBrowserSessionHistory(
       }
       if (typeof input?.isArchived === 'boolean') updates.isArchived = input.isArchived;
       if (input?.mode === 'agent' || input?.mode === 'planning') updates.mode = input.mode;
-      if (typeof input?.model === 'string' && /^[\w.-]+:[\w.:/-]{1,180}$/.test(input.model)) updates.model = input.model;
+      if (typeof input?.model === 'string' && modelId.test(input.model)) updates.model = input.model;
       const fields = Object.entries(input?.metadata ?? {}).filter(([key, value]) =>
         ['effortLevel', 'thinkingMode', 'opencodeAgent'].includes(key) &&
         (value === null || (typeof value === 'string' && value.length <= 80)));
       if (fields.length) updates.metadata = Object.fromEntries(fields);
       if (!Object.keys(updates).length) throw new Error('Invalid session change');
-      return invoke(channel, await requireSession(first), updates);
+      const id = await requireSession(first);
+      // The desktop model update destroys its cached provider immediately.
+      if (updates.model && getSessionStateManager().getRunningSessionIds().includes(id)) {
+        throw new Error('Wait for the current turn to finish before changing models');
+      }
+      return invoke(channel, id, updates);
     }
     case 'sessions:list-children':
       if (second !== workspacePath) throw new Error('Invalid workspace');

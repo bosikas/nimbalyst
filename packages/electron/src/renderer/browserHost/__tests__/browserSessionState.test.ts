@@ -26,7 +26,7 @@ it('hydrates timestamps on nested subagent tool events from browser session JSON
   expect(child.subagent!.childEvents[0].createdAt.getTime()).toBe(3_000);
 });
 
-it('restricts phone permission widgets to one-time decisions without mutating desktop history', () => {
+it('restricts browser permission widgets to one-time decisions without mutating desktop history', () => {
   const messages: BrowserHostSession['messages'] = [{
     id: 5, sequence: 5, createdAt: new Date(), type: 'interactive_prompt', subagentId: null,
     interactivePrompt: {
@@ -39,9 +39,9 @@ it('restricts phone permission widgets to one-time decisions without mutating de
       providerToolCallId: 'request', progress: [],
     },
   }];
-  expect(hydrateBrowserTranscript(messages, true)[0].toolCall?.arguments)
+  expect(hydrateBrowserTranscript(messages)[0].toolCall?.arguments)
     .toEqual({ rawCommand: 'pnpm test', suppressAlwaysAllowRule: true });
-  expect(hydrateBrowserTranscript(messages)[0].toolCall?.arguments).toEqual({ rawCommand: 'pnpm test' });
+  expect(messages[0].toolCall?.arguments).toEqual({ rawCommand: 'pnpm test' });
 });
 
 function session(id: string): BrowserHostSession & { workspacePath: string } {

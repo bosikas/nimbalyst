@@ -15,7 +15,11 @@ export async function listBrowserExtensions(): Promise<BrowserHostExtension[]> {
     const panels = enabled && manifest.main && Array.isArray(manifest.contributions?.panels)
       ? manifest.contributions.panels.flatMap((panel) =>
         panel?.id && panel.title
-          ? [{ id: panel.id, title: panel.title, icon: panel.icon, order: panel.order, sessionAccess: manifest.permissions?.ai === true }]
+          ? [{
+            id: panel.id, title: panel.title, icon: panel.icon, order: panel.order,
+            sessionAccess: manifest.permissions?.ai === true,
+            browserItemNavigation: 'browserItemNavigation' in panel && panel.browserItemNavigation === true,
+          }]
           : [],
       )
       : [];

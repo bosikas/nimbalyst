@@ -20,10 +20,12 @@ vi.mock('../../components/AgentMode/WorkstreamSessionTabs', () => ({
 vi.mock('../../store/atoms/sessions', async () => {
   const { atom } = await import('jotai');
   const registry = new Map([['parent', { sessionType: 'workstream' }]]);
+  const processing = atom(false);
   const tabs = atom(['first', 'second']);
   return {
     activeSessionIdAtom: atom<string | null>(null),
     sessionRegistryAtom: atom(registry),
+    sessionProcessingAtom: () => processing,
     workstreamSessionsAtom: () => tabs,
     updateSessionStoreAtom: atom(null, () => {}),
   };

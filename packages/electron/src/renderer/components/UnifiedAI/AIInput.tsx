@@ -10,6 +10,7 @@ import type { TokenUsageCategory } from '@nimbalyst/runtime/ai/server/types';
 import type { EffortLevel, ThinkingMode } from '../../utils/modelUtils';
 import { AttachmentPreviewList } from '../AgenticCoding/AttachmentPreviewList';
 import type { AIMode } from './ModeTag';
+import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { AIInputControls } from './AIInputControls';
 import { registerPendingVoiceCommandSetter } from './VoiceModeButton.tsx';
 import { PendingVoiceCommand } from './PendingVoiceCommand';
@@ -68,6 +69,11 @@ export interface AIInputProps {
   /** Host catalogs replace local file/command discovery for remote sessions. */
   remoteSession?: boolean;
   phoneComposer?: boolean;
+  desktopComposer?: {
+    controls: (openRequest: number) => React.ReactNode;
+    start?: boolean;
+    saving?: boolean;
+  };
   remoteFiles?: string[];
   remoteCommands?: SlashCommandEntry[];
   sessionId?: string;
@@ -187,6 +193,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     workspacePath,
     remoteSession = false,
     phoneComposer = false,
+    desktopComposer,
     prepareImageAttachment,
     remoteFiles,
     remoteCommands,
@@ -270,7 +277,12 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     // Undo/redo stack for the input. Snapshots include text, attachments, and
     // cursor; boundary events (paste, drop, typeahead, attachment add/remove,
     // history navigation) always create a new entry, while typing coalesces.
-    const { pushSnapshot, undo, redo, clear: clearUndo, getUndoCount } = useAIInputUndo(sessionId);
+    const newBrowserDraft = desktopComposer?.start;
+    const { pushSnapshot, undo, redo, clear: clearUndo, getUndoCount } = useAIInputUndo(
+      newBrowserDraft ? 'browser:new-session' : sessionId,
+    );
+    // A profile switch remounts this input. Undo must not restore a different draft.
+    useEffect(() => newBrowserDraft ? clearUndo : undefined, [newBrowserDraft, clearUndo]);
 
     const pushSnapshotRef = useRef(pushSnapshot);
     pushSnapshotRef.current = pushSnapshot;
@@ -961,7 +973,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
       // Open the model picker without moving to the mouse. The picker itself
       // takes focus on the current model so Arrow keys and Enter work at once.
       if (
-        onModelChange
+        (onModelChange || desktopComposer)
         && !readOnlyModel
         && currentProvider !== 'openai-realtime'
         && !e.nativeEvent.isComposing
@@ -1161,16 +1173,13 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
       // Skip if attachments are still being processed (e.g., image compression)
       if (e.key === 'Enter' && !e.shiftKey && !isTypeaheadVisible && !e.nativeEvent.isComposing) {
         e.preventDefault();
-        if (value.trim() && !disabled && processingAttachments.length === 0) {
-          endDictationForSubmit();
-          onSend(value);
-        }
+        handleSend();
       }
     };
 
     // Handle file attachment
     const handleFileAttachment = useCallback(async (file: File) => {
-      if (!onAttachmentAdd || !sessionId) return;
+      if (!onAttachmentAdd || (!sessionId && !prepareImageAttachment)) return;
 
       // Generate a temporary ID for tracking processing state
       const processingId = `processing-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -1464,14 +1473,14 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
     }, [value, onChange, onAttachmentRemove, pushSnapshot, captureSnapshot]);
 
     const handleSend = () => {
-      if (value.trim() && !disabled && processingAttachments.length === 0) {
+      if (value.trim() && !disabled && !desktopComposer?.saving && processingAttachments.length === 0) {
         endDictationForSubmit();
         onSend(value);
       }
     };
 
     const handleQueue = () => {
-      if (value.trim() && !disabled && onQueue) {
+      if (value.trim() && !disabled && onQueue && !desktopComposer?.saving) {
         endDictationForSubmit();
         onQueue(value);
       }
@@ -1553,15 +1562,15 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
         />
 
         {/* Inline controls row - hidden in memory mode */}
-        {!isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
+        {!desktopComposer?.start && !isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
           <AIInputControls
             phoneComposer={phoneComposer}
             sessionId={sessionId}
-            onModeChange={onModeChange}
+            onModeChange={desktopComposer ? undefined : onModeChange}
             provider={provider}
             mode={mode}
-            onModelChange={onModelChange}
-            readOnlyModel={readOnlyModel}
+            onModelChange={desktopComposer ? undefined : onModelChange}
+            readOnlyModel={desktopComposer ? undefined : readOnlyModel}
             currentModel={currentModel}
             sessionHasMessages={sessionHasMessages}
             currentProvider={currentProvider}
@@ -1571,12 +1580,12 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             openCodeRole={openCodeRole}
             developmentProfile={developmentProfile}
             isLoading={isLoading}
-            showEffortLevel={showEffortLevel}
+            showEffortLevel={desktopComposer ? undefined : showEffortLevel}
             onEffortLevelChange={onEffortLevelChange}
             effortLevel={effortLevel}
             reasoningControlsDisabled={reasoningControlsDisabled}
             reasoningControlsDisabledTitle={reasoningControlsDisabledTitle}
-            showThinkingToggle={showThinkingToggle}
+            showThinkingToggle={desktopComposer ? undefined : showThinkingToggle}
             onThinkingModeChange={onThinkingModeChange}
             thinkingMode={thinkingMode}
             onLaunchActionInNewSession={onLaunchActionInNewSession}
@@ -1606,7 +1615,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             padding: dragActive ? '4px' : '0'
           }}
         >
-          {phoneComposer && prepareImageAttachment && onAttachmentAdd && <>
+          {(phoneComposer || desktopComposer) && prepareImageAttachment && onAttachmentAdd && <>
             <input ref={imagePicker} type="file" accept="image/*" hidden aria-label="Choose image"
               onChange={event => {
                 const file = event.currentTarget.files?.[0];
@@ -1615,8 +1624,9 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
               }} />
             <button type="button" className="ai-chat-attach-image" aria-label="Attach image"
               disabled={disabled} onClick={() => imagePicker.current?.click()}>
+              {desktopComposer ? <MaterialSymbol icon="attach_file" size={18} /> :
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+                strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>}
             </button>
           </>}
           <div className="ai-chat-input-textarea-wrap relative flex flex-1 min-w-0">
@@ -1670,7 +1680,13 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             />
           )}
           </div>
-          {!phoneComposer && !isMemoryMode && <DictationButton targetKey={dictationKey} disabled={disabled} />}
+          {desktopComposer?.controls(modelPickerOpenRequest)}
+          {desktopComposer && isLoading && onQueue && <button type="button" className="ai-chat-queue-button"
+            disabled={disabled || desktopComposer.saving || !value.trim() || processingAttachments.length > 0}
+            aria-label="Queue follow-up" title="Queue follow-up" onClick={handleQueue}>
+            <MaterialSymbol icon="playlist_add" size={18} />
+          </button>}
+          {!desktopComposer?.start && !isMemoryMode && <DictationButton targetKey={dictationKey} disabled={disabled} />}
           {isMemoryMode ? (
             // Memory mode: show save button
             <MemorySaveButton
@@ -1698,13 +1714,14 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             <button
               className="ai-chat-send-button w-9 h-9 flex items-center justify-center bg-[var(--nim-primary)] border-none rounded-md text-white cursor-pointer transition-all duration-200 shrink-0 hover:enabled:bg-[var(--nim-primary-hover)] hover:enabled:scale-105 disabled:opacity-40 disabled:cursor-not-allowed"
               onClick={handleSend}
-              disabled={disabled || !value.trim() || processingAttachments.length > 0}
+              disabled={disabled || desktopComposer?.saving || !value.trim() || processingAttachments.length > 0}
               title={processingAttachments.length > 0 ? "Processing attachments..." : "Send message (Enter)"}
-              aria-label="Send message"
+              aria-label={desktopComposer?.start ? 'Start session' : 'Send message'}
             >
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M8 13V3M4 7L8 3L12 7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
+              {desktopComposer?.start && 'Start session'}
             </button>
           )}
         </div>

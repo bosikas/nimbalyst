@@ -1,5 +1,11 @@
 import React from 'react';
 
+// The desktop gutter opens to the side. Horizontal toolbars can opt in to opening below.
+export const UsagePopoverPosition = React.createContext<{
+  placement: 'right-end' | 'bottom';
+  offsetPx?: number;
+}>({ placement: 'right-end' });
+
 const radius = 12;
 const circumference = 2 * Math.PI * radius;
 

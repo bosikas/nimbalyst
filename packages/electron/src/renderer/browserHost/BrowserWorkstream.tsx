@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useState } from 'react';
+import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { WorkstreamHeader } from '../components/AgentMode/WorkstreamHeader';
 import { SessionTabBar } from '../components/AgentMode/WorkstreamSessionTabs';
-import { activeSessionIdAtom, sessionRegistryAtom, updateSessionStoreAtom, workstreamSessionsAtom } from '../store/atoms/sessions';
+import { activeSessionIdAtom, sessionProcessingAtom, sessionRegistryAtom, updateSessionStoreAtom, workstreamSessionsAtom } from '../store/atoms/sessions';
 import { setWorktreeRecordAtom, type WorktreeRecord } from '../store/atoms/worktrees';
 
 interface Props {
@@ -23,6 +24,8 @@ export default function BrowserWorkstream({ workstreamId, selected, onSelect, on
   const [feedback, setFeedback] = useState('');
   const [creating, setCreating] = useState(false);
   const active = registry.get(selected)?.sessionType === 'workstream' ? tabs[0] ?? null : selected;
+  const processing = useAtomValue(sessionProcessingAtom(active ?? workstreamId));
+  const current = registry.get(active ?? workstreamId);
   const visibleTabs = active && !tabs.includes(active) ? [active, ...tabs] : tabs;
 
   useLayoutEffect(() => setActiveSession(active), [active, setActiveSession]);
@@ -64,8 +67,13 @@ export default function BrowserWorkstream({ workstreamId, selected, onSelect, on
 
   return (
     <section className="browser-host-workstream workstream-session-tabs flex min-h-0 flex-col overflow-hidden">
+      <div className="desktop-session-status">
+        {current?.phase && <span>{current.phase}</span>}
+        {current?.hasPendingInteractivePrompt ? 'Waiting for you' : processing ? 'Running' : current?.isArchived ? 'Archived' : 'Sessions'}
+      </div>
       <WorkstreamHeader workstreamId={workstreamId} activeSessionId={active} worktreeId={worktreeId}
         onOpenSession={onSelect} archiveDisabled={Boolean(worktreeId)} />
+      <div className="desktop-session-heading"><span><MaterialSymbol icon="chat_bubble_outline" size={15}/>Session</span></div>
       <SessionTabBar sessions={visibleTabs} activeSessionId={active} onSessionSelect={onSelect}
         onNewSession={() => void createTab()} creatingSession={creating}
         onSessionRename={(id, title) => void update(id, { title })}

@@ -9,7 +9,7 @@ import { createPanelHostComponents } from '../extensions/panels/panelHostCompone
 import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { activeWorkspacePathAtom } from '../store/atoms/openProjects';
 import {
-  activeSessionIdAtom, sessionDraftHydratedAtom, sessionDraftInputAtom, sessionHasPendingInteractivePromptAtom, sessionListWorkspaceAtom,
+  activeSessionIdAtom, sessionDraftHydratedAtom, sessionDraftInputAtom, sessionDraftAttachmentsAtom, updateSessionStoreAtom, sessionHasPendingInteractivePromptAtom, sessionListWorkspaceAtom,
   sessionRegistryAtom,
 } from '../store/atoms/sessions';
 import type { ChatAttachment } from '@nimbalyst/runtime/ai/server/types';
@@ -29,6 +29,29 @@ import {
 import '../index.css';
 import '../styles/components.css';
 import './browserHost.css';
+import './desktopSessions.css';
+import { NIMBALYST_DEVELOPMENT_PROFILE } from '@nimbalyst/runtime/ai/sessionInstructions';
+import type { SessionCreationValues } from '../components/AgenticCoding/SessionPolicyControls';
+import type { Draft, DraftProfile } from './DesktopSessionDraft';
+import { SessionModelControls, useComposerOptions, type ComposerSettings } from './DesktopModelControls';
+
+const DesktopSessionDraft = lazy(() => import('./DesktopSessionDraft'));
+const emptyDraft = (): Draft => ({ prompt: '', images: [], settings: {} });
+
+function creationSettings(profile: DraftProfile, { settings, policy }: Draft) {
+  if (profile === 'custom') return { ...policy, ...settings, development: false };
+  if (profile === 'development') return {
+    ...settings, development: true,
+    generateSummary: policy?.generateSummary,
+    autoArchiveAfterMinutes: policy?.autoArchiveAfterMinutes,
+  };
+  return { ...settings, development: false };
+}
+
+const ComposerContext = React.createContext<{
+  catalog: ReturnType<typeof useComposerOptions>;
+  command: ReturnType<typeof useWorkspaceBridge>['workspaceCommand'];
+} | null>(null);
 
 const AgentSessionPanel = lazy(async () => {
   const [session, inspection] = await Promise.all([
@@ -42,11 +65,44 @@ const BrowserPdf = lazy(() => import('./BrowserPdf'));
 const BrowserSessionHistory = lazy(() => import('./BrowserSessionHistory'));
 const BrowserWorkstream = lazy(() => import('./BrowserWorkstream'));
 
+async function prepareImageAttachment(file: File): Promise<ChatAttachment> {
+  if (!file.type.startsWith('image/') || !file.size || file.size > browserPromptImageLimit) {
+    throw new Error('Choose an image up to 20 MB');
+  }
+  const thumbnail = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  return {
+    id: Date.now() + '-' + Math.random().toString(36).slice(2),
+    filename: file.name,
+    filepath: '',
+    mimeType: file.type,
+    size: file.size,
+    type: 'image',
+    thumbnail,
+    addedAt: Date.now(),
+  };
+}
+function promptBody(prompt: string, attachments: ChatAttachment[]) {
+  if (attachments.length > 10 || attachments.reduce((total, attachment) => total + attachment.size, 0) > browserPromptImageLimit) {
+    throw new Error('Send up to 10 images totaling 20 MB or less');
+  }
+  const images = attachments.map(({ filename, mimeType, thumbnail }) => ({
+    filename, mimeType, base64: thumbnail?.split(',', 2)[1],
+  }));
+  return images.length ? { prompt, images } : { prompt };
+}
+
 function Session({ token, id, workspacePath, collapseTranscript, className, onOpenFile, phone = false }: {
   token: string; id: string; workspacePath: string; collapseTranscript?: boolean; className?: string;
   phone?: boolean;
   onOpenFile: (path: string) => void;
 }) {
+  const composer = React.useContext(ComposerContext);
+  const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [antigravityAuthRequired, setAntigravityAuthRequired] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
@@ -76,7 +132,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
       snapshot: {
         ...data,
         workspacePath,
-        messages: hydrateBrowserTranscript(data.messages, phone),
+        messages: hydrateBrowserTranscript(data.messages),
       },
     };
   }, [token, path, workspacePath]);
@@ -104,44 +160,34 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
   useEffect(() => watchBrowserDraft(id, async (draft) => { await mutate('draft', { draft }); }), [id, mutate]);
   const error = useBrowserRefresh(loadSession, updateSnapshot, 3000, refresh);
 
-  async function prepareImageAttachment(file: File): Promise<ChatAttachment> {
-    if (!file.type.startsWith('image/') || !file.size || file.size > browserPromptImageLimit) {
-      throw new Error('Choose an image up to 20 MB');
-    }
-    const thumbnail = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
-    return {
-      id: Date.now() + '-' + Math.random().toString(36).slice(2),
-      filename: file.name,
-      filepath: '',
-      mimeType: file.type,
-      size: file.size,
-      type: 'image',
-      thumbnail,
-      addedAt: Date.now(),
+  async function changeSettings(patch: ComposerSettings) {
+    if (!composer || saving) return;
+    const { model, mode, ...metadata } = patch;
+    const updates = model ? { model } : mode ? { mode } : {
+      metadata: 'thinkingMode' in metadata ? { thinkingMode: metadata.thinkingMode ?? null } : metadata,
     };
+    setSaving(true);
+    try {
+      await composer.command('sessions:update-metadata', id, updates);
+      store.set(updateSessionStoreAtom, { sessionId: id, updates });
+      setFeedback('');
+      setRefresh(previous => previous + 1);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Could not change session settings');
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function submit(prompt: string, attachments: ChatAttachment[] = []) {
-    if (attachments.length > 10 || attachments.reduce((total, attachment) => total + attachment.size, 0) > browserPromptImageLimit) {
-      const error = 'Send up to 10 images totaling 20 MB or less';
-      setFeedback(error);
-      throw new Error(error);
-    }
     const optimisticId = showBrowserPrompt(id, prompt);
     try {
-      const images = attachments.map(({ filename, mimeType, thumbnail }) => ({
-        filename, mimeType, base64: thumbnail?.split(',', 2)[1],
-      }));
-      const response = await mutate('prompt', images.length ? { prompt, images } : { prompt });
+      const response = await mutate('prompt', promptBody(prompt, attachments));
       const { receipt } = await response.json() as { receipt?: BrowserHostPromptReceipt };
       settleBrowserPrompt(id, optimisticId, receipt);
       setSignedIn(false);
     } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Session request failed');
       settleBrowserPrompt(id, optimisticId);
       throw error;
     } finally {
@@ -168,6 +214,11 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
           onFileClick={onOpenFile}
           browserSession={{
             phone,
+            desktopComposer: !phone && composer ? {
+              saving,
+              controls: openRequest => <SessionModelControls sessionId={id} openRequest={openRequest} busy={saving}
+                options={composer.catalog.options} change={changeSettings} />,
+            } : undefined,
             submit,
             prepareImageAttachment,
             interrupt: async () => {
@@ -251,6 +302,33 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
   const [revision, setRevision] = useState(0);
   const refreshHistory = React.useCallback(() => setRevision((value) => value + 1), []);
   const [selected, setSelected] = useState('');
+  const [drafts, setDrafts] = useState<Record<DraftProfile, Draft>>(() => ({
+    standard: emptyDraft(), development: emptyDraft(), custom: emptyDraft(),
+  }));
+  const [profile, setProfile] = useState<DraftProfile | null>(null);
+  const draftActive = React.useRef(false);
+  const [starting, setStarting] = useState(false);
+  const [draftError, setDraftError] = useState('');
+  const restoreSession = React.useCallback((id: string | undefined, draft: DraftProfile | null) => {
+    draftActive.current = !!draft;
+    if (draft) store.set(activeSessionIdAtom, null);
+    setProfile(draft);
+    setDraftError('');
+    if (id !== undefined) setSelected(id);
+  }, []);
+  const openSession = React.useCallback((id: string) => restoreSession(id, null), [restoreSession]);
+  const selectProfile = React.useCallback((next: DraftProfile, policy?: Partial<SessionCreationValues>) => {
+    if (starting) return;
+    draftActive.current = true;
+    if (policy) setDrafts(previous => ({ ...previous, [next]: { ...previous[next], policy } }));
+    store.set(activeSessionIdAtom, null);
+    setDraftError('');
+    setProfile(next);
+  }, [starting]);
+  const createSession = React.useCallback((policy?: Partial<SessionCreationValues>) => {
+    if (!policy) return selectProfile('standard');
+    selectProfile(policy.instructionFile === NIMBALYST_DEVELOPMENT_PROFILE ? 'development' : 'custom', policy);
+  }, [selectProfile]);
   const panelComponents = React.useMemo(() => createPanelHostComponents(PanelSession, {
     token, workspacePath, onOpenFile: setFilePath,
   }), [token, workspacePath]);
@@ -265,19 +343,54 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
     setSessions(snapshot);
   }, [workspacePath]);
   const error = useBrowserRefresh(loadSessions, applyHistory, 3000, revision);
+  const [collapsed, setCollapsed] = useState(false);
   const sessionId = selected;
   const workstreamId = sessionId ? sessionSelectionRootId(sessionId, store.get(sessionRegistryAtom)) : undefined;
   const loadPdf = React.useCallback(async () => (await request(token, '/pdf')).arrayBuffer(), [token]);
   const extensionRequest = React.useCallback((path: string, init?: RequestInit) => request(token, path, init), [token]);
   const { workspaceCommand, registerPanelBridge } = useWorkspaceBridge(extensionRequest, refreshHistory);
+  const catalog = useComposerOptions(workspaceCommand);
+  async function startSession() {
+    if (starting || !profile) return;
+    const draft = drafts[profile];
+    if (!draft.prompt.trim()) return;
+    setStarting(true);
+    setDraftError('');
+    try {
+      const body = promptBody(draft.prompt.trim(), draft.images);
+      const result = await workspaceCommand('sessions:create', creationSettings(profile, draft));
+      const id = result.id;
+      if (!id) throw new Error('Could not create session');
+      let promptError = '';
+      try {
+        await extensionRequest('/sessions/' + encodeURIComponent(id) + '/prompt', postJson(body));
+      } catch (cause) {
+        // Creation succeeded. Keep the unsent prompt on that session for retry.
+        store.set(sessionDraftInputAtom(id), draft.prompt);
+        store.set(sessionDraftAttachmentsAtom(id), draft.images);
+        store.set(sessionDraftHydratedAtom(id), true);
+        promptError = cause instanceof Error ? cause.message : 'Could not send first prompt';
+      }
+      setDrafts(previous => ({ ...previous, [profile]: emptyDraft() }));
+      if (draftActive.current) openSession(id);
+      if (promptError) setDraftError(promptError);
+    } catch (cause) {
+      setDraftError(cause instanceof Error ? cause.message : 'Could not create session');
+    } finally {
+      setStarting(false);
+    }
+  }
   return (
+    <ComposerContext.Provider value={{ catalog, command: workspaceCommand }}>
     <main className="browser-host-workspace">
       <BrowserWorkspaceViews request={extensionRequest} pdfName={info.pdfName}
-        workspacePath={workspacePath} openSession={setSelected} onOpenFile={setFilePath} components={panelComponents}
+        workspacePath={workspacePath} workspaceName={info.workspaceName} sessionHistory={sessions} connectionError={error} selectedSession={selected} filePath={filePath}
+        draftProfile={profile} restoreSession={restoreSession}
+        openSession={openSession} onOpenFile={setFilePath} components={panelComponents}
         connectionControl={
           <button className="browser-host-disconnect" type="button" onClick={disconnect}
             title={`Disconnect from ${info.workspaceName}`} aria-label={`Disconnect from ${info.workspaceName}`}>
-            <MaterialSymbol icon="link_off" size={20} />
+            <MaterialSymbol icon="link_off" size={18} /> Disconnect
           </button>
         }
         registerPanelBridge={registerPanelBridge} pdf={info.pdfName ? (
@@ -285,18 +398,40 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
             <BrowserPdf fileName={info.pdfName} loadPdf={loadPdf} />
           </Suspense>
         ) : null}>
-        <div className="browser-host-sessions">
-          <aside className="browser-host-session-history" aria-label="Sessions">
+        <div className="browser-host-sessions" data-collapsed={collapsed}>
+          <button type="button" className="browser-host-toggle" aria-controls="browser-session-list"
+            aria-expanded={!collapsed} aria-label={collapsed ? 'Show session list' : 'Hide session list'}
+            onClick={() => setCollapsed(!collapsed)}>
+            <MaterialSymbol icon={collapsed ? 'left_panel_open' : 'left_panel_close'} size={18} />
+          </button>
+          <aside id="browser-session-list" hidden={collapsed} className="browser-host-session-history" aria-label="Sessions">
+            <h2>Sessions</h2>
+            <button type="button" className="desktop-development" aria-label="Nimbalyst Development" disabled={starting}
+              onClick={() => selectProfile('development')}>
+              <MaterialSymbol icon="code" size={16}/>Nimbalyst Development<MaterialSymbol icon="add" size={16}/>
+            </button>
             {error && <p role="status">{error}</p>}
             {!sessions && !error && <p role="status">Loading sessions…</p>}
             {sessions && <Suspense fallback={<p role="status">Loading sessions…</p>}>
-              <BrowserSessionHistory openSession={setSelected} refresh={refreshHistory} request={extensionRequest} />
+              <BrowserSessionHistory openSession={openSession} refresh={refreshHistory} createSession={createSession}
+                customOptions={drafts.custom.policy} />
             </Suspense>}
           </aside>
-          {sessionId && workstreamId && (
+          {(draftError || catalog.error) && <p role="alert" className="browser-host-history-error">{draftError || catalog.error}</p>}
+          {profile ? (
+            <Suspense fallback={<p role="status">Loading draft…</p>}>
+              <DesktopSessionDraft key={profile} profile={profile} selectProfile={selectProfile}
+                hasCustom={!!drafts.custom.policy} draft={drafts[profile]}
+                update={change => setDrafts(previous => ({
+                  ...previous, [profile]: { ...previous[profile], ...change(previous[profile]) },
+                }))}
+                options={catalog.options} busy={starting} cancel={() => openSession(selected)}
+                prepareImageAttachment={prepareImageAttachment} start={startSession} />
+            </Suspense>
+          ) : sessionId && workstreamId && (
             <Suspense fallback={<p role="status">Loading session…</p>}>
               <BrowserWorkstream key={workstreamId} workstreamId={workstreamId}
-                selected={sessionId} onSelect={setSelected} onCommand={workspaceCommand}
+                selected={sessionId} onSelect={openSession} onCommand={workspaceCommand}
                 renderSession={(id) => <Session key={id} token={token} id={id} workspacePath={workspacePath}
                   onOpenFile={setFilePath} />} />
             </Suspense>
@@ -304,7 +439,8 @@ function Workspace({ token, info, disconnect }: { token: string; info: BrowserHo
         </div>
       </BrowserWorkspaceViews>
       {filePath && <BrowserFileView key={filePath} request={extensionRequest} path={filePath}
-        onClose={() => setFilePath(null)} />}
+        onClose={() => history.back()} />}
     </main>
+    </ComposerContext.Provider>
   );
 }

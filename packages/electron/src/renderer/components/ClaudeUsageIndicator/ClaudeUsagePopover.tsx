@@ -5,6 +5,7 @@
  * progress bars and reset times.
  */
 
+import { UsagePopoverPosition } from '../common/UsageRing';
 import React, { useEffect, RefObject } from 'react';
 import { limitRatio, formatLimitRatio, LIMIT_RATIO_EXPLANATION } from '../limitRatio';
 import { useAtomValue, useSetAtom } from 'jotai';
@@ -125,7 +126,7 @@ export const ClaudeUsagePopover: React.FC<ClaudeUsagePopoverProps> = ({
   const [isRefreshing, setIsRefreshing] = React.useState(false);
 
   const menu = useFloatingMenu({
-    placement: 'right-end',
+    ...React.useContext(UsagePopoverPosition),
     open: true,
     onOpenChange: (open) => { if (!open) onClose(); },
   });

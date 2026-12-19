@@ -32,7 +32,7 @@ import { ClaudeCliNotInstalledNotice } from './ClaudeCliNotInstalledNotice';
 import type { HunkSelection, InteractiveWidgetHost, PermissionScope } from '@nimbalyst/runtime/ui/AgentTranscript/components/CustomToolWidgets/InteractiveWidgetHost';
 import type { TodoItem } from '@nimbalyst/runtime/ui/AgentTranscript/types';
 import { isToolLikeMessage } from '@nimbalyst/runtime/ui/AgentTranscript/utils/messageTypeHelpers';
-import type { AIInputRef } from './AIInput';
+import type { AIInputProps, AIInputRef } from './AIInput';
 import { SessionAIInput } from './SessionAIInput';
 import { SessionSideGame } from './SessionSideGame';
 import { PromptQueueList } from './PromptQueueList';
@@ -252,6 +252,7 @@ export interface SessionTranscriptProps {
   collapseTranscript?: boolean;
   browserSession?: {
     phone?: boolean;
+    desktopComposer?: AIInputProps['desktopComposer'];
     submit: (prompt: string, attachments?: ChatAttachment[]) => Promise<void>;
     prepareImageAttachment: (file: File) => Promise<ChatAttachment>;
     interrupt: () => Promise<void>;
@@ -2902,6 +2903,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         prepareImageAttachment={browserSession?.prepareImageAttachment}
         remoteSession={!!browserSession}
         phoneComposer={browserSession?.phone}
+        desktopComposer={browserSession?.desktopComposer}
         disabled={profileSaving || (!!browserSession && isQueueing)}
         developmentProfile={canEditDevelopmentProfile ? {
           enabled: developmentProfileEnabled,
@@ -2913,7 +2915,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         enableSlashCommands={!browserSession && enableSlashCommands}
         onNavigateHistory={enableHistoryNavigation ? handleNavigateHistory : undefined}
         placeholder={
-          browserSession ? 'Message' : mode === 'chat'
+          browserSession ? (isLoading && browserSession.desktopComposer ? 'Queue a follow-up…' : 'Message') : mode === 'chat'
             ? "Ask a question. @ for files, @@ for sessions, / for commands"
             : enableSlashCommands
               ? "Type your message... (Enter to send, Shift+Enter for new line, @ for files, @@ for sessions, / for commands)"

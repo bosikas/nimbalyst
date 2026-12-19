@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'jotai';
 import type { BrowserAntigravityChallenge, BrowserHostRailStatus, BrowserOpenCodeChallenge, BrowserOpenCodeLoginStatus, BrowserUsageProvider } from '../../shared/browserHost';
+import { UsagePopoverPosition } from '../components/common/UsageRing';
 import { ClaudeUsageIndicator } from '../components/ClaudeUsageIndicator';
 import { CodexUsageIndicator } from '../components/CodexUsageIndicator';
 import { GeminiUsageIndicator } from '../components/GeminiUsageIndicator';
@@ -66,9 +67,14 @@ export function useBrowserRailStatus(request: Request) {
   return refresh;
 }
 
+// Leave room for the provider label below each ring.
+const toolbarPosition = { placement: 'bottom', offsetPx: 18 } as const;
+
 export default function DesktopUsage({ request }: { request: Request }) {
   const refresh = useBrowserRailStatus(request);
-  return <BrowserUsageIndicators request={request} refresh={refresh} />;
+  return <UsagePopoverPosition.Provider value={toolbarPosition}>
+    <BrowserUsageIndicators request={request} refresh={refresh} />
+  </UsagePopoverPosition.Provider>;
 }
 
 export function BrowserUsageIndicators({ request, refresh }: {
@@ -81,9 +87,9 @@ export function BrowserUsageIndicators({ request, refresh }: {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   return <div className="browser-host-usage" aria-label="Provider usage">
-    <ClaudeUsageIndicator onRefresh={() => refresh('claude')} />
-    <CodexUsageIndicator onRefresh={() => refresh('codex')} />
-    <GeminiUsageIndicator onRefresh={() => refresh('gemini')} accountAction={
+    <div className="browser-host-provider"><ClaudeUsageIndicator onRefresh={() => refresh('claude')} /><span>Claude</span></div>
+    <div className="browser-host-provider"><CodexUsageIndicator onRefresh={() => refresh('codex')} /><span>Codex</span></div>
+    <div className="browser-host-provider"><GeminiUsageIndicator onRefresh={() => refresh('gemini')} accountAction={
       <BrowserAntigravitySignIn inSession={false} signedIn={signedIn}
         start={async () => (await postLogin('/antigravity-login', {})).json() as Promise<BrowserAntigravityChallenge>}
         finish={async (id, code) => {
@@ -91,9 +97,9 @@ export function BrowserUsageIndicators({ request, refresh }: {
           setSignedIn(true);
           await refresh('gemini');
         }} />
-    } />
-    <VibeUsageIndicator onRefresh={() => refresh('vibe')} />
-    <OpenCodeUsageIndicator onRefresh={() => refresh('opencode')} accountAction={
+    } /><span>Gemini</span></div>
+    <div className="browser-host-provider"><VibeUsageIndicator onRefresh={() => refresh('vibe')} /><span>Vibe</span></div>
+    <div className="browser-host-provider"><OpenCodeUsageIndicator onRefresh={() => refresh('opencode')} accountAction={
       <BrowserOpenCodeSignIn
         signedIn={openCodeSignedIn}
         startOAuth={async () => (await postLogin('/opencode-login', {})).json() as Promise<BrowserOpenCodeChallenge>}
@@ -112,6 +118,6 @@ export function BrowserUsageIndicators({ request, refresh }: {
           await refresh('opencode');
         }}
       />
-    } />
+    } /><span>OpenCode</span></div>
   </div>;
 }

@@ -74,6 +74,7 @@ export interface BrowserHostPanel {
   icon: string;
   order?: number;
   sessionAccess?: boolean;
+  browserItemNavigation?: boolean;
 }
 
 export interface BrowserWorkspaceEvents {
