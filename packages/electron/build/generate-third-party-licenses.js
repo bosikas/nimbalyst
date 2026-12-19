@@ -88,7 +88,7 @@ function loadApprovals() {
   const map = new Map();
   for (const entry of entries) {
     if (entry && typeof entry.name === 'string' && typeof entry.reason === 'string') {
-      map.set(entry.name, { license: entry.license || null, reason: entry.reason });
+      map.set(entry.name, entry);
     }
   }
   return map;
@@ -98,6 +98,12 @@ function applyApprovals(records, approvals) {
   for (const record of records) {
     const approval = approvals.get(record.name);
     if (!approval) continue;
+    // Versioned exceptions refer to a specific source archive and its bundled notice.
+    if (approval.version && (
+      approval.version !== record.version ||
+      approval.license !== record.selectedLicense ||
+      !record.licenseFiles.some(file => file.text?.trim())
+    )) continue;
     record.approved = true;
     record.approvalReason = approval.reason;
     record.approvalLicense = approval.license;
@@ -628,4 +634,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { walkDependencyTree, serializeInventory };
+module.exports = { walkDependencyTree, serializeInventory, loadApprovals, applyApprovals };

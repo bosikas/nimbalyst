@@ -17,6 +17,7 @@ done
 # `getWorkspaceRelativeFilePath` crashed the file-edits sidebar this way).
 # tsc is incremental, so this costs ~1s once dist/ is warm.
 pnpm --dir ../extension-sdk run build || exit 1
+pnpm run licenses:generate || exit 1
 
 # When NIMBALYST_USER_DATA_DIR is set, use a separate build output directory
 # to avoid triggering the primary dev instance's file watcher. Without this,

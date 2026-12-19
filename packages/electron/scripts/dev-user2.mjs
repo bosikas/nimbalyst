@@ -96,6 +96,8 @@ export async function runUser2({ loop = false } = {}) {
     EXTENSION_SDK_DIR,
   );
   if (sdkStatus !== 0) return sdkStatus;
+  const licenseStatus = run(process.execPath, ['build/generate-third-party-licenses.js'], environment);
+  if (licenseStatus !== 0) return licenseStatus;
 
   if (loop && existsSync(restartSignal)) {
     unlinkSync(restartSignal);

@@ -4,3 +4,7 @@
 resources/claude-helper-bin/
 # On-device dictation helper (built by scripts/build-dictation-helper.sh)
 resources/dictation-helper-bin/
+# License reports reflect the installed production dependencies for each platform.
+/resources/generated/THIRD_PARTY_LICENSES.json
+/resources/generated/THIRD_PARTY_LICENSE_AUDIT.md
+/resources/generated/THIRD_PARTY_NOTICES.txt
