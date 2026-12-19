@@ -426,6 +426,7 @@ export class OpenCodeProvider extends BaseAgentProvider {
         mcpServers,
         env,
         raw: {
+          sessionTitle: sessionRecord?.title?.trim() || (sessionId ? `Nimbalyst ${sessionId}` : undefined),
           systemPrompt,
           skipDefaultInstructions,
           ...(openCodeToolRules ? { openCodeToolRules } : {}),

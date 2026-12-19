@@ -822,9 +822,12 @@ export class OpenCodeSDKProtocol implements AgentProtocol {
 
       const client = await this.getClient(serverManager.baseUrl);
       await this.registerMcpServers(client, options);
+      // OpenCode runs a separate title model on the first prompt if the SDK
+      // leaves its default title in place. Nimbalyst already owns naming.
+      const title = options.raw?.sessionTitle;
       const result = await client.session.create({
         throwOnError: true,
-        body: {},
+        body: { title: typeof title === 'string' && title.trim() ? title : 'Nimbalyst' },
         query: { directory: options.workspacePath },
       });
 

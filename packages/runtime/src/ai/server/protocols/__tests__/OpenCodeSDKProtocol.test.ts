@@ -817,14 +817,18 @@ describe('OpenCodeSDKProtocol', () => {
     expect(emitted.some((event) => event.metadata?.rawEvent?.properties?.id === 'other-permission')).toBe(false);
   });
 
-  it('creates session via SDK client', async () => {
+  it.each([
+    ['Review changes', 'Review changes'],
+    [undefined, 'Nimbalyst'],
+  ])('creates sessions with a non-default title to skip automatic title inference (%s)', async (sessionTitle, title) => {
     const { loadSdkModule, createFn } = createMockSdkModule([]);
     const protocol = new OpenCodeSDKProtocol(loadSdkModule);
-    const session = await protocol.createSession({ workspacePath: '/tmp/test' });
+    const session = await protocol.createSession({ workspacePath: '/tmp/test', raw: { sessionTitle } });
 
     expect(session.id).toBe('oc-session-1');
     expect(session.platform).toBe('opencode-sdk');
     expect(createFn).toHaveBeenCalledTimes(1);
+    expect(createFn).toHaveBeenCalledWith(expect.objectContaining({ body: { title } }));
   });
 
   it('keeps declared slash-command support aligned with command.list and its cross-instance cache', async () => {

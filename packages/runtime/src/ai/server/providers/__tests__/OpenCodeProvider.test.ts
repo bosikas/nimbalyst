@@ -116,6 +116,7 @@ function providerListModel(id: string, name: string) {
 
 registerSessionStoreFixture(async id => id === 'reviewer' || id === 'worker' ? {
   id,
+  title: 'Review changes',
   provider: 'opencode',
   messages: [],
   createdAt: 0,
@@ -661,7 +662,8 @@ describe('OpenCodeProvider', () => {
     for await (const _chunk of provider.sendMessage('Review the branch', undefined, 'reviewer', [], process.cwd())) {
       // Drain the stream so the protocol receives the prompt.
     }
-    const options = vi.mocked(protocol.createSession).mock.calls[0][0] as { raw: { systemPrompt: string } };
+    const options = vi.mocked(protocol.createSession).mock.calls[0][0] as { raw: { systemPrompt: string; sessionTitle: string } };
+    expect(options.raw.sessionTitle).toBe('Review changes');
     expect(options.raw.systemPrompt).toContain('Review the complete diff.');
     expect(options.raw.systemPrompt).toContain('pr-review (tools/pr-review/SKILL.md)');
   });
