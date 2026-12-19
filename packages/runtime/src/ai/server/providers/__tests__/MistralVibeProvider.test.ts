@@ -13,6 +13,28 @@ import type { DocumentContext } from '../../types';
 import { buildCodexSystemPrompt } from '../codex/codexSystemPrompt';
 import { MistralVibeProvider } from '../MistralVibeProvider';
 
+it('counts overlapping Vibe turns through cancellation without counting an idle provider', async () => {
+  vi.useFakeTimers();
+  const provider = new MistralVibeProvider();
+  try {
+    const before = Date.now();
+    expect(MistralVibeProvider.hasActivitySince(before)).toBe(false);
+    // Missing workspace yields a local error chunk without launching the CLI.
+    const first = provider.sendMessage('first');
+    const second = provider.sendMessage('second');
+    await first.next();
+    await second.next();
+    await first.return?.();
+    expect(MistralVibeProvider.hasActivitySince(Date.now())).toBe(true);
+    vi.advanceTimersByTime(1);
+    await second.next();
+    expect(MistralVibeProvider.hasActivitySince(before)).toBe(true);
+    expect(MistralVibeProvider.hasActivitySince(Date.now())).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('uses the shared app guidance with Vibe tools and respects the session summary policy', async () => {
   class TestProvider extends MistralVibeProvider {
     guidance(context: DocumentContext, sessionId: string) {

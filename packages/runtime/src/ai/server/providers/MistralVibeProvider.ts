@@ -51,10 +51,23 @@ export function vibeSkillEnv(skills: readonly string[]): Record<string, string> 
 }
 
 export class MistralVibeProvider extends HeadlessCliAgentProvider {
+  // Account probes also create a provider. Only a real turn changes usage.
+  private static activeTurns = 0;
+  private static lastTurnEndedAt = 0;
   private readonly idle = new IdleProcessEviction(() => this.protocol.destroy());
 
-  override sendMessage(...args: Parameters<HeadlessCliAgentProvider['sendMessage']>) {
-    return this.idle.track(super.sendMessage(...args));
+  static hasActivitySince(time: number): boolean {
+    return this.activeTurns > 0 || this.lastTurnEndedAt > time;
+  }
+
+  override async *sendMessage(...args: Parameters<HeadlessCliAgentProvider['sendMessage']>) {
+    MistralVibeProvider.activeTurns++;
+    try {
+      yield* this.idle.track(super.sendMessage(...args));
+    } finally {
+      MistralVibeProvider.activeTurns--;
+      MistralVibeProvider.lastTurnEndedAt = Date.now();
+    }
   }
 
   override destroy(): void {

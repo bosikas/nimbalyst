@@ -1,13 +1,41 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 
-const { readAccountUsage } = vi.hoisted(() => ({ readAccountUsage: vi.fn() }));
-vi.mock('@nimbalyst/runtime/ai/server', () => ({ MistralVibeProvider: { readAccountUsage } }));
+const provider = vi.hoisted(() => ({ readAccountUsage: vi.fn(), hasActivitySince: vi.fn() }));
+const { readAccountUsage } = provider;
+vi.mock('@nimbalyst/runtime/ai/server', () => ({ MistralVibeProvider: provider }));
 
 afterEach(() => {
   vi.useRealTimers();
   vi.resetModules();
   readAccountUsage.mockReset();
+  provider.hasActivitySince.mockReset();
+});
+
+it('skips idle probes but refreshes after activity, on demand and at expiry', async () => {
+  vi.useFakeTimers();
+  const usage = { utilization: 23, resetsAt: null };
+  readAccountUsage.mockResolvedValue(usage);
+  const { readVibeUsage } = await import('../VibeUsageService');
+
+  await readVibeUsage();
+  for (let minute = 1; minute < 5; minute++) {
+    vi.advanceTimersByTime(60_000);
+    expect(await readVibeUsage()).toEqual(usage);
+  }
+  expect(readAccountUsage).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(60_000);
+  await readVibeUsage();
+  expect(readAccountUsage).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(1);
+  provider.hasActivitySince.mockReturnValue(true);
+  await readVibeUsage();
+  expect(readAccountUsage).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(60_000);
+  await Promise.all([readVibeUsage(), readVibeUsage()]);
+  expect(readAccountUsage).toHaveBeenCalledTimes(3);
+  await readVibeUsage(true);
+  expect(readAccountUsage).toHaveBeenCalledTimes(4);
 });
 
 it('keeps a recent allowance during a failed refresh until the grace period expires', async () => {
