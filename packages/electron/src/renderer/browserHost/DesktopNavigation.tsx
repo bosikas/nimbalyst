@@ -134,7 +134,7 @@ export function DesktopNavigation({ workspace, panels, sessions, desk, backlog, 
   function destination({ id, label, icon, panelId }: Destination, inHeader = false) {
     return <button key={id} type="button" className="browser-host-destination" aria-label={label}
       title={label} aria-pressed={current === id} onClick={() => navigate(id)}>
-      <MaterialSymbol icon={icon} size={17} fill={current === id} />
+      {!inHeader && <MaterialSymbol icon={icon} size={17} fill={current === id} />}
       <span className="browser-host-label">{label}</span>
       {inHeader && id === scoutRoute && desk && <ScoutCount tool={desk} />}
       {panelId && <PanelGutterBadgeBubble panelId={panelId} />}
@@ -175,7 +175,8 @@ export function DesktopNavigation({ workspace, panels, sessions, desk, backlog, 
         {primary.map(item => destination(item, true))}
         <button type="button" className="browser-host-destination" ref={toolsButton} aria-label="Tools"
           aria-pressed={!!selectedTool} aria-expanded={tools} onClick={() => { dismiss(); setTools(!tools); }}>
-          <MaterialSymbol icon="grid_view" size={17} /><span>{selectedTool?.label ?? 'Tools'}</span>
+          <span className="browser-host-label">{selectedTool?.label ?? 'Tools'}</span>
+          <MaterialSymbol icon={tools ? 'expand_less' : 'expand_more'} size={15} />
         </button>
       </div>
       <label className="browser-host-search" title="Search workspace (Ctrl+K)">

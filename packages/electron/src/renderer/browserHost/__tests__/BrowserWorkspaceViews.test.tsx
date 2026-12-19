@@ -323,6 +323,7 @@ it('keeps the active PC destination, searches sessions and gates Desk on the ins
     openSession={openSession} onOpenFile={vi.fn()}><p>Session list</p></BrowserWorkspaceViews>);
   const nav = within(screen.getByRole('navigation', { name: 'Workspace views' }));
   const desk = await nav.findByRole('button', { name: 'Desk' });
+  expect(desk.textContent).toBe('Desk');
   expect(nav.queryByRole('button', { name: 'Backlog' })).toBeNull();
   expect(within(nav.getByRole('button', { name: 'Sessions' })).getByText('1').textContent).toBe('1');
   async function followRoute(button: HTMLElement, hash: string) {
