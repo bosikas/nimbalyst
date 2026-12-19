@@ -14,7 +14,6 @@
 .browser-host-session-history .browser-host-toggle { margin-left: auto; }
 .browser-host-session-history .session-history .collapsible-group-header { padding: 8px 10px 5px; }
 .browser-host-session-history .session-list-item:not(.is-child,.is-awm) { border-radius: 8px; }
-.browser-host-sessions .browser-host-session-history .session-list-item .session-list-item-title { font-size: 14px; line-height: 21px; }
 .browser-host-session-history .session-list-item .session-list-item-datetime { font-size: 11px; }
 .browser-host-sessions .browser-host-workstream {
   width: min(100%, calc(880px + 2 * var(--session-inset)));
@@ -182,7 +181,7 @@
   gap: 5px;
   animation: none;
 }
-.browser-host-session-history .session-list-item-status:is(.processing,.waiting-for-input)::after { content: attr(title); }
+.browser-host-session-history .session-list-item-status.waiting-for-input::after { content: attr(title); }
 .browser-host-session-history .session-list-item-status.waiting-for-input > :first-child { color: var(--nim-warning); }
 .browser-host-session-history .session-list-item-status.processing > :first-child { color: var(--nim-primary); }
 .browser-host-sessions > .browser-host-history-error {
