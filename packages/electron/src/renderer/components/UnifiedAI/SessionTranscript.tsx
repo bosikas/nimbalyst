@@ -2913,7 +2913,7 @@ const LocalSessionTranscript = forwardRef<SessionTranscriptRef, SessionTranscrip
         enableSlashCommands={!browserSession && enableSlashCommands}
         onNavigateHistory={enableHistoryNavigation ? handleNavigateHistory : undefined}
         placeholder={
-          browserSession?.phone ? 'Message' : mode === 'chat'
+          browserSession ? 'Message' : mode === 'chat'
             ? "Ask a question. @ for files, @@ for sessions, / for commands"
             : enableSlashCommands
               ? "Type your message... (Enter to send, Shift+Enter for new line, @ for files, @@ for sessions, / for commands)"

@@ -198,7 +198,7 @@ body:has(.browser-phone), body:has(.browser-host-sign-in) { margin: 0; font-fami
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr) auto;
   gap: 3px 12px;
-  padding: 12px 14px 12px 16px;
+  padding: 6px 14px 6px 16px;
   min-height: 44px;
   text-align: left;
 }
@@ -259,7 +259,7 @@ body:has(.browser-phone), body:has(.browser-host-sign-in) { margin: 0; font-fami
 }
 
 .browser-phone-chat > header {
-  height: 52px;
+  height: 44px;
   padding: 0 4px;
   border-bottom: 1px solid var(--nim-border);
 }
@@ -278,7 +278,7 @@ body:has(.browser-phone), body:has(.browser-host-sign-in) { margin: 0; font-fami
 .browser-phone-chat .session-transcript .rich-transcript-message.user:not(.from-system, [data-child-update]) {
   width: fit-content;
   max-width: 82%;
-  margin: 12px 0 16px auto;
+  margin: 6px 0 8px auto;
   border: 1px solid var(--nim-border);
   border-radius: 18px 18px 4px 18px;
   padding: 10px 14px;
@@ -294,8 +294,8 @@ body:has(.browser-phone), body:has(.browser-host-sign-in) { margin: 0; font-fami
 
 .browser-phone-chat .session-transcript .ai-chat-input {
   width: calc(100% - 24px);
-  margin: 6px auto 10px;
-  border-radius: 26px;
+  margin: 2px auto 4px;
+  border-radius: 16px;
   padding: 3px;
   box-shadow: none;
 }

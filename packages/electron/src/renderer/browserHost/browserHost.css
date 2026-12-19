@@ -181,7 +181,64 @@
   display: none;
 }
 
+.browser-host-workstream .workstream-header {
+  height: 34px;
+  min-height: 34px;
+}
+
+.browser-host-workstream .layout-controls { padding-block: 1px; }
+
+.browser-host-workstream.workstream-session-tabs .session-tab-bar {
+  height: 27px;
+  min-height: 27px;
+}
+
+.browser-host-session .rich-transcript-content {
+  --chat-message-gap: 10px;
+}
+
+.browser-host-session .session-transcript .rich-transcript-message.user:not(.from-system, [data-child-update]) {
+  padding-block: 5px;
+}
+
+.browser-host-session .session-transcript .fold-turns .rich-transcript-message.user:not(.from-system, [data-child-update], .continuation, [data-message-index="0"]) {
+  margin-top: 6px;
+}
+
+.browser-host-session .session-transcript .ai-chat-input {
+  margin-block: 2px 4px;
+  padding: 3px;
+  gap: 0;
+}
+
+.browser-host-session .session-transcript .ai-input-controls {
+  padding-block: 0;
+}
+
+.browser-host-workstream .session-transcript .ai-chat-input {
+  /* Wrap the controls above the prompt when the writing area would be too narrow. */
+  flex-flow: row wrap;
+  align-items: flex-end;
+}
+
+.browser-host-workstream .ai-chat-input > :not(.ai-input-controls, .ai-chat-input-row) {
+  flex-basis: 100%;
+}
+
+.browser-host-workstream .ai-chat-input .ai-chat-input-row {
+  min-width: min(320px, 100%);
+}
+
+.browser-host-workstream .session-transcript .ai-input-controls {
+  order: 0;
+}
+
+.browser-host-session-history .session-history .session-navigation-toolbar { padding-block: 4px 2px; }
+.browser-host-session-history .session-history-phase-filters { padding: 3px 6px; gap: 3px; }
+.browser-host-session-history .session-history-phase-filter { padding: 1px 4px; }
+
 .browser-host-session .session-transcript .ai-input-controls :is(.model-selector, .effort-level-selector) > button {
+  padding-inline: 5px;
   border-color: var(--nim-border);
   background: var(--nim-bg);
 }
