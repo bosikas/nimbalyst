@@ -40,7 +40,7 @@ import { inheritedOwnership, isParentNotificationSuppressed } from './extensionS
 import { childReportingMetadata, resolveChildReporting, type ChildReporting } from './childReporting';
 import { startExtensionSessionService } from './extensionSessions/extensionSessionsService';
 import { broadcastSessionCreated } from './session/broadcastSessionCreated';
-import { extractMessageText, extractUserPrompts } from './metaAgentMessageText';
+import { extractMessageText, extractUserPrompts, sessionResultMessages } from './metaAgentMessageText';
 import type { NotificationOptions, NotificationResult } from './NotificationService';
 import type { MobilePushResult } from '@nimbalyst/runtime/sync/types';
 import { composeNotificationTitle } from '../../shared/notificationTitle';
@@ -1550,7 +1550,11 @@ export class MetaAgentService {
     const firstTailId = messages[0]?.id ?? Number.POSITIVE_INFINITY;
     const head = messages.length < PAGE ? [] : await AgentMessagesRepository.list(sessionId, { limit: PAGE });
     const userPrompts = extractUserPrompts([...head.filter((m) => (m.id ?? 0) < firstTailId), ...messages]);
-    const recentMessages = this.extractRecentMessages(messages, 3);
+    const openCode = messages.some(m => m.metadata?.openCodeProvider);
+    const resultMessages = openCode ? sessionResultMessages(messages) : messages;
+    // An unanswered follow-up must not inherit the previous OpenCode answer.
+    const response = openCode ? resultMessages.slice(Math.max(0, resultMessages.findLastIndex(m => m.direction === "input"))) : resultMessages;
+    const recentMessages = this.extractRecentMessages(resultMessages, 3);
     const pendingPrompt = await this.getPendingInteractivePrompt(sessionId);
 
     let editedFiles: string[] = [];
@@ -1576,8 +1580,8 @@ export class MetaAgentService {
       lastActivity: sessionLastActivity,
       originalPrompt: userPrompts[0] || null,
       userPrompts,
-      lastResponse: this.extractLastAgentResponse(messages),
-      fullResponse: includeFullResponse ? this.extractLastAgentTurn(messages, 50000) : null,
+      lastResponse: this.extractLastAgentResponse(response),
+      fullResponse: includeFullResponse ? this.extractLastAgentTurn(response, 50000) : null,
       recentMessages,
       editedFiles,
       pendingPrompt,

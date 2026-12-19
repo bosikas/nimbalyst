@@ -1,3 +1,6 @@
+// @vitest-environment node
+vi.mock('../analytics/AnalyticsService', () => ({ AnalyticsService: {} }));
+vi.mock('../../utils/logger', () => ({ logger: {} }));
 import { describe, expect, it, vi } from 'vitest';
 
 // FIX C: get_session_result gained an optional includeFullResponse param

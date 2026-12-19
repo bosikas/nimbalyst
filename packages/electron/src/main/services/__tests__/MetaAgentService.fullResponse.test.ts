@@ -1,3 +1,6 @@
+// @vitest-environment node
+vi.mock('../analytics/AnalyticsService', () => ({ AnalyticsService: {} }));
+vi.mock('../../utils/logger', () => ({ logger: {} }));
 import { describe, expect, it, vi } from 'vitest';
 
 // FIX A regression guard: get_session_result (via buildSessionResultData) must
@@ -63,11 +66,6 @@ vi.mock('../../mcp/metaAgentServer', () => ({
   setMetaAgentToolFns: vi.fn(),
 }));
 vi.mock('../metaAgentNotificationSignature', () => ({ computeNotificationSignature: vi.fn() }));
-vi.mock('../metaAgentMessageText', () => ({
-  extractMessageText: (content: unknown) => (typeof content === 'string' ? content : ''),
-  extractUserPrompts: (messages: Array<{ direction: string; content: unknown }>) =>
-    messages.filter((m) => m.direction === 'input').map((m) => String(m.content)),
-}));
 vi.mock('../ai/claudeCliLauncherSingleton', () => ({
   ClaudeCliLauncherConfig: { setMetaAgentServerPort: vi.fn() },
 }));
@@ -203,4 +201,32 @@ describe('MetaAgentService buildSessionResultData editedFiles dedupe (#1244)', (
 
     expect(data.editedFiles).toEqual(['src/a.ts']);
   });
+});
+
+it('returns only the latest OpenCode assistant text snapshots, without echoed input or reasoning', async () => {
+  const event = (type: string, properties: object) => ({
+    direction: 'output', metadata: { openCodeProvider: true },
+    content: JSON.stringify({ type, properties }),
+  });
+  const part = (messageID: string, text: string, type = 'text') =>
+    event('message.part.updated', { part: { id: messageID + type, messageID, type, text } });
+  vi.mocked(AgentMessagesRepository.list).mockResolvedValue([
+    { direction: 'input', content: 'Is this local?' },
+    event('message.updated', { info: { id: 'u', role: 'user' } }),
+    part('u', 'Question and system instructions'),
+    part('a', 'Internal', 'reasoning'),
+    part('a', 'Loc'),
+    part('a', 'Local only.'),
+    event('message.updated', { info: { id: 'a', role: 'assistant' } }),
+    part('unknown', 'Unattributed'),
+  ] as never);
+  const service = MetaAgentService.getInstance();
+  const data = await (service as any).buildSessionResultData('scout', '/ws', PREFETCHED);
+  expect(data.lastResponse).toBe('Local only.');
+  expect(data.fullResponse).toBe('Local only.');
+  const rows = await AgentMessagesRepository.list('scout');
+  vi.mocked(AgentMessagesRepository.list).mockResolvedValue([...rows, { direction: 'input', content: 'Why?' }] as never);
+  const empty = await (service as any).buildSessionResultData('scout', '/ws', PREFETCHED);
+  expect(empty.lastResponse).toBeNull();
+  expect(empty.fullResponse).toBeNull();
 });

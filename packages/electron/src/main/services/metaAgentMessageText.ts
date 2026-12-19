@@ -268,3 +268,36 @@ function extractCodexText(record: Record<string, unknown>): string | null {
 
   return null;
 }
+
+// OpenCode logs both prompt echoes and assistant parts as output. Role events
+// can arrive after the part, and each update replaces the same part in full.
+export function sessionResultMessages(messages: AgentMessageLike[]): AgentMessageLike[] {
+  const assistants = new Set<string>();
+  const snapshots = new Map<string, { index: number; messageID: string; text: string }>();
+  messages.forEach(({ direction, content, metadata }, index) => {
+    if (direction !== 'output' || !metadata?.openCodeProvider) return;
+    let event: unknown;
+    try {
+      event = JSON.parse(content);
+    } catch {
+      return;
+    }
+    if (!isObject(event) || !isObject(event.properties)) return;
+    const { info, part } = event.properties;
+    if (event.type === 'message.updated' && isObject(info) && info.role === 'assistant' && typeof info.id === 'string') {
+      assistants.add(info.id);
+    }
+    if (event.type === 'message.part.updated' && isObject(part) && part.type === 'text' &&
+        typeof part.id === 'string' && typeof part.messageID === 'string' && typeof part.text === 'string') {
+      snapshots.set(part.id, { index, messageID: part.messageID, text: part.text });
+    }
+  });
+  if (!snapshots.size) return messages;
+  const result = messages.slice();
+  for (const { index, messageID, text } of snapshots.values()) {
+    if (assistants.has(messageID)) {
+      result[index] = { ...messages[index], content: JSON.stringify({ type: 'text', content: text }) };
+    }
+  }
+  return result;
+}
