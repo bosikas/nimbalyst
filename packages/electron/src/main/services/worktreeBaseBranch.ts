@@ -22,9 +22,11 @@
  * logs and the stored `worktrees.base_branch`.
  */
 
+import log from 'electron-log/main';
 import { resolveMainBranch } from '../utils/gitAgentContext';
 import { withTimeout } from '../utils/gitUncommittedFiles';
 import { createGit, type GitEnv } from './gitClient';
+import { sanitizeGitRepositoryEnv } from './gitRepositoryEnv';
 
 export type WorktreeDefaultBaseMode = 'remote-default' | 'current-branch' | 'custom';
 
@@ -290,6 +292,22 @@ export async function fetchRemoteBase(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Refresh the project's selected branch before creating a worktree or pinning a task's base SHA. */
+export async function prefetchWorktreeBase(repoPath: string, workspacePath: string, timeoutMs?: number): Promise<ResolvedWorktreeBase> {
+  const env = sanitizeGitRepositoryEnv(process.env);
+  const resolved = await resolveWorktreeBase(createGit(repoPath, {}, env), getWorktreeDefaultBaseSetting(workspacePath));
+  if (resolved.remote) {
+    const fetched = await fetchRemoteBase(repoPath, resolved.remote, { timeoutMs, env });
+    if (!fetched.success) {
+      log.scope('GitWorktreeService').warn('Fetch of default worktree base failed; using the cached ref', {
+        baseBranch: resolved.displayRef,
+        error: fetched.error,
+      });
+    }
+  }
+  return resolved;
 }
 
 type DefaultBaseSettingProvider = (workspacePath: string) => WorktreeDefaultBaseSetting | undefined;

@@ -27,8 +27,8 @@ import { getGitOperationLogService, recordGitActivity } from './GitOperationLogS
 import { SessionCommitService } from './SessionCommitService';
 import { historyManager } from '../HistoryManager';
 import {
-  fetchRemoteBase,
   getWorktreeDefaultBaseSetting,
+  prefetchWorktreeBase,
   refExists,
   resolveWorktreeBase,
   type WorktreeBaseSource,
@@ -289,7 +289,11 @@ export class GitWorktreeService {
     // behind it. Creation then resolves again inside the lock and uses
     // whatever ref is cached.
     if (!options.baseBranch) {
-      await this.prefetchDefaultBase(workspacePath, options);
+      try {
+        await prefetchWorktreeBase(workspacePath, options.settingsWorkspacePath ?? workspacePath, options.defaultBaseFetchTimeoutMs);
+      } catch (error) {
+        logger.warn('Could not prefetch the default worktree base', { workspacePath, error });
+      }
     }
 
     // Use centralized lock to prevent concurrent worktree operations
@@ -304,30 +308,6 @@ export class GitWorktreeService {
         (worktree) => `Created worktree ${worktree.path} on ${worktree.branch}`,
       )
     );
-  }
-
-  /**
-   * One bounded `git fetch <remote> <branch>` for a remote default base (#1958).
-   * Never throws; a failure or timeout leaves the cached ref in place.
-   */
-  private async prefetchDefaultBase(workspacePath: string, options: CreateWorktreeOptions): Promise<void> {
-    try {
-      const setting = getWorktreeDefaultBaseSetting(options.settingsWorkspacePath ?? workspacePath);
-      const resolved = await resolveWorktreeBase(gitFor(workspacePath), setting);
-      if (!resolved.remote) return;
-      const fetched = await fetchRemoteBase(workspacePath, resolved.remote, {
-        timeoutMs: options.defaultBaseFetchTimeoutMs,
-        env: sanitizeGitRepositoryEnv(process.env),
-      });
-      if (!fetched.success) {
-        logger.warn('Fetch of default worktree base failed; using the cached ref', {
-          baseBranch: resolved.displayRef,
-          error: fetched.error,
-        });
-      }
-    } catch (error) {
-      logger.warn('Could not prefetch the default worktree base', { workspacePath, error });
-    }
   }
 
   /**

@@ -9,6 +9,7 @@ import { getWorktreePolicy } from '../../utils/store';
 import { createWorktreeStore, type Worktree } from '../WorktreeStore';
 import { simpleGitReadOnly } from '../gitReadOnly';
 import { provisionWorktree } from '../provisionWorktree';
+import { prefetchWorktreeBase } from '../worktreeBaseBranch';
 import { listWorkspaceRepos, resolveRepoForFile } from '../workspaceRepos';
 
 interface PendingCheckout {
@@ -107,14 +108,17 @@ async function prepare(session: SessionData, workspacePath: string, filePath?: s
     return;
   }
   if (!repos.includes(sourceRepo)) throw new Error('The selected repository is no longer available in this project.');
-  const base = known?.base ?? (await simpleGitReadOnly(sourceRepo).revparse(['--verify', 'HEAD']).catch(() => '')).trim();
-  if (!base) {
-    await savePlacement(session.id, 'current');
-    return;
+  let placement = known;
+  if (!placement) {
+    const { ref } = await prefetchWorktreeBase(sourceRepo, workspacePath);
+    if (!ref) {
+      await savePlacement(session.id, 'current');
+      return;
+    }
+    const base = (await simpleGitReadOnly(sourceRepo).revparse(['--verify', `${ref}^{commit}`])).trim();
+    placement = { sourceRepo, base, name: `task-${randomUUID()}` };
+    await savePlacement(session.id, placement);
   }
-
-  const placement = known ?? { sourceRepo, base, name: `task-${randomUUID()}` };
-  if (!known) await savePlacement(session.id, placement);
 
   // The intent is saved before Git is invoked. A retry reuses only the exact
   // reserved name, repository and base. A branch without a store row requires
