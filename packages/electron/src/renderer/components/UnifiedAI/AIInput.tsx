@@ -1521,6 +1521,40 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
       }
     }, []);
 
+    const inputControls = !desktopComposer?.start && !isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
+      <AIInputControls
+        phoneComposer={phoneComposer}
+        sessionId={sessionId}
+        onModeChange={desktopComposer ? undefined : onModeChange}
+        provider={provider}
+        mode={mode}
+        onModelChange={desktopComposer ? undefined : onModelChange}
+        readOnlyModel={desktopComposer ? undefined : readOnlyModel}
+        currentModel={currentModel}
+        sessionHasMessages={sessionHasMessages}
+        currentProvider={currentProvider}
+        readOnlyModelTitle={readOnlyModelTitle}
+        onOpenCodeRoleChange={onOpenCodeRoleChange}
+        workspacePath={workspacePath}
+        openCodeRole={openCodeRole}
+        developmentProfile={developmentProfile}
+        isLoading={isLoading}
+        showEffortLevel={desktopComposer ? undefined : showEffortLevel}
+        onEffortLevelChange={onEffortLevelChange}
+        effortLevel={effortLevel}
+        reasoningControlsDisabled={reasoningControlsDisabled}
+        reasoningControlsDisabledTitle={reasoningControlsDisabledTitle}
+        showThinkingToggle={desktopComposer ? undefined : showThinkingToggle}
+        onThinkingModeChange={onThinkingModeChange}
+        thinkingMode={thinkingMode}
+        onLaunchActionInNewSession={onLaunchActionInNewSession}
+        tokenUsage={tokenUsage}
+        modelPickerOpenRequest={modelPickerOpenRequest}
+        focusInput={() => textareaRef.current?.focus()}
+        onActionInsert={handleActionPromptInsert}
+      />
+    );
+
     return (
       <div className={`ai-chat-input flex flex-col gap-1.5 px-3 py-1.5 border-t border-[var(--nim-border)] bg-[var(--nim-bg-secondary)] shrink-0 relative ${isMemoryMode ? 'memory-mode' : ''}`}>
         {/* Vertical resize handle at top of input area */}
@@ -1561,40 +1595,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
           currentFileName={currentFileName}
         />
 
-        {/* Inline controls row - hidden in memory mode */}
-        {!desktopComposer?.start && !isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
-          <AIInputControls
-            phoneComposer={phoneComposer}
-            sessionId={sessionId}
-            onModeChange={desktopComposer ? undefined : onModeChange}
-            provider={provider}
-            mode={mode}
-            onModelChange={desktopComposer ? undefined : onModelChange}
-            readOnlyModel={desktopComposer ? undefined : readOnlyModel}
-            currentModel={currentModel}
-            sessionHasMessages={sessionHasMessages}
-            currentProvider={currentProvider}
-            readOnlyModelTitle={readOnlyModelTitle}
-            onOpenCodeRoleChange={onOpenCodeRoleChange}
-            workspacePath={workspacePath}
-            openCodeRole={openCodeRole}
-            developmentProfile={developmentProfile}
-            isLoading={isLoading}
-            showEffortLevel={desktopComposer ? undefined : showEffortLevel}
-            onEffortLevelChange={onEffortLevelChange}
-            effortLevel={effortLevel}
-            reasoningControlsDisabled={reasoningControlsDisabled}
-            reasoningControlsDisabledTitle={reasoningControlsDisabledTitle}
-            showThinkingToggle={desktopComposer ? undefined : showThinkingToggle}
-            onThinkingModeChange={onThinkingModeChange}
-            thinkingMode={thinkingMode}
-            onLaunchActionInNewSession={onLaunchActionInNewSession}
-            tokenUsage={tokenUsage}
-            modelPickerOpenRequest={modelPickerOpenRequest}
-            focusInput={() => textareaRef.current?.focus()}
-            onActionInsert={handleActionPromptInsert}
-          />
-        )}
+        {!desktopComposer && inputControls}
 
         {/* Input container with drag/drop support */}
         <div
@@ -1606,7 +1607,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             flex: 1,
             display: 'flex',
             flexDirection: 'row',
-            gap: '8px',
+            gap: desktopComposer ? '2px 6px' : '8px',
             position: 'relative',
             border: dragActive ? '2px dashed var(--nim-primary)' : 'none',
             borderRadius: dragActive ? '4px' : '0',
@@ -1681,12 +1682,13 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
           )}
           </div>
           {desktopComposer?.controls(modelPickerOpenRequest)}
+          {desktopComposer && inputControls}
           {desktopComposer && isLoading && onQueue && <button type="button" className="ai-chat-queue-button"
             disabled={disabled || desktopComposer.saving || !value.trim() || processingAttachments.length > 0}
             aria-label="Queue follow-up" title="Queue follow-up" onClick={handleQueue}>
             <MaterialSymbol icon="playlist_add" size={18} />
           </button>}
-          {!desktopComposer?.start && !isMemoryMode && <DictationButton targetKey={dictationKey} disabled={disabled} />}
+          {!phoneComposer && !desktopComposer?.start && !isMemoryMode && <DictationButton targetKey={dictationKey} disabled={disabled} />}
           {isMemoryMode ? (
             // Memory mode: show save button
             <MemorySaveButton

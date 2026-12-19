@@ -1,5 +1,4 @@
 import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { MaterialSymbol } from '@nimbalyst/runtime/ui/icons/MaterialSymbol';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { WorkstreamHeader } from '../components/AgentMode/WorkstreamHeader';
 import { SessionTabBar } from '../components/AgentMode/WorkstreamSessionTabs';
@@ -67,18 +66,19 @@ export default function BrowserWorkstream({ workstreamId, selected, onSelect, on
 
   return (
     <section className="browser-host-workstream workstream-session-tabs flex min-h-0 flex-col overflow-hidden">
-      <div className="desktop-session-status">
-        {current?.phase && <span>{current.phase}</span>}
-        {current?.hasPendingInteractivePrompt ? 'Waiting for you' : processing ? 'Running' : current?.isArchived ? 'Archived' : 'Sessions'}
-      </div>
       <WorkstreamHeader workstreamId={workstreamId} activeSessionId={active} worktreeId={worktreeId}
         onOpenSession={onSelect} archiveDisabled={Boolean(worktreeId)} />
-      <div className="desktop-session-heading"><span><MaterialSymbol icon="chat_bubble_outline" size={15}/>Session</span></div>
-      <SessionTabBar sessions={visibleTabs} activeSessionId={active} onSessionSelect={onSelect}
-        onNewSession={() => void createTab()} creatingSession={creating}
-        onSessionRename={(id, title) => void update(id, { title })}
-        onSessionArchive={(id) => void update(id, { isArchived: true })}
-        onSessionUnarchive={(id) => void update(id, { isArchived: false })} />
+      <div className="desktop-session-tabs">
+        <SessionTabBar sessions={visibleTabs} activeSessionId={active} onSessionSelect={onSelect}
+          onNewSession={() => void createTab()} creatingSession={creating}
+          onSessionRename={(id, title) => void update(id, { title })}
+          onSessionArchive={(id) => void update(id, { isArchived: true })}
+          onSessionUnarchive={(id) => void update(id, { isArchived: false })} />
+        <div className="desktop-session-status">
+          {current?.phase && <span>{current.phase}</span>}
+          {current?.hasPendingInteractivePrompt ? 'Waiting for you' : processing ? 'Running' : current?.isArchived ? 'Archived' : 'Sessions'}
+        </div>
+      </div>
       {feedback && <p className="browser-host-history-error" role="alert">{feedback}</p>}
       {active && renderSession(active)}
     </section>

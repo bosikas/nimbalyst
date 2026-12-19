@@ -75,7 +75,7 @@ it('isolates cancelled custom instructions, text, images and settings from both 
   await screen.findByRole('textbox');
   type('Private review');
   click('Attach');
-  click('Choose model');
+  click('Effort · Agent');
   click('Planning');
   click('Cancel');
   click('Nimbalyst Development');

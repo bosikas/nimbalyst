@@ -66,11 +66,12 @@ interface Props {
 }
 
 export function DesktopModelControls({ options, settings, change, startedProvider, processing, profile, busy, openRequest }: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'model' | 'settings' | null>(null);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (openRequest && !trigger.current?.disabled) {
-      setOpen(true);
+      setOpen('model');
       trigger.current?.focus();
     }
   }, [openRequest]);
@@ -94,7 +95,7 @@ export function DesktopModelControls({ options, settings, change, startedProvide
   const off = thinking && (settings.thinkingMode ?? options?.defaultThinkingMode) === 'disabled';
   const mode = settings.mode ?? 'agent';
   const supportsMode = isAgentProvider(provider) && provider !== 'claude-code-cli';
-  const summary = [levels.length > 1 && !off && effortLabel(effective), supportsMode && (mode === 'planning' ? 'Planning' : 'Agent')].filter(Boolean).join(' · ');
+  const summary = [levels.length > 1 && !off && (effortLabel(effective) ?? 'Effort'), supportsMode && (mode === 'planning' ? 'Planning' : 'Agent')].filter(Boolean).join(' · ') || (thinking ? 'Thinking' : '');
   const available = models.filter(model => !model.unavailable && model.provider !== LEGACY_GEMINI_PROVIDER &&
     (!profile || supportsSessionInstructionProfiles(model.provider)) &&
     !shouldBlockStartedSessionProviderSwitch(startedProvider, model.provider, !!startedProvider));
@@ -110,32 +111,35 @@ export function DesktopModelControls({ options, settings, change, startedProvide
     if (open && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      setOpen(false);
-      trigger.current?.focus();
+      setOpen(null);
+      (open === 'model' ? trigger : settingsTrigger).current?.focus();
     }
   }}>
     <div className="desktop-model-summary">
-      <button type="button" ref={trigger} aria-label="Choose model" title={label} aria-expanded={open} disabled={locked}
-        onClick={() => setOpen(!open)}>
+      <button type="button" ref={trigger} aria-label="Choose model" title={label} aria-expanded={open === 'model'} disabled={locked}
+        onClick={() => setOpen(open === 'model' ? null : 'model')}>
         <MaterialSymbol icon="smart_toy" size={15} /><span>{label}</span>
-        {!locked && <MaterialSymbol icon={open ? 'expand_less' : 'expand_more'} size={15} />}
+        {!locked && <MaterialSymbol icon={open === 'model' ? 'expand_less' : 'expand_more'} size={15} />}
       </button>
-      {!locked && summary && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {!locked && summary && <button type="button" ref={settingsTrigger} aria-expanded={open === 'settings'} onClick={() => setOpen(open === 'settings' ? null : 'settings')}>
         {processing && 'Next turn · '}{summary}
       </button>}
     </div>
     {open && <div className="desktop-model-choices" aria-busy={busy}>
-      {row('Model', available.length ? available.map(model =>
-        option(name(model), model.id === id, { model: model.id }, processing && model.id !== id))
-        : <span>{options ? 'No compatible models available' : 'Loading models…'}</span>)}
-      {processing && available.length > 1 && <p className="desktop-model-note">Model changes are available after this turn.</p>}
-      {levels.length > 1 && row('Effort', levels.map(({ key }) => option(effortLabel(key)!, effective === key, { effortLevel: key }, off)))}
-      {supportsMode && row('Mode', [option('Agent', mode === 'agent', { mode: 'agent' }), option('Planning', mode === 'planning', { mode: 'planning' })])}
-      {thinking && row('Thinking', [
-        option('Automatic', !settings.thinkingMode, { thinkingMode: undefined }),
-        option('On', settings.thinkingMode === 'enabled', { thinkingMode: 'enabled' }),
-        option('Off', settings.thinkingMode === 'disabled', { thinkingMode: 'disabled' }),
-      ])}
+      {open === 'model' ? <>
+        {row('Model', available.length ? available.map(model =>
+          option(name(model), model.id === id, { model: model.id }, processing && model.id !== id))
+          : <span>{options ? 'No compatible models available' : 'Loading models…'}</span>)}
+        {processing && available.length > 1 && <p className="desktop-model-note">Model changes are available after this turn.</p>}
+      </> : <>
+        {levels.length > 1 && row('Effort', levels.map(({ key }) => option(effortLabel(key)!, effective === key, { effortLevel: key }, off)))}
+        {supportsMode && row('Mode', [option('Agent', mode === 'agent', { mode: 'agent' }), option('Planning', mode === 'planning', { mode: 'planning' })])}
+        {thinking && row('Thinking', [
+          option('Automatic', !settings.thinkingMode, { thinkingMode: undefined }),
+          option('On', settings.thinkingMode === 'enabled', { thinkingMode: 'enabled' }),
+          option('Off', settings.thinkingMode === 'disabled', { thinkingMode: 'disabled' }),
+        ])}
+      </>}
     </div>}
   </div>;
 }

@@ -34,6 +34,10 @@ it('keeps focus inside the composer while changing supported draft settings', ()
   rerender(ui({ model: 'opencode:reasoner' }));
   expect(document.activeElement).toBe(model);
   expect(screen.queryByText('Medium')).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Effort' })).toBeNull();
+  const reasoning = screen.getByRole('button', { name: /High/ });
+  fireEvent.click(reasoning);
+  expect(screen.queryByRole('group', { name: 'Model' })).toBeNull();
   fireEvent.click(screen.getByText('Off'));
   expect(change).toHaveBeenLastCalledWith({ thinkingMode: 'disabled' });
   rerender(ui({ model: 'opencode:reasoner', thinkingMode: 'disabled' }));
@@ -41,20 +45,23 @@ it('keeps focus inside the composer while changing supported draft settings', ()
   expect(change).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText('Automatic'));
   expect(change).toHaveBeenLastCalledWith({ thinkingMode: undefined });
-  fireEvent.keyDown(model, { key: 'Escape' });
+  fireEvent.keyDown(reasoning, { key: 'Escape' });
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
-  expect(document.activeElement).toBe(trigger);
+  expect(document.activeElement).toBe(reasoning);
 });
 
 it('limits a running session to its own provider and labels changes for the next turn', () => {
   const change = vi.fn();
   render(<DesktopModelControls settings={{}} options={options} change={change} startedProvider="openai-codex" processing />);
   fireEvent.click(screen.getByRole('button', { name: /Next turn/ }));
+  expect(screen.queryByRole('group', { name: 'Model' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
   const group = within(screen.getByRole('group', { name: 'Model' }));
   expect(group.queryByText('OpenCode · Reasoner')).toBeNull();
   expect(group.getByText('Codex · GPT-5.5').getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(group.getByText('Codex · GPT-5.4'));
   expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /Next turn/ }));
   fireEvent.click(screen.getByText('Planning'));
   expect(change).toHaveBeenCalledWith({ mode: 'planning' });
   fireEvent.click(screen.getByText('Low'));

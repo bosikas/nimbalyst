@@ -46,7 +46,7 @@ function setup(save?: Promise<unknown>, prepareImageAttachment?: React.Component
   const input = screen.getByRole('textbox') as HTMLTextAreaElement;
   fireEvent.paste(input, { clipboardData: { items: [], files: [], getData: () => '' } });
   return { input, onAttachmentAdd, onSend, invoke, resolveClipboard, unmount: view.unmount,
-    switchSession: () => view.rerender(<Provider store={store}><Harness sessionId="other-session" /></Provider>),
+    switchSession: (id = 'other-session') => view.rerender(<Provider store={store}><Harness sessionId={id} /></Provider>),
   };
 }
 
@@ -65,14 +65,15 @@ it('adds an image chosen on a phone through the browser attachment handler', asy
 });
 
 describe('Windows clipboard image paste', () => {
-  it('attaches a browser clipboard image without calling desktop attachment IPC', async () => {
+  it.each(['existing', 'draft'])('attaches a browser clipboard image to a %s without desktop IPC', async kind => {
     vi.stubGlobal('crypto', {}); // HTTP hosts outside localhost lack randomUUID.
     const attachment = {
       id: 'browser-image', filename: 'clipboard.png', filepath: '', mimeType: 'image/png',
       type: 'image' as const, size: 3, addedAt: 0,
     };
     const prepareImageAttachment = vi.fn(async () => attachment);
-    const { input, onAttachmentAdd, invoke } = setup(undefined, prepareImageAttachment);
+    const { input, onAttachmentAdd, invoke, switchSession } = setup(undefined, prepareImageAttachment);
+    if (kind === 'draft') switchSession('');
     const file = new File(['png'], 'clipboard.png', { type: 'image/png' });
     await act(async () => {
       fireEvent.paste(input, { clipboardData: {
