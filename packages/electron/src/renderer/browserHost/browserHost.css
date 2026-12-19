@@ -116,16 +116,17 @@
 }
 
 .browser-host-topbar {
-  min-height: 40px;
-  padding: 2px 12px;
+  min-height: 46px;
+  padding: 0 14px;
   gap: 12px;
+  font-size: 13px;
 }
 
 .browser-host-brand {
   min-width: 0;
   max-width: 14cqw;
   color: var(--nim-text);
-  font-size: 15px;
+  font-size: 14px;
   padding-inline-end: 14px;
   border-inline-end: 1px solid var(--nim-border);
 }
@@ -171,7 +172,7 @@
 }
 
 .browser-host-status {
-  min-height: 26px;
+  min-height: 28px;
   display: flex;
   flex-wrap: wrap;
   row-gap: 4px;
@@ -219,7 +220,7 @@
 
 .browser-host-budget progress {
   width: 56px;
-  height: 5px;
+  height: 3px;
   accent-color: var(--nim-primary);
   appearance: none;
   background: var(--nim-bg-tertiary);
@@ -253,7 +254,7 @@
   color: var(--nim-text);
 }
 
-.browser-host-tabs { gap: 4px; flex-wrap: wrap; font-size: 13px; }
+.browser-host-tabs { gap: 4px; flex-wrap: wrap; align-self: stretch; }
 .browser-host-tabs button { max-width: 100%; }
 .browser-host-tabs button[aria-label="Tools"] .browser-host-label {
   max-width: 10ch;
@@ -285,14 +286,19 @@
 .browser-host-tabs .browser-host-destination {
   position: relative;
   gap: 6px;
-  border-radius: 4px;
+  height: auto;
+  align-self: stretch;
+  min-height: 36px;
+  border-radius: 0;
 }
+
+.browser-host-tabs .browser-host-destination[aria-pressed="true"] { font-weight: 600; }
 
 .browser-host-tabs .browser-host-destination[aria-pressed="true"]::after {
   content: "";
   position: absolute;
   inset-inline: 10px;
-  bottom: 0;
+  bottom: -1px;
   height: 2px;
   background: var(--nim-primary);
 }
@@ -326,10 +332,12 @@
   flex: 0 1 184px;
   min-width: 156px;
   margin-inline-start: auto;
-  padding: 6px 9px;
-  background: var(--nim-bg-tertiary);
+  height: 30px;
+  padding: 0 9px;
+  background: var(--nim-bg);
   border: 1px solid var(--nim-border);
-  border-radius: 7px;
+  border-radius: 5px;
+  font-size: 12px;
 }
 
 .browser-host-search input {
@@ -383,28 +391,24 @@
 .browser-host-provider > div > button { height: 27px; }
 .browser-host-provider > div > button > svg { width: 30px; height: 30px; }
 .browser-host-provider > div > button > svg circle { stroke-width: 2.25; }
+.browser-host-provider circle.stroke-green-500 { stroke: color-mix(in srgb, var(--nim-success) 60%, var(--nim-text-muted)); }
+.browser-host-provider circle.stroke-yellow-500 { stroke: var(--nim-warning); }
+.browser-host-provider circle.stroke-red-500 { stroke: var(--nim-error); }
 .browser-host-provider > div > button > span {
   font-size: 8px;
-  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
 }
 
 .browser-host-provider:not(:has(button)),
 .browser-host-usage:not(:has(button)) { display: none; }
 
 @container (width < 1400px) {
-  .browser-host-topbar { padding-inline: 10px; gap: 7px; font-size: 13px; }
+  .browser-host-topbar { padding-inline: 10px; gap: 7px; }
   .browser-host-navigation .browser-host-destination { gap: 4px; padding-inline: 6px; }
   .browser-host-usage { gap: 2px; padding-inline-start: 5px; }
   .browser-host-provider { width: 43px; }
-  .browser-host-search { flex-basis: 178px; font-size: 12px; }
+  .browser-host-search { flex-basis: 168px; }
   .browser-host-brand { padding-inline-end: 6px; max-width: 110px; }
-}
-
-@container (1024px <= width < 1320px) {
-  .browser-host-search { flex: 0 0 34px; min-width: 0; gap: 0; cursor: text; }
-  .browser-host-search input { width: 0; padding: 0; }
-  .browser-host-search:focus-within { flex: 1; min-width: 104px; gap: 6px; }
-  .browser-host-search:focus-within input { width: 100%; }
 }
 
 @container (width < 1160px) {
@@ -413,10 +417,9 @@
 }
 
 @container (width < 1024px) {
-  .browser-host-topbar { flex-wrap: wrap; }
-  .browser-host-tabs { width: 100%; }
+  .browser-host-topbar { flex-wrap: wrap; padding-block: 0 4px; }
+  .browser-host-tabs { flex: 1 0 calc(100% - 90px); }
   .browser-host-search { flex: 1; }
-  .browser-host-usage { margin-inline-start: auto; }
 }
 
 
@@ -452,7 +455,7 @@
 }
 
 .browser-host-session-history .session-history .session-history-list {
-  padding-inline: 4px;
+  padding-inline: 6px;
 }
 
 /* Keep the disclosure column and the waiting indicator gutter on every row. */
@@ -465,8 +468,8 @@
 }
 .browser-host-session-history .session-history .session-work-caption {
   margin-top: 2px;
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
 }
 .browser-host-session-history .session-work-scope { -webkit-line-clamp: 1; }
 .browser-host-session-history .session-history .session-list-item:not(.is-awm, .is-child) .session-list-item-title {
@@ -529,7 +532,6 @@
   order: 0;
 }
 
-.browser-host-session-history .session-history .session-navigation-toolbar { padding-block: 4px 2px; }
 .browser-host-session-history .session-history-phase-filters { padding: 3px 6px; gap: 3px; }
 .browser-host-session-history .session-history-phase-filter { padding: 1px 4px; }
 

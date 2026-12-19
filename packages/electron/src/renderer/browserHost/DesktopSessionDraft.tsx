@@ -40,8 +40,10 @@ export default function DesktopSessionDraft({
   useEffect(() => { input.current?.focus(); }, [profile]);
   return <section className="desktop-session-draft">
     <div className="desktop-draft-content">
-      <header>Sessions<button type="button" aria-label="Cancel" onClick={cancel} disabled={busy}><MaterialSymbol icon="close" size={16}/> Cancel</button></header>
-      <h1>New session</h1>
+      <header>
+        <h1>New session</h1>
+        <button type="button" onClick={cancel} disabled={busy}>Cancel</button>
+      </header>
       <div className="desktop-session-profiles" role="group" aria-label="Session instructions">
         <button type="button" disabled={busy} aria-label="Standard" aria-pressed={profile === 'standard'} onClick={() => selectProfile('standard')}>
           <MaterialSymbol icon="forum" size={16}/>Standard
