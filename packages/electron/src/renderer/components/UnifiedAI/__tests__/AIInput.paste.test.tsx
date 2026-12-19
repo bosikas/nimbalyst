@@ -66,6 +66,7 @@ it('adds an image chosen on a phone through the browser attachment handler', asy
 
 describe('Windows clipboard image paste', () => {
   it('attaches a browser clipboard image without calling desktop attachment IPC', async () => {
+    vi.stubGlobal('crypto', {}); // HTTP hosts outside localhost lack randomUUID.
     const attachment = {
       id: 'browser-image', filename: 'clipboard.png', filepath: '', mimeType: 'image/png',
       type: 'image' as const, size: 3, addedAt: 0,

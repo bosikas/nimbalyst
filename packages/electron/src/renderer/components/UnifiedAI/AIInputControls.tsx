@@ -16,6 +16,7 @@ type MenuName = 'model' | 'effort' | 'actions';
 interface AIInputControlsProps
   extends Pick<
     AIInputProps,
+    | 'phoneComposer'
     | 'onModeChange'
     | 'provider'
     | 'mode'
@@ -49,6 +50,7 @@ interface AIInputControlsProps
 
 export function AIInputControls({
   sessionId,
+  phoneComposer,
   onModeChange,
   provider,
   mode,
@@ -99,7 +101,7 @@ export function AIInputControls({
     !effortDisabled
   )
     menus.push('effort');
-  if (workspacePath) menus.push('actions');
+  if (!phoneComposer && workspacePath) menus.push('actions');
 
   const menuProps = (name: MenuName) => ({
     open: activeMenu === name,
@@ -146,7 +148,7 @@ export function AIInputControls({
         gap: '8px',
       }}
     >
-      {onModeChange && provider === 'claude-code' && mode && (
+      {!phoneComposer && onModeChange && provider === 'claude-code' && mode && (
         <ModeTag mode={mode} onModeChange={onModeChange} />
       )}
 
@@ -169,7 +171,7 @@ export function AIInputControls({
           />
         </span>
       )}
-      {onOpenCodeRoleChange && workspacePath && (
+      {!phoneComposer && onOpenCodeRoleChange && workspacePath && (
         <OpenCodeRoleSelector
           workspacePath={workspacePath}
           role={openCodeRole}
@@ -179,7 +181,7 @@ export function AIInputControls({
           turnActive={isLoading}
         />
       )}
-      {developmentProfile && (
+      {!phoneComposer && developmentProfile && (
         <button
           type="button"
           className="ai-input-development-profile border border-[var(--nim-border)] px-2 text-[var(--nim-text-muted)] hover:bg-[var(--nim-bg-hover)] aria-pressed:bg-[var(--nim-bg-selected)] aria-pressed:text-[var(--nim-text)] disabled:opacity-60"
@@ -214,7 +216,7 @@ export function AIInputControls({
           disabledTitle={reasoningControlsDisabledTitle}
         />
       )}
-      {workspacePath && (
+      {!phoneComposer && workspacePath && (
         <HelpTooltip testId="action-prompts-dropdown">
           <span style={{ display: 'inline-flex' }}>
             <ActionPromptsDropdown
@@ -227,7 +229,7 @@ export function AIInputControls({
         </HelpTooltip>
       )}
       {/* Show token usage for all providers - displays "--" if no data yet */}
-      <ContextUsageDisplay
+      {!phoneComposer && <ContextUsageDisplay
         sessionId={sessionId}
         provider={currentProvider ?? provider}
         inputTokens={tokenUsage?.inputTokens || 0}
@@ -238,7 +240,7 @@ export function AIInputControls({
         contextWindow={tokenUsage?.contextWindow || 0}
         categories={tokenUsage?.categories}
         currentContext={tokenUsage?.currentContext}
-      />
+      />}
     </div>
   );
 }

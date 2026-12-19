@@ -16,6 +16,7 @@ export function usePastedImage(options: PastedImageOptions) {
   const session = useMemo(() => ({}), [options.sessionId]);
   const latest = useRef({ ...options, session });
   latest.current = { ...options, session };
+  const pasteSequence = useRef(0);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -27,7 +28,7 @@ export function usePastedImage(options: PastedImageOptions) {
     if (!start.sessionId) return;
     const undoCount = start.getUndoCount();
     start.pushSnapshot(start.captureSnapshot(), { boundary: true });
-    const id = `clipboard-${crypto.randomUUID()}`;
+    const id = `clipboard-${++pasteSequence.current}`;
     start.setProcessingAttachments(previous => [...previous, { id, filename: 'Clipboard image' }]);
     try {
       const file = clipboardFile ?? await readWindowsClipboardImage();

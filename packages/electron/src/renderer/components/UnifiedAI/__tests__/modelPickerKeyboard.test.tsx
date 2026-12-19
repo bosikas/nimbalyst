@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { Provider, createStore } from 'jotai';
 import { ModelSelector } from '../ModelSelector';
 import { AIInputControls } from '../AIInputControls';
-import { isOpenModelPickerShortcut } from '../AIInput';
+import { AIInput, isOpenModelPickerShortcut } from '../AIInput';
 import { advancedSettingsAtom } from '../../../store/atoms/appSettings';
 
 vi.mock('@nimbalyst/runtime/ui/icons/MaterialSymbol', () => ({
@@ -50,6 +50,30 @@ describe('AI model picker keyboard controls', () => {
     expect(isOpenModelPickerShortcut({ key: 'm', metaKey: true, ctrlKey: false, shiftKey: true })).toBe(true);
     expect(isOpenModelPickerShortcut({ key: 'M', metaKey: false, ctrlKey: true, shiftKey: true })).toBe(true);
     expect(isOpenModelPickerShortcut({ key: 'm', metaKey: true, ctrlKey: false, shiftKey: false })).toBe(false);
+  });
+
+  it('lets phone users change model and effort independently', async () => {
+    const onModelChange = vi.fn();
+    const onEffortLevelChange = vi.fn();
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: { aiGetModels: vi.fn().mockResolvedValue({ success: true, grouped: {
+        agents: [{ id: 'agents:other', name: 'Other', provider: 'agents' }],
+      } }) },
+    });
+    renderModelSelector(
+      <AIInput value="" onChange={vi.fn()} onSend={vi.fn()} remoteSession phoneComposer
+        currentModel="agents:example" onModelChange={onModelChange}
+        showEffortLevel effortLevel="high" onEffortLevelChange={onEffortLevelChange} />,
+    );
+    fireEvent.click(screen.getByTestId('model-picker'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Other' }));
+    expect(onModelChange).toHaveBeenCalledWith('agents:other');
+    expect(onEffortLevelChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Effort level: High' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Low' }));
+    expect(onEffortLevelChange).toHaveBeenCalledWith('low');
+    expect(onModelChange).toHaveBeenCalledTimes(1);
   });
 
   it('preloads the catalog before the picker opens', async () => {

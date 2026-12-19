@@ -163,6 +163,32 @@
   border-right: 1px solid var(--nim-border);
 }
 
+.browser-host-session-history .session-history .session-history-list {
+  padding-inline: 4px;
+}
+
+.browser-host-session-history .session-history .session-list-item:not(.is-awm) {
+  padding-block: min(2px, var(--session-padding));
+  margin-bottom: 0;
+}
+
+/* Keep branch controls and nesting, but reclaim the empty column on leaves. */
+.browser-host-session-history .session-history .session-list-item:not(:has(> .session-tree-chevron)) {
+  --session-leading-width: 0px;
+}
+
+.browser-host-session-history .session-tree-spacer {
+  display: none;
+}
+
+.browser-host-session .session-transcript .ai-input-controls :is(.model-selector, .effort-level-selector) > button {
+  border-color: var(--nim-border);
+  background: var(--nim-bg);
+}
+
+.browser-host-session .model-selector-button::before { content: "Model"; }
+.browser-host-session .effort-level-selector > button::before { content: "Effort"; }
+
 @container (max-width: 210px) {
   .browser-host-session-history .session-list-item.is-awm .session-list-item-datetime {
     display: none;

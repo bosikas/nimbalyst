@@ -1553,8 +1553,9 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
         />
 
         {/* Inline controls row - hidden in memory mode */}
-        {!phoneComposer && !isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
+        {!isMemoryMode && (onModeChange || onModelChange || readOnlyModel || workspacePath || developmentProfile || (tokenUsage && provider === 'claude-code')) && (
           <AIInputControls
+            phoneComposer={phoneComposer}
             sessionId={sessionId}
             onModeChange={onModeChange}
             provider={provider}
