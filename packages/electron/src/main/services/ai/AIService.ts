@@ -543,8 +543,8 @@ export class AIService {
       getAppearance: getBrowserAppearance,
       getWorkspaceFolders: () => getWorkspaceRoots(workspacePath),
       listSessions: () => this.sessionManager.getSessionList(workspacePath),
-      listSessionHistory: async () => {
-        const sessions = await AISessionsRepository.list(workspacePath, { includeArchived: true });
+      listSessionHistory: async (includeArchived) => {
+        const sessions = await AISessionsRepository.list(workspacePath, { includeArchived });
         const running = new Set(getSessionStateManager().getRunningSessionIds());
         return sessions.map((session) => ({ ...session, processing: running.has(session.id) }));
       },
