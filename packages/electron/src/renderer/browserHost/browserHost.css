@@ -173,9 +173,33 @@
   margin-bottom: 0;
 }
 .browser-host-session-history .session-history .session-list-item:not(.compact) {
-  padding-block: 6px;
+  padding-block: 8px;
 }
-.browser-host-session-history .session-history .session-work-caption { margin-top: 3px; }
+.browser-host-session-history .session-history .session-work-caption {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 15px;
+}
+.browser-host-session-history .session-work-scope { -webkit-line-clamp: 1; }
+.browser-host-session-history .session-history .session-list-item:not(.is-awm, .is-child) .session-list-item-title {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Keep activity and agent counts in the headline, even without a summary. */
+.browser-host-session-history .session-list-item-content:has(> .session-list-item-eyebrow:not(:empty)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 7px;
+}
+.browser-host-session-history .session-list-item-content > :not(.session-list-item-headline, .session-list-item-eyebrow) {
+  grid-column: 1 / -1;
+}
+.browser-host-session-history .session-history .session-list-item-eyebrow {
+  grid-area: 1 / 2;
+  margin-top: 0;
+}
 
 .browser-host-workstream { container-type: inline-size; }
 .browser-workstream-bar {
