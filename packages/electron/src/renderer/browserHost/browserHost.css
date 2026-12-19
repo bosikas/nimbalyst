@@ -181,6 +181,23 @@
   display: none;
 }
 
+/* Let tabs share the title row when the session pane has room. */
+.browser-host-workstream { container-type: inline-size; }
+.browser-workstream-bar { flex: none; }
+@container (min-width: 760px) {
+  .browser-workstream-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: center;
+    border-bottom: 1px solid var(--nim-border);
+  }
+
+  .browser-workstream-bar :is(.workstream-header, .session-tab-bar) {
+    min-width: 0;
+    border-bottom: 0;
+  }
+}
+
 .browser-host-workstream .workstream-header {
   height: 34px;
   min-height: 34px;

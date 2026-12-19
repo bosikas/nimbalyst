@@ -64,13 +64,15 @@ export default function BrowserWorkstream({ workstreamId, selected, onSelect, on
 
   return (
     <section className="browser-host-workstream workstream-session-tabs flex min-h-0 flex-col overflow-hidden">
-      <WorkstreamHeader workstreamId={workstreamId} activeSessionId={active} worktreeId={worktreeId}
-        onOpenSession={onSelect} archiveDisabled={Boolean(worktreeId)} />
-      <SessionTabBar sessions={visibleTabs} activeSessionId={active} onSessionSelect={onSelect}
-        onNewSession={() => void createTab()} creatingSession={creating}
-        onSessionRename={(id, title) => void update(id, { title })}
-        onSessionArchive={(id) => void update(id, { isArchived: true })}
-        onSessionUnarchive={(id) => void update(id, { isArchived: false })} />
+      <div className="browser-workstream-bar">
+        <WorkstreamHeader workstreamId={workstreamId} activeSessionId={active} worktreeId={worktreeId}
+          onOpenSession={onSelect} archiveDisabled={Boolean(worktreeId)} />
+        <SessionTabBar sessions={visibleTabs} activeSessionId={active} onSessionSelect={onSelect}
+          onNewSession={() => void createTab()} creatingSession={creating}
+          onSessionRename={(id, title) => void update(id, { title })}
+          onSessionArchive={(id) => void update(id, { isArchived: true })}
+          onSessionUnarchive={(id) => void update(id, { isArchived: false })} />
+      </div>
       {feedback && <p className="browser-host-history-error" role="alert">{feedback}</p>}
       {active && renderSession(active)}
     </section>

@@ -25,7 +25,7 @@ export function usePastedImage(options: PastedImageOptions) {
 
   return useCallback(async (clipboardFile?: File) => {
     const start = latest.current;
-    if (!start.sessionId) return;
+    if (!start.sessionId && !clipboardFile) return;
     const undoCount = start.getUndoCount();
     start.pushSnapshot(start.captureSnapshot(), { boundary: true });
     const id = `clipboard-${++pasteSequence.current}`;

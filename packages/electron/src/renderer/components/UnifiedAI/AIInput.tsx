@@ -1170,7 +1170,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
 
     // Handle file attachment
     const handleFileAttachment = useCallback(async (file: File) => {
-      if (!onAttachmentAdd || !sessionId) return;
+      if (!onAttachmentAdd || (!sessionId && !prepareImageAttachment)) return;
 
       // Generate a temporary ID for tracking processing state
       const processingId = `processing-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
