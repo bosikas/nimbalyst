@@ -52,7 +52,7 @@ class RetentionTests(unittest.TestCase):
     def test_protects_processes_launchers_and_saved_rollback_pointers(self):
         p = self.proc / '123'
         p.mkdir(parents=True)
-        stage = self.stage('abcdef1')
+        stage = self.stage('provider-499e')
         (p / 'cmdline').write_bytes(b'nimbalyst\0')
         (p / 'exe').symlink_to(retention.unpacked_app(stage) / 'nimbalyst')
         (stage / 'previous-service.local').write_text(f'ExecStart={self.root}/123abcd/artifacts/linux-unpacked/nimbalyst')
@@ -61,7 +61,22 @@ class RetentionTests(unittest.TestCase):
         unit.parent.mkdir(parents=True)
         unit.write_text(f'ExecStart={self.root}/a1b2c3d/artifacts/linux-unpacked/nimbalyst')
         self.assertEqual(retention.protected_stages(self.root, self.config),
-                         {'abcdef1', '123abcd', 'badf00d', 'a1b2c3d'})
+                         {'provider-499e', '123abcd', 'badf00d', 'a1b2c3d'})
+
+    def test_named_stage_is_pruned_but_unmarked_backup_survives(self):
+        old = self.stage('browser-ade7.cIsX9m', with_source=False)
+        backup = self.root / 'black-backup.iNXbCl'
+        backup.mkdir()
+        (backup / 'notes').touch()
+        os.utime(backup, (1, 1))
+
+        with patch('builtins.print') as preview:
+            self.assertEqual(retention.prune(self.root, self.config, apply=False, now=self.now), 0)
+            preview.assert_called_once_with(f'Would remove {old.name}', flush=True)
+        self.assertTrue(old.exists())
+        self.assertEqual(retention.prune(self.root, self.config, apply=True, now=self.now), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue((backup / 'notes').exists())
 
     def test_preview_and_apply_keep_source_recent_builds_and_rollbacks(self):
         old = self.stage('abcdef1')

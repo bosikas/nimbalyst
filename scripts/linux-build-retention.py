@@ -15,11 +15,29 @@ import subprocess
 import time
 
 
-STAGE_NAME = re.compile(r'[0-9a-f]{7,40}(?:[-.][a-zA-Z0-9._-]+)?')
+LEGACY_STAGE_NAME = re.compile(r'[0-9a-f]{7,40}(?:[-.][a-zA-Z0-9._-]+)?')
 GRACE_SECONDS = 2 * 60 * 60
 PENDING_SECONDS = 2 * 24 * 60 * 60
 GIB = 1024 ** 3
 LOW_SPACE_GIB = 25
+
+
+def is_stage(entry):
+    # Only consider names that the launcher and process scan can protect.
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]*', entry.name):
+        return False
+    if entry.is_symlink() or not entry.is_dir() or entry.stat().st_uid != os.getuid():
+        return False
+    if LEGACY_STAGE_NAME.fullmatch(entry.name):
+        return True
+    for name in ('source', 'artifacts', 'build-ready', 'verified-commit'):
+        marker = entry / name
+        if marker.is_symlink():
+            continue
+        matches = marker.is_dir() if name in ('source', 'artifacts') else marker.is_file()
+        if matches:
+            return True
+    return False
 
 
 def protected_stages(root, config_home, proc_root=Path('/proc'), *, follow_rollback=True):
@@ -68,7 +86,7 @@ def protected_stages(root, config_home, proc_root=Path('/proc'), *, follow_rollb
             pass
     # The active release's saved service file is an explicit rollback pointer.
     for name in tuple(protected) if follow_rollback else ():
-        if STAGE_NAME.fullmatch(name):
+        if is_stage(root / name):
             for launcher in (root / name).glob('previous-service*'):
                 if launcher.is_file():
                     record(launcher.read_bytes())
@@ -170,10 +188,7 @@ def prune(root, config_home, *, apply, now):
         raise RuntimeError(f'Unexpected staging root: {root}')
     with (root / '.retention.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        stages = [
-            entry for entry in root.iterdir() if STAGE_NAME.fullmatch(entry.name)
-            and not entry.is_symlink() and entry.is_dir() and entry.stat().st_uid == os.getuid()
-        ]
+        stages = [entry for entry in root.iterdir() if is_stage(entry)]
         # Kept: the running build, its rollback, and the newest build awaiting install.
         protected = protected_stages(root, config_home)
         if protected == protected_stages(root, config_home, follow_rollback=False):
