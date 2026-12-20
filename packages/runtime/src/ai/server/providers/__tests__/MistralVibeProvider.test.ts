@@ -7,10 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
+import { AgentMessagesRepository } from '../../../../storage/repositories/AgentMessagesRepository';
 import { AISessionsRepository } from '../../../../storage/repositories/AISessionsRepository';
+import { AgentTurnInterruptedError } from '../../protocols/ProtocolInterface';
 import * as mcpServerConfig from '../../services/mcpServerConfig';
 import type { DocumentContext } from '../../types';
 import { buildCodexSystemPrompt } from '../codex/codexSystemPrompt';
+import { BaseAgentProvider } from '../BaseAgentProvider';
 import { MistralVibeProvider } from '../MistralVibeProvider';
 
 it('counts overlapping Vibe turns through cancellation without counting an idle provider', async () => {
@@ -97,6 +100,54 @@ it('uses the shared app guidance with Vibe tools and respects the session summar
   } finally {
     session.mockRestore();
     naming.mockRestore();
+  }
+});
+
+it.each(['complete', 'error', 'interrupted'])('persists Vibe updates in batches before a textless turn ends (%s)', async end => {
+  // Cross the queue's batch threshold and leave a partial batch to drain.
+  const updates = Array.from({ length: 317 }, (_, index) => ({
+    method: 'session/update',
+    params: { sessionId: 'vibe', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: String(index) } } },
+  }));
+  class TestProvider extends MistralVibeProvider {
+    protected override resolveExecutable() { return process.execPath; }
+    protected override async configureProtocol() {
+      Object.assign(this.protocol, {
+        resumeSession: async () => ({ id: 'vibe' }),
+        async *sendMessage() {
+          for (const rawEvent of updates) yield { type: 'raw_event', metadata: { rawEvent } };
+          if (end === 'interrupted') throw new AgentTurnInterruptedError('stopped');
+          yield { type: end };
+        },
+        destroy() {},
+      });
+    }
+  }
+  const session = vi.spyOn(AISessionsRepository, 'get').mockResolvedValue(null);
+  const write = vi.spyOn(AgentMessagesRepository, 'createMany').mockResolvedValue(undefined);
+  BaseAgentProvider.setTrustChecker(() => ({ trusted: true, mode: 'allow-all' }));
+  const provider = new TestProvider();
+  try {
+    await provider.initialize({ model: 'mistral-vibe:test' });
+    provider.setProviderSessionData('session', { providerSessionId: 'vibe' });
+    const turn = provider.sendMessage('hello', undefined, 'session', [], process.cwd());
+    try {
+      if (end === 'interrupted') {
+        await expect(turn.next()).rejects.toBeInstanceOf(AgentTurnInterruptedError);
+      } else {
+        expect((await turn.next()).value).toMatchObject({ type: end });
+      }
+      const batches = write.mock.calls.map(([rows]) => rows).filter(rows => rows[0].direction === 'output');
+      expect(batches).toHaveLength(2);
+      expect(batches.flat().map(row => JSON.parse(row.content))).toEqual(updates);
+    } finally {
+      await turn.return();
+    }
+  } finally {
+    provider.destroy();
+    BaseAgentProvider.setTrustChecker(null);
+    write.mockRestore();
+    session.mockRestore();
   }
 });
 

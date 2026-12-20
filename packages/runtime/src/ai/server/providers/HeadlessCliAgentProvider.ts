@@ -517,6 +517,8 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
           context = { contextFillTokens: event.contextFillTokens, contextWindow: event.contextWindow };
           yield { type: 'context_usage', ...context };
         }
+        // A tool-only turn can finish without a final assistant message.
+        if (event.type === 'complete' || event.type === 'error') await this.flushPendingWrites();
         // Keep partial text available even if ACP reports a limit or refusal.
         if (event.type === 'complete' && sessionId && fullText) {
           await this.storeAssistantResponse(sessionId, fullText);
@@ -575,6 +577,7 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
       const errorMessage = error instanceof Error ? error.message : String(error);
       const isAbort = abortController.signal.aborted || /abort|cancel/i.test(errorMessage);
       if (!isAbort) {
+        await this.flushPendingWrites();
         if (['E2BIG', 'ENAMETOOLONG'].includes((error as NodeJS.ErrnoException)?.code ?? '') || /\b(?:E2BIG|ENAMETOOLONG)\b/i.test(errorMessage)) {
           yield { type: 'error', error: `${this.descriptor.displayName} prompt was too large to start the CLI. Shorten the prompt or reduce the attached document context and try again.` };
         } else if ((error as NodeJS.ErrnoException)?.code === 'ENOENT' || /\bENOENT\b/i.test(errorMessage)) {
@@ -589,6 +592,8 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
         }
       }
     } finally {
+      // Cancellation or an early iterator return can skip the terminal event.
+      await this.flushPendingWrites();
       if (sessionId) this.clearTurnHookContext(sessionId);
       if (this.abortController === abortController) {
         this.abortController = null;
@@ -926,23 +931,22 @@ export abstract class HeadlessCliAgentProvider extends BaseAgentProvider {
 
     const { content, usedFallback } = safeJSONSerialize(event.metadata.rawEvent);
     const rawEventType = readRawEventType(event.metadata.rawEvent);
+    const body = usedFallback
+      ? JSON.stringify({ type: rawEventType, valueType: typeof event.metadata.rawEvent, fallback: true })
+      : content;
+    const metadata = {
+      eventType: rawEventType,
+      rawEventSerializationFallback: usedFallback,
+      ...(this.descriptor.streamedAssistantText && { streamedAssistantText: true }),
+    };
 
-    await this.logAgentMessage(
-      sessionId,
-      this.getProviderName(),
-      'output',
-      usedFallback
-        ? JSON.stringify({ type: rawEventType, valueType: typeof event.metadata.rawEvent, fallback: true })
-        : content,
-      {
-        eventType: rawEventType,
-        rawEventSerializationFallback: usedFallback,
-        ...(this.descriptor.streamedAssistantText && { streamedAssistantText: true }),
-      },
-      false,
-      undefined,
-      false,
-    );
+    // Awaiting each ACP update forces a separate queue flush per chunk.
+    // Permission requests and prompt results still wait for persistence.
+    if (rawEventType === 'session/update') {
+      this.logAgentMessageNonBlocking(sessionId, this.getProviderName(), 'output', body, metadata, false, undefined, false);
+    } else {
+      await this.logAgentMessage(sessionId, this.getProviderName(), 'output', body, metadata, false, undefined, false);
+    }
   }
 }
 
