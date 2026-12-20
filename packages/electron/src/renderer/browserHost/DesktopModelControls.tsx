@@ -125,7 +125,7 @@ export function DesktopModelControls({ options, settings, change, startedProvide
         {processing && 'Next turn · '}{summary}
       </button>}
     </div>
-    {open && <div className="desktop-model-choices" aria-busy={busy}>
+    {open && <div className="desktop-model-choices" data-picker={open} aria-busy={busy}>
       {open === 'model' ? <>
         {row('Model', available.length ? available.map(model =>
           option(name(model), model.id === id, { model: model.id }, processing && model.id !== id))

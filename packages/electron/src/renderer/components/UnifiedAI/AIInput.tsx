@@ -1607,7 +1607,7 @@ export const AIInput = forwardRef<AIInputRef, AIInputProps>(
             flex: 1,
             display: 'flex',
             flexDirection: 'row',
-            gap: desktopComposer ? '2px 6px' : '8px',
+            gap: desktopComposer ? undefined : '8px',
             position: 'relative',
             border: dragActive ? '2px dashed var(--nim-primary)' : 'none',
             borderRadius: dragActive ? '4px' : '0',
