@@ -149,6 +149,19 @@ export class ModelRegistry {
       })
       .catch((error) => {
         console.error(`Failed to fetch models for ${provider}:`, error);
+        if (provider === 'mistral-vibe' && !staleModels) {
+          const models: AIModel[] = [{
+            id: DEFAULT_MODELS[provider],
+            name: 'Mistral Vibe (CLI default)',
+            provider,
+          }];
+          // Serve the CLI default during the next background probe, without
+          // treating it as a successful catalog for the next hour.
+          if (this.latestRequestIds.get(cacheScope) === requestId) {
+            this.catalogCache.set(cacheScope, { provider, apiKey, models, refreshedAt: -Infinity });
+          }
+          return models;
+        }
         return staleModels ?? [];
       })
       .finally(() => {

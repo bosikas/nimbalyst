@@ -165,7 +165,10 @@ vi.mock('../../protocols/MistralVibeACPProtocol', () => ({
     }
     async discoverModels() {
       const config = join(probe.home, 'config.toml');
-      expect(await readFile(config, 'utf8')).toBe('active_model = "preferred"\n');
+      const settings = await readFile(config, 'utf8');
+      if (settings === 'invalid') throw new Error('Invalid Vibe config');
+      if (settings === 'default-only') return [{ id: 'mistral-vibe:default' }];
+      expect(settings).toBe('active_model = "preferred"\n');
       await writeFile(config, 'active_model = "last-model-in-catalog"\n');
       return [{ id: 'mistral-vibe:discovered', name: 'Discovered', provider: 'mistral-vibe' }];
     }
@@ -255,6 +258,12 @@ it('uses the signed-in settings to discover Vibe models without changing the act
     expect(await MistralVibeProvider.getModels()).toMatchObject([{ id: 'mistral-vibe:discovered' }]);
     expect(probe.home).not.toBe(userHome);
     expect(await readFile(config, 'utf8')).toBe(preferences);
+    await expect(readFile(join(probe.home, 'config.toml'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+
+    await writeFile(config, 'default-only');
+    await expect(MistralVibeProvider.getModels()).rejects.toThrow('no named models');
+    await writeFile(config, 'invalid');
+    await expect(MistralVibeProvider.getModels()).rejects.toThrow('Invalid Vibe config');
     await expect(readFile(join(probe.home, 'config.toml'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     MistralVibeProvider.configureLoaders({

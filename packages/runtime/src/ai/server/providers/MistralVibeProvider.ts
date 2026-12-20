@@ -75,7 +75,7 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
     super.destroy();
   }
   static readAccountUsage() {
-    return this.withIsolatedProtocol(null, (protocol, workspace) => protocol.readAccountUsage(workspace));
+    return this.withIsolatedProtocol((protocol, workspace) => protocol.readAccountUsage(workspace)).catch(() => null);
   }
 
   private static loaders: HeadlessCliEnvironmentLoaders = {
@@ -90,21 +90,19 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
   }
 
   static async getModels(workspacePath = process.cwd()): Promise<AIModel[]> {
-    const fallback: AIModel[] = [{
-      id: DEFAULT_MODELS['mistral-vibe'],
-      name: 'Mistral Vibe (CLI default)',
-      provider: 'mistral-vibe',
-    }];
-    return this.withIsolatedProtocol(fallback, (protocol) => protocol.discoverModels(workspacePath));
+    const models = await this.withIsolatedProtocol(protocol => protocol.discoverModels(workspacePath));
+    if (!models.some(model => model.id !== DEFAULT_MODELS['mistral-vibe'])) {
+      throw new Error('Vibe discovery returned no named models');
+    }
+    return models;
   }
 
   private static async withIsolatedProtocol<T>(
-    fallback: T,
     read: (protocol: MistralVibeACPProtocol, workspace: string) => Promise<T>,
   ): Promise<T> {
     const provider = new MistralVibeProvider();
     const executable = provider.resolveExecutable();
-    if (!executable) return fallback;
+    if (!executable) throw new Error('Vibe ACP executable not found');
     const env = provider.buildChildEnvironment();
     let probeHome: string | undefined;
     let protocol: MistralVibeACPProtocol | undefined;
@@ -143,12 +141,10 @@ export class MistralVibeProvider extends HeadlessCliAgentProvider {
       });
       return await Promise.race([
         read(protocol, workspace),
-        new Promise<T>((resolve) => {
-          timeout = setTimeout(() => resolve(fallback), 8_000);
+        new Promise<T>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Vibe ACP probe timed out after 8 seconds')), 8_000);
         }),
       ]);
-    } catch {
-      return fallback;
     } finally {
       clearTimeout(timeout);
       if (child) {

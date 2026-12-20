@@ -105,6 +105,27 @@ describe('ModelRegistry catalog cache', () => {
     provider,
   });
 
+  it('returns the Vibe default after a cold failure and retries in the background on the next read', async () => {
+    const read = () => ModelRegistry.getModelsForProvider('mistral-vibe', '/workspace');
+    const catalog = [model('mistral-vibe', 'default'), model('mistral-vibe', 'deepseek')];
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new Error('Vibe discovery timed out');
+    let finish!: (models: AIModel[]) => void;
+    const pending = new Promise<AIModel[]>(resolve => { finish = resolve; });
+    const fetch = vi.spyOn(registryInternals, 'fetchFreshModels')
+      .mockRejectedValueOnce(failure)
+      .mockReturnValueOnce(pending);
+
+    expect(await read()).toMatchObject([{ id: 'mistral-vibe:default' }]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('mistral-vibe'), failure);
+    expect(await read()).toMatchObject([{ id: 'mistral-vibe:default' }]);
+    expect(await read()).toMatchObject([{ id: 'mistral-vibe:default' }]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    finish(catalog);
+    await pending;
+    expect(await read()).toEqual(catalog);
+  });
+
   it('serves an expired catalog immediately while one refresh updates the next read', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-08-28T12:00:00Z'));
@@ -151,22 +172,22 @@ describe('ModelRegistry catalog cache', () => {
     await expect(Promise.all([first, second])).resolves.toEqual([discovered, discovered]);
   });
 
-  it('keeps the stale catalog when a background refresh fails', async () => {
+  it.each(['cursor-agent', 'mistral-vibe'] as const)('keeps the stale %s catalog when a background refresh fails', async (provider) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-08-28T12:00:00Z'));
-    const cached = [model('cursor-agent', 'cached')];
+    const cached = [model(provider, 'cached')];
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(registryInternals, 'fetchFreshModels')
       .mockResolvedValueOnce(cached)
       .mockRejectedValueOnce(new Error('catalog unavailable'));
 
-    expect(await ModelRegistry.getModelsForProvider('cursor-agent', undefined)).toEqual(cached);
+    expect(await ModelRegistry.getModelsForProvider(provider, undefined)).toEqual(cached);
     vi.advanceTimersByTime(60 * 60 * 1000 + 1);
-    expect(await ModelRegistry.getModelsForProvider('cursor-agent', undefined)).toEqual(cached);
+    expect(await ModelRegistry.getModelsForProvider(provider, undefined)).toEqual(cached);
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(ModelRegistry.getCachedModels('cursor-agent')).toEqual(cached);
+    expect(ModelRegistry.getCachedModels(provider)).toEqual(cached);
   });
 
   it('isolates OpenCode catalogs by workspace', async () => {
