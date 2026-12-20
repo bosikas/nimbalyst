@@ -49,6 +49,12 @@ export type BrowserHostSession = Pick<SessionData,
   metadata?: Partial<Pick<NonNullable<SessionData['metadata']>, 'effortLevel' | 'thinkingMode' | 'sessionStatus' | 'currentTodos'>>;
 };
 
+export type BrowserTranscriptPage = BrowserHostSession & {
+  hasOlder: boolean;
+  // Each null consumes the next changed message. Numbers index the previous snapshot.
+  order: (number | null)[];
+};
+
 export interface BrowserHostInfo {
   phonePush?: boolean;
   workspaceName: string;

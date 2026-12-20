@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { TranscriptHistory } from '../TranscriptHistory';
 import { VList, type VListHandle, type CacheSnapshot } from 'virtua';
 import type { TranscriptViewMessage } from '../../../ai/server/types';
 import type { ToolCallDiffLoadResult } from '../../../ai/server/transcript';
@@ -610,6 +611,14 @@ export const RichTranscriptView = React.forwardRef<
   const [isContainerVisible, setIsContainerVisible] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const viewRootRef = useRef<HTMLDivElement>(null);
+  const history = React.useContext(TranscriptHistory);
+  const loadOlder = history?.sessionId === sessionId ? history?.loadOlder : undefined;
+  const previousFirst = useRef(messages[0]?.id);
+  const prepended = history?.sessionId === sessionId && previousFirst.current !== undefined &&
+    previousFirst.current !== messages[0]?.id && messages.some(row => row.id === previousFirst.current);
+  React.useLayoutEffect(() => { previousFirst.current = messages[0]?.id; }, [messages]);
+  const touchStart = useRef<number | undefined>(undefined);
+  const upwardIntent = useRef(false);
   const vlistRef = useRef<VListHandle>(null);
   const visibleRowCountRef = useRef(0);
   // Set when a scroll gesture hits a false top (see isAtFalseTranscriptTop);
@@ -748,8 +757,12 @@ export const RichTranscriptView = React.forwardRef<
       : 'key' in event && (SCROLL_UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) &&
         !(event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]');
     const scroller = event.currentTarget.querySelector<HTMLElement>('.rich-transcript-vlist');
-    if (scrollsUp && scroller && scroller.scrollTop > 0) setAtBottomState(false);
-  }, [setAtBottomState]);
+    upwardIntent.current = scrollsUp;
+    if (scrollsUp && scroller && (scroller.scrollTop > 0 || loadOlder)) {
+      setAtBottomState(false);
+      if (scroller.scrollTop <= 160) loadOlder?.();
+    }
+  }, [setAtBottomState, loadOlder]);
 
   // Save VList cache when switching sessions or unmounting.
   // This lets returning to a session skip expensive re-measurement of all item sizes.
@@ -1355,18 +1368,30 @@ export const RichTranscriptView = React.forwardRef<
             ) : (
               <div
                 className={`rich-transcript-messages rich-transcript-messages-wrapper flex flex-col max-w-full overflow-x-hidden h-full ${isScrollReady ? 'scroll-ready' : ''}`}
+                onTouchStart={loadOlder && (event => { touchStart.current = event.touches[0]?.clientY; })}
+                onTouchMove={loadOlder && (event => {
+                  if (touchStart.current === undefined || event.touches.length !== 1) return;
+                  // A short or folded page may have no scroll range at all.
+                  if (event.touches[0].clientY - touchStart.current > 24 && (vlistRef.current?.scrollOffset ?? Infinity) <= 160) {
+                    touchStart.current = undefined;
+                    setAtBottomState(false);
+                    loadOlder();
+                  }
+                })}
                 onWheel={handleScrollIntent}
                 onKeyDown={handleScrollIntent}
                 onPointerDown={handleScrollIntent}
               >
                 <VList
                     ref={vlistRef}
+                    shift={prepended}
                     className="rich-transcript-vlist !h-full !w-full"
                     style={{ height: '100%' }}
                     bufferSize={vlistBufferSize}
                     itemSize={90}
                     cache={vlistCacheMap.get(sessionId)?.rows === visibleRows.length ? vlistCacheMap.get(sessionId)?.cache : undefined}
                     onScrollEnd={() => {
+                      upwardIntent.current = false;
                       if (!hitFalseTopRef.current) return;
                       hitFalseTopRef.current = false;
                       // Programmatic scrollToIndex applies jumps immediately and
@@ -1386,6 +1411,9 @@ export const RichTranscriptView = React.forwardRef<
                         const viewportSize = vlistRef.current.viewportSize;
                         const distanceFromBottom = scrollSize - offset - viewportSize;
                         const movedUp = offset < lastScrollOffsetRef.current;
+                        if (movedUp && offset <= 160 && (upwardIntent.current || pointerHeldRef.current)) {
+                          loadOlder?.();
+                        }
                         lastScrollOffsetRef.current = offset;
                         // Momentum after a lifted touch is still the reader's scroll.
                         if (touchSettleTimerRef.current) settleTouchScroll();

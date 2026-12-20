@@ -91,6 +91,45 @@ function setup(fileLinkPaths?: string[]) {
 }
 
 describe('browser host', () => {
+  it('serves phone permission previews without downloading the transcript', async () => {
+    const { request } = setup();
+    const response = await request('/api/sessions/local?permissions=1');
+    expect(await response.json()).toEqual([expect.objectContaining({ requestId: 'pending' })]);
+  });
+
+  it('pages only on demand and transfers only changed rows on refresh', async () => {
+    const { handle, services } = setup();
+    const session = (await services.getSession('local'))!;
+    session.messages = Array.from({ length: 60 }, (_, i) => ({
+      ...session.messages[0], id: i + 1, sequence: i + 1, type: 'user_message' as const, interactivePrompt: undefined,
+    }));
+    vi.mocked(services.getSession).mockResolvedValue(session);
+    const read = (window: string, previous?: Response) => handle(new Request(
+      'http://127.0.0.1:17864/api/sessions/local?window=' + window,
+      { headers: { authorization: 'Bearer ' + token, ...(previous && { 'if-none-match': previous.headers.get('etag')! }) } },
+    ));
+    const first = await read('latest');
+    const page = await first.json();
+    expect(page.messages).toHaveLength(20);
+    expect(page.messages[0].id).toBe(41);
+    expect(page.hasOlder).toBe(true);
+    expect((await read('41', first)).status).toBe(304);
+    const older = await read('41&older=1', first);
+    const next = await older.json();
+    expect(next.messages).toHaveLength(20);
+    expect(next.messages[0].id).toBe(21);
+    expect(next.order).toHaveLength(40);
+    session.messages[50].createdAt = new Date(123);
+    session.messages.push({ ...session.messages[0], id: 61, sequence: 61 });
+    const live = await read('21', older);
+    const delta = await live.json();
+    expect(delta.messages.map((m: { id: number }) => m.id)).toEqual([51, 61]);
+    expect(delta.order).toHaveLength(41);
+    const last = await (await read('21&older=1', live)).json();
+    expect(last.messages).toHaveLength(20);
+    expect(last.hasOlder).toBe(false);
+  });
+
   it('starts and completes Google sign-in from the usage bubble without a session', async () => {
     const { request, post, services } = setup();
     const path = '/api/antigravity-login';

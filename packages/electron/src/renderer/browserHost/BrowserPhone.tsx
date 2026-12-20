@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import type { BrowserHostSessionHistory } from '../../shared/browserHost';
-import { pendingBrowserPermissions } from '../../shared/browserHost';
+import type { pendingBrowserPermissions } from '../../shared/browserHost';
 import { getPanelGutterBadge, subscribePanelGutterBadges } from '../extensions/panels/panelGutterBadges';
 import { isAwmSession, sessionListScope } from '../components/AgenticCoding/sessionTreeModel';
 import './browserPhone.css';
@@ -120,9 +120,8 @@ function WaitingPermission({ session, request }: { session: BrowserHostSessionHi
     const { signal } = controller;
     setPrompt(undefined);
     setFailure('');
-    void request(path, { signal }).then(response => response.json()).then(({ messages }) => {
+    void request(path + '?permissions=1', { signal }).then(response => response.json()).then((permissions: ReturnType<typeof pendingBrowserPermissions>) => {
       if (signal.aborted) return;
-      const permissions = pendingBrowserPermissions(messages);
       const first = permissions[0];
       // Complex and destructive requests need the full context and warnings in chat.
       if (permissions.length === 1 && first.rawCommand && !first.isDestructive && !first.warnings?.length) {

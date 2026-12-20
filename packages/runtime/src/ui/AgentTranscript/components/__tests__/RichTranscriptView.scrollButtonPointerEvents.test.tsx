@@ -9,10 +9,12 @@
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TranscriptHistory } from '../../TranscriptHistory';
 import { RichTranscriptView } from '../RichTranscriptView';
 
 const vlistState = vi.hoisted(() => ({
   onScroll: null as ((offset: number) => void) | null,
+  shift: false,
   scrollSize: 3000,
   viewportSize: 300,
   scrollOffset: 0,
@@ -24,9 +26,10 @@ vi.mock('virtua', async () => {
   return {
     VList: ReactModule.forwardRef(
       (
-        { children, onScroll, className }: { children: React.ReactNode; onScroll?: (offset: number) => void; className?: string },
+        { children, onScroll, className, shift }: { shift?: boolean; children: React.ReactNode; onScroll?: (offset: number) => void; className?: string },
         ref,
       ) => {
+        vlistState.shift = !!shift;
         vlistState.onScroll = onScroll ?? null;
         ReactModule.useImperativeHandle(ref, () => ({
           cache: undefined,
@@ -54,6 +57,32 @@ describe('RichTranscriptView scroll-to-bottom overlay', () => {
       callback(0);
       return 1;
     });
+  });
+
+  it('pages on upward intent near the top and anchors prepends but not new replies', () => {
+    const loadOlder = vi.fn();
+    const view = (ids: number[]) => (
+      <TranscriptHistory.Provider value={{ sessionId: 'paged', loadOlder }}>
+        <RichTranscriptView sessionId="paged" provider="claude-code" persistScrollState={false}
+          messages={ids.map(id => ({
+            id, sequence: id, createdAt: new Date(id), type: 'user_message', subagentId: null, text: String(id),
+          }))} />
+      </TranscriptHistory.Provider>
+    );
+    const { container, rerender } = render(view([2, 3]));
+    const scroller = container.querySelector<HTMLElement>('.rich-transcript-vlist')!;
+    act(() => { vlistState.onScroll?.(0); });
+    fireEvent.wheel(scroller, { deltaY: 10 });
+    expect(loadOlder).not.toHaveBeenCalled();
+    fireEvent.wheel(scroller, { deltaY: -10 });
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    rerender(view([1, 2, 3]));
+    expect(vlistState.shift).toBe(true);
+    rerender(view([1, 2, 3, 4]));
+    expect(vlistState.shift).toBe(false);
+    fireEvent.touchStart(scroller, { touches: [{ clientY: 20 }] });
+    fireEvent.touchMove(scroller, { touches: [{ clientY: 70 }] });
+    expect(loadOlder).toHaveBeenCalledTimes(2);
   });
 
   it('follows streamed updates until the reader leaves the bottom, then resumes on return', () => {

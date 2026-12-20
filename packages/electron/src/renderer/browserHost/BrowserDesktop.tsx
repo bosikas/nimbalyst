@@ -1,3 +1,4 @@
+import { TranscriptHistory } from '@nimbalyst/runtime/ui/AgentTranscript/TranscriptHistory';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import type { PanelSessionTranscriptProps } from '@nimbalyst/extension-sdk';
 import { request, postJson, useWorkspaceBridge } from './browserRequest';
@@ -14,7 +15,7 @@ import {
 } from '../store/atoms/sessions';
 import type { ChatAttachment } from '@nimbalyst/runtime/ai/server/types';
 import { browserPromptImageLimit } from '../../shared/browserHost';
-import type { BrowserAntigravityChallenge, BrowserHostInfo, BrowserHostPromptReceipt, BrowserHostSession, BrowserHostSessionHistory } from '../../shared/browserHost';
+import type { BrowserAntigravityChallenge, BrowserHostInfo, BrowserHostPromptReceipt, BrowserHostSession, BrowserTranscriptPage, BrowserHostSessionHistory } from '../../shared/browserHost';
 import { getTheme, registerThemeContribution } from '@nimbalyst/runtime';
 import { applyThemeToDOM } from '../hooks/useTheme';
 import { BrowserWorkspaceViews } from './BrowserExtensions';
@@ -23,7 +24,7 @@ import BrowserFileView from './BrowserFileView';
 import { BrowserAntigravitySignIn } from './BrowserAntigravitySignIn';
 import { useBrowserRefresh } from './useBrowserRefresh';
 import {
-  applyBrowserActivity, applyBrowserTranscript, hydrateBrowserTranscript, nextBrowserObservation, selectBrowserSession,
+  applyBrowserActivity, applyBrowserTranscript, mergeBrowserPage, nextBrowserObservation, selectBrowserSession,
   settleBrowserPrompt, showBrowserPrompt, watchBrowserDraft,
 } from './browserSessionState';
 import '../index.css';
@@ -96,6 +97,12 @@ function promptBody(prompt: string, attachments: ChatAttachment[]) {
   return images.length ? { prompt, images } : { prompt };
 }
 
+const recentTranscripts = new Map<string, {
+  etag: string | null;
+  hasOlder: boolean;
+  snapshot: BrowserHostSession & { workspacePath: string };
+}>();
+
 function Session({ token, id, workspacePath, collapseTranscript, className, onOpenFile, phone = false }: {
   token: string; id: string; workspacePath: string; collapseTranscript?: boolean; className?: string;
   phone?: boolean;
@@ -103,15 +110,23 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
 }) {
   const composer = React.useContext(ComposerContext);
   const [saving, setSaving] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [antigravityAuthRequired, setAntigravityAuthRequired] = useState(false);
+  const cacheKey = JSON.stringify([token, workspacePath, id]);
+  const cached = React.useRef(recentTranscripts.get(cacheKey));
+  const [loaded, setLoaded] = useState(!!cached.current);
+  const [hasOlder, setHasOlder] = useState(cached.current?.hasOlder ?? false);
+  const older = React.useRef(false);
+  const [antigravityAuthRequired, setAntigravityAuthRequired] = useState(cached.current?.snapshot.antigravityAuthRequired === true);
   const [signedIn, setSignedIn] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const cached = React.useRef<{
-    etag: string | null;
-    snapshot: BrowserHostSession & { workspacePath: string };
-  }>(null);
+  const history = React.useMemo(() => ({
+    sessionId: id,
+    loadOlder: hasOlder ? () => {
+      if (older.current) return;
+      older.current = true;
+      setRefresh(value => value + 1);
+    } : undefined,
+  }), [id, hasOlder]);
   const path = '/sessions/' + encodeURIComponent(id);
   useLayoutEffect(() => {
     if (!phone) return;
@@ -122,22 +137,30 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
     const observedAt = nextBrowserObservation();
     const previous = cached.current;
     const headers = previous?.etag ? { 'if-none-match': previous.etag } : undefined;
-    const response = await request(token, path, { signal, headers });
+    const cursor = previous?.snapshot.messages[0]?.id ?? 'latest';
+    const query = '?window=' + cursor + (older.current ? '&older=1' : '');
+    const response = await request(token, path + query, { signal, headers });
     if (response.status === 304 && previous) return { ...previous, observedAt, unchanged: true };
-    const data = await response.json() as BrowserHostSession;
+    const { hasOlder, order, messages, ...data } = await response.json() as BrowserTranscriptPage;
     return {
       observedAt,
       unchanged: false,
+      hasOlder,
       etag: response.headers.get('etag'),
       snapshot: {
         ...data,
         workspacePath,
-        messages: hydrateBrowserTranscript(data.messages),
+        messages: mergeBrowserPage({ messages, order }, previous?.snapshot.messages),
       },
     };
   }, [token, path, workspacePath]);
-  const updateSnapshot = React.useCallback(({ snapshot, etag, observedAt, unchanged }: Awaited<ReturnType<typeof loadSession>>) => {
-    cached.current = { snapshot, etag };
+  const updateSnapshot = React.useCallback(({ snapshot, etag, hasOlder, observedAt, unchanged }: Awaited<ReturnType<typeof loadSession>>) => {
+    older.current = false;
+    setHasOlder(hasOlder);
+    cached.current = { snapshot, etag, hasOlder };
+    recentTranscripts.delete(cacheKey);
+    recentTranscripts.set(cacheKey, cached.current);
+    if (recentTranscripts.size > 8) recentTranscripts.delete(recentTranscripts.keys().next().value!);
     if (!store.get(sessionDraftHydratedAtom(id))) {
       store.set(sessionDraftInputAtom(id), snapshot.draftInput ?? '');
       store.set(sessionDraftHydratedAtom(id), true);
@@ -146,7 +169,7 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
     applyBrowserActivity(id, snapshot.processing, observedAt);
     setAntigravityAuthRequired(snapshot.antigravityAuthRequired === true);
     setLoaded(true);
-  }, [id]);
+  }, [id, cacheKey]);
   const mutate = React.useCallback(async (action: string, input?: unknown) => {
     try {
       const response = await request(token, path + '/' + action, postJson(input ?? {}));
@@ -210,27 +233,29 @@ function Session({ token, id, workspacePath, collapseTranscript, className, onOp
           setRefresh((previous) => previous + 1);
         }} />}
       <Suspense fallback={<p role="status">Loading session…</p>}>
-        <AgentSessionPanel sessionId={id} workspacePath={workspacePath} collapseTranscript={collapseTranscript}
-          onFileClick={onOpenFile}
-          browserSession={{
-            phone,
-            desktopComposer: !phone && composer ? {
-              saving,
-              controls: openRequest => <SessionModelControls sessionId={id} openRequest={openRequest} busy={saving}
-                options={composer.catalog.options} change={changeSettings} />,
-            } : undefined,
-            submit,
-            prepareImageAttachment,
-            interrupt: async () => {
-              await mutate('interrupt');
-              setRefresh((previous) => previous + 1);
-            },
-            sendQueuedPromptNow: async (promptId) => {
-              await request(token, path + '/send-now', postJson({ promptId }));
-              setRefresh((previous) => previous + 1);
-            },
-            error: feedback || error,
-          }} />
+        <TranscriptHistory.Provider value={history}>
+          <AgentSessionPanel sessionId={id} workspacePath={workspacePath} collapseTranscript={collapseTranscript}
+            onFileClick={onOpenFile}
+            browserSession={{
+              phone,
+              desktopComposer: !phone && composer ? {
+                saving,
+                controls: openRequest => <SessionModelControls sessionId={id} openRequest={openRequest} busy={saving}
+                  options={composer.catalog.options} change={changeSettings} />,
+              } : undefined,
+              submit,
+              prepareImageAttachment,
+              interrupt: async () => {
+                await mutate('interrupt');
+                setRefresh((previous) => previous + 1);
+              },
+              sendQueuedPromptNow: async (promptId) => {
+                await request(token, path + '/send-now', postJson({ promptId }));
+                setRefresh((previous) => previous + 1);
+              },
+              error: feedback || error,
+            }} />
+        </TranscriptHistory.Provider>
       </Suspense>
     </section>
   );
@@ -270,7 +295,7 @@ export function PhoneChat({ history, observedAt, ...props }: React.ComponentProp
   }, [history, observedAt, props.workspacePath]);
   return <Provider store={store}>
     <DialogProvider workspacePath={props.workspacePath}>
-      <Session {...props} phone />
+      <Session key={props.id} {...props} phone />
     </DialogProvider>
   </Provider>;
 }

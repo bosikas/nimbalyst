@@ -1,6 +1,6 @@
 import { store } from '@nimbalyst/runtime/store';
 import type { TranscriptViewMessage } from '@nimbalyst/runtime/ai/server/transcript/TranscriptProjector';
-import type { BrowserHostPromptReceipt, BrowserHostSession, BrowserHostSessionHistory } from '../../shared/browserHost';
+import type { BrowserTranscriptPage, BrowserHostPromptReceipt, BrowserHostSession, BrowserHostSessionHistory } from '../../shared/browserHost';
 import { sessionQueuedPromptsAtom } from '../store/atoms/sessionTranscript';
 import {
   nextOptimisticId, sessionDraftHydratedAtom, sessionDraftInputAtom, sessionProcessingAtom, sessionStoreAtom,
@@ -9,6 +9,15 @@ import { reconcileTranscriptMessages } from '../store/transcriptReconciliation';
 
 import { observation } from './browserObservation';
 export { nextBrowserObservation } from './browserObservation';
+
+export function mergeBrowserPage(
+  { messages, order }: Pick<BrowserTranscriptPage, 'messages' | 'order'>,
+  previous: TranscriptViewMessage[] = [],
+) {
+  const changed = hydrateBrowserTranscript(messages);
+  let next = 0;
+  return order.map(index => index === null ? changed[next++] : previous[index]);
+}
 
 export function hydrateBrowserTranscript(messages: TranscriptViewMessage[]): TranscriptViewMessage[] {
   return messages.map((message) => ({

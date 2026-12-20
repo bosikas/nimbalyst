@@ -10,7 +10,7 @@ import {
   browserPromptImageLimit, type BrowserPromptImage,
   pendingBrowserPermissions, type BrowserHostApproval, type BrowserHostAutomation,
   type BrowserHostExtension, type BrowserHostInfo, type BrowserHostSession,
-  type BrowserHostSessionHistory, type BrowserHostSessionSummary,
+  type BrowserTranscriptPage, type BrowserHostSessionHistory, type BrowserHostSessionSummary,
   type BrowserHostPromptReceipt, type BrowserHostRailStatus, type BrowserUsageProvider,
   type BrowserWorkspaceEvents, type BrowserAntigravityChallenge,
   BrowserOpenCodeChallenge,
@@ -114,6 +114,41 @@ function snapshot(request: Request, body: string, panelCode = false) {
   return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
 }
 
+// Keep only fingerprints, never message bodies. A missing baseline costs one
+// full window, and clients without a window continue to get the legacy snapshot.
+function transcriptResponses() {
+  const pageSize = 20;
+  const baselines = new Map<string, Map<string, number>>();
+  const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('base64url');
+  return (request: Request, query: URLSearchParams, { messages, ...session }: BrowserHostSession) => {
+    const cursor = query.get('window');
+    const anchor = cursor === 'latest' ? -1 : messages.findIndex(row => String(row.id) === cursor);
+    const start = Math.max(0, anchor < 0 ? messages.length - pageSize : anchor - (query.get('older') === '1' ? pageSize : 0));
+    const rows = messages.slice(start);
+    const hashes = rows.map(digest);
+    const hasOlder = start > 0;
+    const etag = 'W/"' + digest([session, hasOlder, hashes]) + '"';
+    const headers = { ...securityHeaders, ETag: etag, 'Content-Type': 'application/json' };
+    const previous = request.headers.get('if-none-match');
+    const known = previous && baselines.get(previous);
+    baselines.delete(etag);
+    baselines.set(etag, new Map(hashes.map((hash, index) => [hash, index])));
+    if (baselines.size > 32) baselines.delete(baselines.keys().next().value!);
+    if (previous === etag) return new Response(null, { status: 304, headers });
+
+    const changed: typeof messages = [];
+    const order = hashes.map((hash, index) => {
+      const cached = known ? known.get(hash) : undefined;
+      if (cached !== undefined) return cached;
+      changed.push(rows[index]);
+      return null;
+    });
+    return new Response(JSON.stringify({
+      ...session, messages: changed, order, hasOlder,
+    } satisfies BrowserTranscriptPage), { headers });
+  };
+}
+
 function failure(error: string, status: number): Response {
   return json({ error }, status);
 }
@@ -215,6 +250,7 @@ async function readLinkedFile(path: string | null, allowedPaths: string[]): Prom
 }
 
 export function createBrowserHostHandler(config: BrowserHostConfig, services: BrowserHostServices) {
+  const transcript = transcriptResponses();
   const loopbackToken = config.auth === 'loopback' ? randomBytes(32).toString('hex') : undefined;
   const authorization = Buffer.from('Bearer ' + (loopbackToken ?? config.token));
 
@@ -513,6 +549,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
     if (action === 'draft') return failure('Session drafts are unavailable', 404);
     const session = await services.getSession(id);
     if (!session) return failure('Session unavailable', 404);
+    if (!action && url.searchParams.get('permissions') === '1') return json(pendingBrowserPermissions(session.messages));
     if (action === 'permission') {
       const input = await readBody(request);
       const requestId = input?.requestId;
@@ -532,7 +569,7 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
       parentSessionId, worktreeId, worktreePath, tokenUsage, draftInput, processing, queuedPrompts, executingPromptIds, metadata,
       antigravityAuthRequired,
     } = session;
-    const body = JSON.stringify({
+    const data = {
       id, title, provider, messages, createdAt, updatedAt, model, mode, isArchived,
       parentSessionId, worktreeId, worktreePath, draftInput, processing, queuedPrompts, executingPromptIds, antigravityAuthRequired,
       tokenUsage: tokenUsage ?? (metadata?.tokenUsage as BrowserHostSession['tokenUsage']),
@@ -542,8 +579,8 @@ export function createBrowserHostHandler(config: BrowserHostConfig, services: Br
         sessionStatus: metadata.sessionStatus,
         currentTodos: metadata.currentTodos,
       },
-    } satisfies BrowserHostSession);
-    return snapshot(request, body);
+    } satisfies BrowserHostSession;
+    return url.searchParams.has('window') ? transcript(request, url.searchParams, data) : snapshot(request, JSON.stringify(data));
   };
 }
 

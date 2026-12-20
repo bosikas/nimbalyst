@@ -4,9 +4,23 @@ import type { BrowserHostSession } from '../../../shared/browserHost';
 import { sessionQueuedPromptsAtom } from '../../store/atoms/sessionTranscript';
 import { sessionDraftHydratedAtom, sessionDraftInputAtom, sessionProcessingAtom, sessionStoreAtom } from '../../store/atoms/sessions';
 import {
-  applyBrowserActivity, applyBrowserTranscript, hydrateBrowserTranscript, nextBrowserObservation, selectBrowserSession,
+  applyBrowserActivity, applyBrowserTranscript, hydrateBrowserTranscript, mergeBrowserPage, nextBrowserObservation, selectBrowserSession,
   settleBrowserPrompt, showBrowserPrompt, watchBrowserDraft,
 } from '../browserSessionState';
+
+it('reuses unchanged messages while prepending history, removing rows and updating live text', () => {
+  const row = (id: number) => ({
+    id, sequence: id, type: 'assistant_message' as const, createdAt: new Date(id), subagentId: null, text: 'text',
+  });
+  const previous = [row(2), row(3), row(4)];
+  const merged = mergeBrowserPage({
+    order: [null, 0, null], messages: JSON.parse(JSON.stringify([row(1), { ...row(4), text: 'updated' }])),
+  }, previous);
+  expect(merged.map(m => m.id)).toEqual([1, 2, 4]);
+  expect(merged[0].createdAt.getTime()).toBe(1);
+  expect(merged[1]).toBe(previous[0]);
+  expect(merged[2].text).toBe('updated');
+});
 
 it('hydrates timestamps on nested subagent tool events from browser session JSON', () => {
   const messages = JSON.parse(JSON.stringify([{

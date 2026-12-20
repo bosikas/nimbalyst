@@ -155,10 +155,10 @@ it('opens Desk first on phones, follows panel links into chat and returns to a s
   const request = vi.fn(async (path: string, init?: RequestInit) => path === '/extensions' ? Response.json([
     { id: 'com.marius.awm', enabled: true, panels: [{ id: 'awm', title: 'AWM' }] },
     { id: 'com.marius.backlog', enabled: true, panels: [{ id: 'aifredas-backlog', title: 'Backlog' }] },
-  ]) : path === '/sessions/ask' ? Response.json({ messages: [{ interactivePrompt: {
+  ]) : path === '/sessions/ask?permissions=1' ? Response.json([{
     promptType: 'permission_request', requestId: 'ask-1', status: 'pending', toolName: 'Bash',
     rawCommand: 'pnpm test', isDestructive: false, warnings: [],
-  } }] }) : Response.json({ badges: { 'com.marius.awm.awm': { count: 3, tone: 'warning' } } }));
+  }]) : Response.json({ badges: { 'com.marius.awm.awm': { count: 3, tone: 'warning' } } }));
   const session = {
     id: 'linked-session', title: 'Inbox', model: 'test-model', provider: 'codex', sessionType: 'session' as const,
     createdAt: 1, updatedAt: Date.now(), isArchived: false, isPinned: false, worktreeId: null, workspaceId: '/workspace',
@@ -242,10 +242,10 @@ it('keeps Sessions available without extensions and reserves destructive permiss
   vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
   const request = vi.fn(async (path: string) => {
     if (path === '/extensions') return Response.json([]);
-    if (path === '/sessions/caution') return Response.json({ messages: [{ interactivePrompt: {
+    if (path === '/sessions/caution?permissions=1') return Response.json([{
       promptType: 'permission_request', requestId: 'danger', status: 'pending', toolName: 'Bash',
       rawCommand: 'remove a file', isDestructive: true, warnings: ['Destructive'],
-    } }] });
+    }]);
     return Response.json({ badges: {} });
   });
   try {
@@ -261,7 +261,7 @@ it('keeps Sessions available without extensions and reserves destructive permiss
           render: id => <p>Review {id}</p>, create: async () => 'new',
         }}><p>Desktop</p></BrowserWorkspaceViews>);
     });
-    expect(request).toHaveBeenCalledWith('/sessions/caution', expect.anything());
+    expect(request).toHaveBeenCalledWith('/sessions/caution?permissions=1', expect.anything());
     expect(within(screen.getByRole('navigation')).getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
     fireEvent.click(screen.getByText('Review change'));
