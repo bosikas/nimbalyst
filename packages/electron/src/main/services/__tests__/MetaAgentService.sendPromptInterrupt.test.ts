@@ -31,6 +31,8 @@ vi.mock('../ai/providerResolution', () => ({
   resolveExtensionAgentRef: () => null,
   isExtensionAgentProvider: () => false,
 }));
+vi.mock('../../utils/logger', () => ({ logger: {} }));
+vi.mock('../analytics/AnalyticsService', () => ({ AnalyticsService: {} }));
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }));
 vi.mock('../SyncManager', () => ({ getSyncProvider: () => ({ pushChange: vi.fn() }) }));
 vi.mock('../../utils/ipcRegistry', () => ({ safeHandle: vi.fn() }));

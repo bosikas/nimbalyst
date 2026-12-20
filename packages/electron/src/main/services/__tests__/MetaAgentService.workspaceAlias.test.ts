@@ -67,6 +67,8 @@ vi.mock('../ai/providerResolution', () => ({
 
 /** Windows the service broadcasts `sessions:refresh-list` to. */
 const sentToRenderer: Array<{ channel: string; payload: any }> = [];
+vi.mock('../analytics/AnalyticsService', () => ({ AnalyticsService: { getInstance: () => ({ sendEvent: vi.fn() }) } }));
+vi.mock('../FeatureUsageService', () => ({ FEATURES: { WORKTREE_CREATED: 'worktree_created' }, FeatureUsageService: { getInstance: () => ({ recordUsage: vi.fn() }) } }));
 vi.mock('electron', () => ({
   app: { getPath: () => os.tmpdir(), isPackaged: false },
   BrowserWindow: {
@@ -91,6 +93,7 @@ vi.mock('../../utils/store', () => ({
   getDefaultAIModel: () => null,
   getAgentPermissions: () => ({}),
   getAttachedFolders: () => [],
+  getWorkspaceRoots: (workspace: string) => [workspace],
   getRecentItems: () => [],
   setWorkspaceTrusted: vi.fn(),
 }));

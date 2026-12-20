@@ -54,6 +54,8 @@ vi.mock('../ai/providerResolution', () => ({
   isExtensionAgentProvider: (provider: string) => provider === 'antigravity-gemini-agent',
 }));
 
+vi.mock('../../utils/logger', () => ({ logger: {} }));
+vi.mock('../analytics/AnalyticsService', () => ({ AnalyticsService: {} }));
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
 }));

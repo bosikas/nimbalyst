@@ -38,6 +38,8 @@ vi.mock('@nimbalyst/runtime/ai/server/SessionStateManager', () => ({
   getSessionStateManager: () => ({ subscribe: vi.fn(() => () => {}) }),
 }));
 
+vi.mock('../../utils/logger', () => ({ logger: {} }));
+vi.mock('../analytics/AnalyticsService', () => ({ AnalyticsService: {} }));
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
 }));
