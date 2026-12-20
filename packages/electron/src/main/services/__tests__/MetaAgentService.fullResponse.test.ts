@@ -20,7 +20,8 @@ vi.mock('@nimbalyst/runtime/storage/repositories/AgentMessagesRepository', () =>
   // Same contract as the real store: list() is oldest-first, listTail() is the
   // newest N rows (oldest-to-newest). Fixtures stub list(); listTail derives from it.
   const list = vi.fn();
-  const listTail = vi.fn(async (sessionId: string, limit: number) => ((await list(sessionId)) ?? []).slice(-limit));
+  const listTail = vi.fn(async (sessionId: string, limit: number, options?: { includeHidden?: boolean }) =>
+    ((await list(sessionId)) ?? []).filter((row: { hidden?: boolean }) => options?.includeHidden || !row.hidden).slice(-limit));
   return { AgentMessagesRepository: { list, listTail } };
 });
 vi.mock('@nimbalyst/runtime/storage/repositories/SessionFilesRepository', () => ({
@@ -205,7 +206,7 @@ describe('MetaAgentService buildSessionResultData editedFiles dedupe (#1244)', (
 
 it('returns only the latest OpenCode assistant text snapshots, without echoed input or reasoning', async () => {
   const event = (type: string, properties: object) => ({
-    direction: 'output', metadata: { openCodeProvider: true },
+    direction: 'output', hidden: true, metadata: { openCodeProvider: true },
     content: JSON.stringify({ type, properties }),
   });
   const part = (messageID: string, text: string, type = 'text') =>
@@ -219,14 +220,15 @@ it('returns only the latest OpenCode assistant text snapshots, without echoed in
     part('a', 'Local only.'),
     event('message.updated', { info: { id: 'a', role: 'assistant' } }),
     part('unknown', 'Unattributed'),
+    { direction: 'output', hidden: true, content: 'Private system event' },
   ] as never);
   const service = MetaAgentService.getInstance();
-  const data = await (service as any).buildSessionResultData('scout', '/ws', PREFETCHED);
+  const data = await (service as any).buildSessionResultData('scout', '/ws', { ...PREFETCHED, provider: 'opencode' });
   expect(data.lastResponse).toBe('Local only.');
   expect(data.fullResponse).toBe('Local only.');
   const rows = await AgentMessagesRepository.list('scout');
   vi.mocked(AgentMessagesRepository.list).mockResolvedValue([...rows, { direction: 'input', content: 'Why?' }] as never);
-  const empty = await (service as any).buildSessionResultData('scout', '/ws', PREFETCHED);
+  const empty = await (service as any).buildSessionResultData('scout', '/ws', { ...PREFETCHED, provider: 'opencode' });
   expect(empty.lastResponse).toBeNull();
   expect(empty.fullResponse).toBeNull();
 });

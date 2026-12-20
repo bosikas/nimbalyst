@@ -1546,11 +1546,15 @@ export class MetaAgentService {
     // response fields mid-session once a child passed 500 rows. Results come from
     // the newest page; the first page is read only for the prompts it adds.
     const PAGE = 500;
-    const messages = await AgentMessagesRepository.listTail(sessionId, PAGE);
+    // OpenCode stores its raw assistant parts and role events as hidden rows.
+    const openCode = sessionProvider === 'opencode';
+    const tail = openCode
+      ? await AgentMessagesRepository.listTail(sessionId, PAGE, { includeHidden: true })
+      : await AgentMessagesRepository.listTail(sessionId, PAGE);
+    const messages = openCode ? tail.filter(m => !m.hidden || m.metadata?.openCodeProvider) : tail;
     const firstTailId = messages[0]?.id ?? Number.POSITIVE_INFINITY;
-    const head = messages.length < PAGE ? [] : await AgentMessagesRepository.list(sessionId, { limit: PAGE });
+    const head = tail.length < PAGE ? [] : await AgentMessagesRepository.list(sessionId, { limit: PAGE });
     const userPrompts = extractUserPrompts([...head.filter((m) => (m.id ?? 0) < firstTailId), ...messages]);
-    const openCode = messages.some(m => m.metadata?.openCodeProvider);
     const resultMessages = openCode ? sessionResultMessages(messages) : messages;
     // An unanswered follow-up must not inherit the previous OpenCode answer.
     const response = openCode ? resultMessages.slice(Math.max(0, resultMessages.findLastIndex(m => m.direction === "input"))) : resultMessages;
