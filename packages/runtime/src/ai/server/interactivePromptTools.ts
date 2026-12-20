@@ -84,7 +84,7 @@ const ANSWER_RESUME_PREFIX = '[Resuming after answering a question]';
  * row the send has not persisted yet. A user message with no provenance is
  * treated as human: older human rows never recorded it.
  */
-function isHumanTurnBoundary(message: QuestionScanMessage): boolean {
+export function isHumanTurnBoundary(message: QuestionScanMessage): boolean {
   if (message.type !== 'user_message' || message.optimistic) return false;
   if (message.promptActor === 'agent' || message.promptActor === 'system') return false;
   return !isAnswerResumePrompt(message);

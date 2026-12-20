@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline, Readable } from 'node:stream';
 import { createGzip } from 'node:zlib';
+import { isHumanTurnBoundary } from '@nimbalyst/runtime/ai/server/interactivePromptTools';
 import type { SessionData } from '@nimbalyst/runtime/ai/server/types';
 import {
   browserPromptImageLimit, type BrowserPromptImage,
@@ -114,16 +115,25 @@ function snapshot(request: Request, body: string, panelCode = false) {
   return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
 }
 
+function promptPageStart(messages: BrowserHostSession['messages'], before: number) {
+  let prompts = 0;
+  for (let i = before - 1; i >= 0; i--) {
+    if (isHumanTurnBoundary(messages[i]) && ++prompts === 5) return i;
+  }
+  return 0;
+}
+
 // Keep only fingerprints, never message bodies. A missing baseline costs one
 // full window, and clients without a window continue to get the legacy snapshot.
 function transcriptResponses() {
-  const pageSize = 20;
   const baselines = new Map<string, Map<string, number>>();
   const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('base64url');
   return (request: Request, query: URLSearchParams, { messages, ...session }: BrowserHostSession) => {
     const cursor = query.get('window');
     const anchor = cursor === 'latest' ? -1 : messages.findIndex(row => String(row.id) === cursor);
-    const start = Math.max(0, anchor < 0 ? messages.length - pageSize : anchor - (query.get('older') === '1' ? pageSize : 0));
+    // Live updates keep the oldest loaded turn in view.
+    const start = anchor < 0 ? promptPageStart(messages, messages.length)
+      : query.get('older') === '1' ? promptPageStart(messages, anchor) : anchor;
     const rows = messages.slice(start);
     const hashes = rows.map(digest);
     const hasOlder = start > 0;

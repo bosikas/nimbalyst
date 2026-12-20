@@ -97,11 +97,33 @@ describe('browser host', () => {
     expect(await response.json()).toEqual([expect.objectContaining({ requestId: 'pending' })]);
   });
 
+  it('opens at the fifth latest human prompt even when one turn exceeds twenty rows', async () => {
+    const { request, services } = setup();
+    const session = (await services.getSession('local'))!;
+    const row = { ...session.messages[0], type: 'user_message' as const, interactivePrompt: undefined };
+    session.messages = [
+      ...Array.from({ length: 6 }, () => row),
+      { ...row, promptActor: 'agent' as const },
+      { ...row, promptActor: 'system' as const },
+      { ...row, promptOrigin: 'interactive-question' },
+      ...Array.from({ length: 25 }, () => ({ ...row, type: 'tool_call' as const })),
+      { ...row, type: 'assistant_message' as const },
+    ].map((message, index) => ({ ...message, id: index + 1, sequence: index + 1 }));
+    vi.mocked(services.getSession).mockResolvedValue(session);
+    const page = await (await request('/api/sessions/local?window=latest')).json();
+    expect(page.messages.map((m: { id: number }) => m.id)).toEqual(session.messages.slice(1).map(m => m.id));
+    expect(page.hasOlder).toBe(true);
+    const older = await (await request('/api/sessions/local?window=2&older=1')).json();
+    expect(older.messages).toHaveLength(session.messages.length);
+    expect(older.hasOlder).toBe(false);
+  });
+
   it('pages only on demand and transfers only changed rows on refresh', async () => {
     const { handle, services } = setup();
     const session = (await services.getSession('local'))!;
     session.messages = Array.from({ length: 60 }, (_, i) => ({
-      ...session.messages[0], id: i + 1, sequence: i + 1, type: 'user_message' as const, interactivePrompt: undefined,
+      ...session.messages[0], id: i + 1, sequence: i + 1, interactivePrompt: undefined,
+      type: i % 4 === 0 ? 'user_message' : 'assistant_message',
     }));
     vi.mocked(services.getSession).mockResolvedValue(session);
     const read = (window: string, previous?: Response) => handle(new Request(
