@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
   AI_PROVIDER_TYPES,
@@ -6,6 +7,9 @@ import {
   resolveClaudeCodeModelVariant,
 } from '../types';
 import { ModelIdentifier } from '../ModelIdentifier';
+import { ClaudeCodeProvider } from '../providers/ClaudeCodeProvider';
+import { ClaudeCodeCliProvider } from '../providers/ClaudeCodeCliProvider';
+import { ClaudeProvider } from '../providers/ClaudeProvider';
 import { ProviderFactory } from '../ProviderFactory';
 
 /**
@@ -63,6 +67,29 @@ describe('claude-code-cli provider wiring (Phase 0)', () => {
       expect(id).toBe('claude-code-cli:opus');
       expect(() => ModelIdentifier.parse(id)).not.toThrow();
     });
+  });
+
+  it.each([
+    ['claude-code', ClaudeCodeProvider],
+    ['claude-code-cli', ClaudeCodeCliProvider],
+  ] as const)('lists and routes Opus 5.6 separately from 5.5 for %s', async (provider, catalog) => {
+    const models = await catalog.getModels();
+    for (const suffix of ['', '-1m']) {
+      const id = `${provider}:opus-5-6${suffix}`;
+      expect(models.find(model => model.id === id)).toMatchObject({
+        name: expect.stringContaining('Opus 5.6'),
+        contextWindow: 1_000_000,
+      });
+      expect(resolveClaudeCodeModelVariant(id, 'opus')).toBe(suffix ? 'claude-opus-5-6[1m]' : 'claude-opus-5-6');
+    }
+    expect(resolveClaudeCodeModelVariant(`${provider}:opus-5-5`, 'opus')).toBe('claude-opus-5-5');
+  });
+
+  it('lists and accepts Opus 5.6 in Claude Chat', () => {
+    const id = 'claude:claude-opus-5-6';
+    expect(ClaudeProvider.getModels().find(model => model.id === id)).toMatchObject({ contextWindow: 1_000_000 });
+    expect(ClaudeProvider.isModelAllowed(id)).toBe(true);
+    expect(ClaudeProvider.supportsTemperature('claude-opus-5-6')).toBe(false);
   });
 
   describe('resolveClaudeCodeModelVariant accepts claude-code-cli', () => {

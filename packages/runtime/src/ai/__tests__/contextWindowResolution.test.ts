@@ -113,11 +113,11 @@ describe('1M variant lists', () => {
     expect(CLAUDE_CODE_NATIVE_1M_VARIANTS).not.toContain('haiku-4-5');
   });
 
-  it('offers -1m rows for the dateless opus/fable aliases only', () => {
+  it('offers -1m rows for Opus and Fable, including Opus 5.6', () => {
     // sonnet: Sonnet 5.x has no 200K variant and no `[1m]` suffix — a dead row.
     // haiku: Haiku 5.5 is native 1M with no `[1m]` suffix; Haiku 4.5 has no 1M window.
     // Pinned legacy models retain their existing single picker row.
-    expect([...CLAUDE_CODE_VARIANTS_WITH_1M].sort()).toEqual(['fable', 'opus']);
+    expect([...CLAUDE_CODE_VARIANTS_WITH_1M].sort()).toEqual(['fable', 'opus', 'opus-5-6']);
   });
 
   it('never offers a -1m row for a variant that is not seeded at 1M', () => {

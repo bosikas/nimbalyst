@@ -35,6 +35,13 @@ export const CLAUDE_MODELS: ModelDefinition[] = [
     contextWindow: 1000000,
   },
   {
+    id: 'claude-opus-5-6',
+    displayName: 'Claude Opus 5.6 (1M)',
+    shortName: 'Opus 5.6',
+    maxTokens: 8192,
+    contextWindow: 1000000,
+  },
+  {
     id: 'claude-opus-5-5',
     displayName: 'Claude Opus 5.5 (1M)',
     shortName: 'Opus 5.5',
@@ -309,7 +316,7 @@ export const OPENAI_MODELS: ModelDefinition[] = [
  *   the previous generation selectable after bumping a canonical row to the
  *   next version.
  */
-export type ClaudeCodeVariant = 'fable' | 'fable-5-1' | 'fable-5' | 'opus' | 'opus-5' | 'sonnet' | 'sonnet-5' | 'haiku' | 'opus-4-8' | 'opus-4-7' | 'opus-4-6' | 'sonnet-4-6' | 'haiku-4-5';
+export type ClaudeCodeVariant = 'fable' | 'fable-5-1' | 'fable-5' | 'opus-5-6' | 'opus' | 'opus-5' | 'sonnet' | 'sonnet-5' | 'haiku' | 'opus-4-8' | 'opus-4-7' | 'opus-4-6' | 'sonnet-4-6' | 'haiku-4-5';
 export type ClaudeCodeVariantInput = ClaudeCodeVariant | 'opus-5-5' | 'sonnet-5-5' | 'fable-5-2' | 'haiku-5-5';
 
 /**
@@ -323,6 +330,7 @@ export const CLAUDE_CODE_ACCEPTED_VARIANT_INPUTS: readonly ClaudeCodeVariantInpu
   'fable-5-2',
   'fable-5-1',
   'fable-5',
+  'opus-5-6',
   'opus',
   'opus-5-5',
   'opus-5',
@@ -343,6 +351,7 @@ const CLAUDE_CODE_VARIANT_INPUT_MAP: Readonly<Record<ClaudeCodeVariantInput, Cla
   'fable-5-2': 'fable',
   'fable-5-1': 'fable-5-1',
   'fable-5': 'fable-5',
+  'opus-5-6': 'opus-5-6',
   opus: 'opus',
   'opus-5-5': 'opus',
   'opus-5': 'opus-5',
@@ -366,6 +375,7 @@ export const CLAUDE_CODE_VARIANT_VERSIONS: Record<ClaudeCodeVariant, string> = {
   fable: '5.2',
   'fable-5-1': '5.1',
   'fable-5': '5',
+  'opus-5-6': '5.6',
   opus: '5.5',
   'opus-5': '5',
   sonnet: '5.5',
@@ -382,6 +392,7 @@ export const CLAUDE_CODE_MODEL_LABELS: Record<ClaudeCodeVariant, string> = {
   fable: 'Fable',
   'fable-5-1': 'Fable',
   'fable-5': 'Fable',
+  'opus-5-6': 'Opus',
   opus: 'Opus',
   'opus-5': 'Opus',
   sonnet: 'Sonnet',
@@ -400,6 +411,7 @@ export const CLAUDE_CODE_MODEL_LABELS: Record<ClaudeCodeVariant, string> = {
  * string (or missing entry) means "pass the variant name straight through".
  */
 export const CLAUDE_CODE_PINNED_SDK_MODELS: Partial<Record<ClaudeCodeVariant, string>> = {
+  'opus-5-6': 'claude-opus-5-6',
   opus: 'claude-opus-5-5',
   'opus-5': 'claude-opus-5',
   sonnet: 'claude-sonnet-5-5',
@@ -459,6 +471,7 @@ export const CLAUDE_CODE_NATIVE_1M_VARIANTS: readonly ClaudeCodeVariant[] = [
   'fable',
   'fable-5-1',
   'fable-5',
+  'opus-5-6',
   'opus',
   'opus-5',
   'sonnet',
@@ -483,7 +496,7 @@ export const CLAUDE_CODE_NATIVE_1M_VARIANTS: readonly ClaudeCodeVariant[] = [
  * outbound request omits `context-1m-2025-08-07` — with `opus[1m]` the flag is
  * present and 1M applies either way.
  *
- * Deliberately limited to `opus` and `fable`:
+ * Deliberately limited to Opus 5.6, the default Opus and Fable:
  *   - `sonnet` is excluded — Sonnet 5.x has no 200K variant on the Anthropic API
  *     and no `[1m]` suffix to select, so the row would be a dead option.
  *   - `haiku` (Haiku 5.5) is native 1M with no `[1m]` suffix, like Sonnet 5.x;
@@ -491,7 +504,7 @@ export const CLAUDE_CODE_NATIVE_1M_VARIANTS: readonly ClaudeCodeVariant[] = [
  *   - pinned legacy variants retain their existing single picker row. Explicit
  *     saved `-1m` selections still resolve to the pinned ID with `[1m]`.
  */
-export const CLAUDE_CODE_VARIANTS_WITH_1M: readonly ClaudeCodeVariant[] = ['opus', 'fable'];
+export const CLAUDE_CODE_VARIANTS_WITH_1M: readonly ClaudeCodeVariant[] = ['opus-5-6', 'opus', 'fable'];
 
 /**
  * The base (non-`-1m`) context window for a Claude Agent variant, used to seed
