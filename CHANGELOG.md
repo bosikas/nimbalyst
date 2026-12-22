@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Choose Claude Sonnet 5.6 in Agent, CLI, and Chat.
 <!-- New features go here -->
 - Trust one Android phone for automatic sign-in on your private Tailscale network. Remove trust in Mobile App settings at any time.
 - Manage private Android workspace access in Mobile App settings, including Tailscale sign-in, address QR code and token revocation.

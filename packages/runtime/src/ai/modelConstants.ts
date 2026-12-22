@@ -85,6 +85,13 @@ export const CLAUDE_MODELS: ModelDefinition[] = [
     contextWindow: 200000,
   },
   {
+    id: 'claude-sonnet-5-6',
+    displayName: 'Claude Sonnet 5.6 (1M)',
+    shortName: 'Sonnet 5.6',
+    maxTokens: 8192,
+    contextWindow: 1000000,
+  },
+  {
     id: 'claude-sonnet-5-5',
     displayName: 'Claude Sonnet 5.5 (1M)',
     shortName: 'Sonnet 5.5',
@@ -316,7 +323,7 @@ export const OPENAI_MODELS: ModelDefinition[] = [
  *   the previous generation selectable after bumping a canonical row to the
  *   next version.
  */
-export type ClaudeCodeVariant = 'fable' | 'fable-5-1' | 'fable-5' | 'opus-5-6' | 'opus' | 'opus-5' | 'sonnet' | 'sonnet-5' | 'haiku' | 'opus-4-8' | 'opus-4-7' | 'opus-4-6' | 'sonnet-4-6' | 'haiku-4-5';
+export type ClaudeCodeVariant = 'fable' | 'fable-5-1' | 'fable-5' | 'opus-5-6' | 'opus' | 'opus-5' | 'sonnet-5-6' | 'sonnet' | 'sonnet-5' | 'haiku' | 'opus-4-8' | 'opus-4-7' | 'opus-4-6' | 'sonnet-4-6' | 'haiku-4-5';
 export type ClaudeCodeVariantInput = ClaudeCodeVariant | 'opus-5-5' | 'sonnet-5-5' | 'fable-5-2' | 'haiku-5-5';
 
 /**
@@ -338,6 +345,7 @@ export const CLAUDE_CODE_ACCEPTED_VARIANT_INPUTS: readonly ClaudeCodeVariantInpu
   'opus-4-7',
   'opus-4-6',
   'sonnet',
+  'sonnet-5-6',
   'sonnet-5-5',
   'sonnet-5',
   'sonnet-4-6',
@@ -359,6 +367,7 @@ const CLAUDE_CODE_VARIANT_INPUT_MAP: Readonly<Record<ClaudeCodeVariantInput, Cla
   'opus-4-7': 'opus-4-7',
   'opus-4-6': 'opus-4-6',
   sonnet: 'sonnet',
+  'sonnet-5-6': 'sonnet-5-6',
   'sonnet-5-5': 'sonnet',
   'sonnet-5': 'sonnet-5',
   'sonnet-4-6': 'sonnet-4-6',
@@ -378,6 +387,7 @@ export const CLAUDE_CODE_VARIANT_VERSIONS: Record<ClaudeCodeVariant, string> = {
   'opus-5-6': '5.6',
   opus: '5.5',
   'opus-5': '5',
+  'sonnet-5-6': '5.6',
   sonnet: '5.5',
   'sonnet-5': '5',
   haiku: '5.5',
@@ -395,6 +405,7 @@ export const CLAUDE_CODE_MODEL_LABELS: Record<ClaudeCodeVariant, string> = {
   'opus-5-6': 'Opus',
   opus: 'Opus',
   'opus-5': 'Opus',
+  'sonnet-5-6': 'Sonnet',
   sonnet: 'Sonnet',
   'sonnet-5': 'Sonnet',
   haiku: 'Haiku',
@@ -414,6 +425,7 @@ export const CLAUDE_CODE_PINNED_SDK_MODELS: Partial<Record<ClaudeCodeVariant, st
   'opus-5-6': 'claude-opus-5-6',
   opus: 'claude-opus-5-5',
   'opus-5': 'claude-opus-5',
+  'sonnet-5-6': 'claude-sonnet-5-6',
   sonnet: 'claude-sonnet-5-5',
   'sonnet-5': 'claude-sonnet-5',
   fable: 'claude-fable-5-2',
@@ -474,6 +486,7 @@ export const CLAUDE_CODE_NATIVE_1M_VARIANTS: readonly ClaudeCodeVariant[] = [
   'opus-5-6',
   'opus',
   'opus-5',
+  'sonnet-5-6',
   'sonnet',
   'sonnet-5',
   'haiku',

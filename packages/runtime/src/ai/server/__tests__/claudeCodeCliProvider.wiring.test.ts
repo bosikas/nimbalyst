@@ -72,8 +72,11 @@ describe('claude-code-cli provider wiring (Phase 0)', () => {
   it.each([
     ['claude-code', ClaudeCodeProvider],
     ['claude-code-cli', ClaudeCodeCliProvider],
-  ] as const)('lists and routes Opus 5.6 separately from 5.5 for %s', async (provider, catalog) => {
+  ] as const)('lists and routes Opus and Sonnet 5.6 separately from 5.5 for %s', async (provider, catalog) => {
     const models = await catalog.getModels();
+    const sonnet = `${provider}:sonnet-5-6`;
+    expect(models.find(model => model.id === sonnet)).toMatchObject({ contextWindow: 1_000_000 });
+    expect(resolveClaudeCodeModelVariant(sonnet, 'opus')).toBe('claude-sonnet-5-6');
     for (const suffix of ['', '-1m']) {
       const id = `${provider}:opus-5-6${suffix}`;
       expect(models.find(model => model.id === id)).toMatchObject({
@@ -85,11 +88,11 @@ describe('claude-code-cli provider wiring (Phase 0)', () => {
     expect(resolveClaudeCodeModelVariant(`${provider}:opus-5-5`, 'opus')).toBe('claude-opus-5-5');
   });
 
-  it('lists and accepts Opus 5.6 in Claude Chat', () => {
-    const id = 'claude:claude-opus-5-6';
+  it.each(['opus', 'sonnet'])('lists and accepts %s 5.6 in Claude Chat', family => {
+    const id = `claude:claude-${family}-5-6`;
     expect(ClaudeProvider.getModels().find(model => model.id === id)).toMatchObject({ contextWindow: 1_000_000 });
     expect(ClaudeProvider.isModelAllowed(id)).toBe(true);
-    expect(ClaudeProvider.supportsTemperature('claude-opus-5-6')).toBe(false);
+    expect(ClaudeProvider.supportsTemperature(`claude-${family}-5-6`)).toBe(false);
   });
 
   describe('resolveClaudeCodeModelVariant accepts claude-code-cli', () => {

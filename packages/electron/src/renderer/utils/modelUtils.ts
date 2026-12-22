@@ -299,6 +299,7 @@ export function supportsEffortLevel(modelId?: string): boolean {
     variant === 'opus-4-8' ||
     variant === 'opus-4-7' ||
     variant === 'opus-4-6' ||
+    variant === 'sonnet-5-6' ||
     variant === 'sonnet' ||
     variant === 'sonnet-5' ||
     variant === 'sonnet-4-6' ||
